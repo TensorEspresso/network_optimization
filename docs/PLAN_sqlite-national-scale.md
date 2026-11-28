@@ -103,6 +103,9 @@ runs(id INTEGER PRIMARY KEY, config TEXT, score REAL, created_at TEXT)
 - Parity: `load_all(db_path)` == `load_all(CSV paths)` (same DataFrames, same thresholds).
 - `tests/test_database.py`: schema round-trip, ingestion idempotence, reload stability.
 
+(Done 2026-11-28 — the schema above is also documented in the explainer page as
+"The SQLite store", and tests/test_database.py is green on main.)
+
 ---
 
 ## Phase 1 — Engine scale-up (the real blocker)

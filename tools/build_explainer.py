@@ -558,19 +558,19 @@ CSS = """
          font-size:15px; line-height:1.6; }
   .topbar { position:sticky; top:0; z-index:50; background:rgba(22,36,61,.96);
             backdrop-filter:blur(10px); border-bottom:1px solid rgba(255,255,255,.08); }
-  .topbar-inner { max-width:1220px; margin:0 auto; display:flex; align-items:center; gap:18px;
+  .topbar-inner { max-width:1360px; margin:0 auto; display:flex; align-items:center; gap:14px;
                   padding:0 20px; height:52px; }
   .brand { color:#fff; font-weight:800; letter-spacing:-.2px; text-decoration:none; font-size:14.5px; white-space:nowrap; }
   .brand small { color:#8d99ae; font-weight:600; margin-left:6px; font-size:11.5px; }
   .nav { display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; flex:1; }
   .nav::-webkit-scrollbar { display:none; }
-  .nav a { color:#c3cbda; text-decoration:none; font-size:11.5px; font-weight:600; padding:6px 10px;
-           border-radius:6px; white-space:nowrap; transition:.15s; letter-spacing:.2px; }
+  .nav a { color:#c3cbda; text-decoration:none; font-size:10.5px; font-weight:600; padding:6px 8px;
+           border-radius:6px; white-space:nowrap; transition:.15s; letter-spacing:.1px; }
   .nav a:hover { color:#fff; background:rgba(255,255,255,.08); }
   .nav a.active { color:#fff; background:#0e7a6f; }
   .app-link { color:#fff; text-decoration:none; font-size:11.5px; font-weight:700; background:#0e7a6f;
               padding:7px 12px; border-radius:6px; white-space:nowrap; }
-  .wrap { max-width:1220px; margin:0 auto; padding:0 20px; }
+  .wrap { max-width:1360px; margin:0 auto; padding:0 20px; }
   .hero { background:linear-gradient(160deg, #16243d 0%, #1e3355 58%, #0e7a6f 175%);
           color:#fff; padding:64px 0 52px; margin-bottom:0; }
   .hero-kicker { color:#7dd3c8; font-size:11px; letter-spacing:2.5px; font-weight:800; text-transform:uppercase; }
@@ -649,6 +649,7 @@ BODY = """<body>
     <a href="#pipeline">Pipeline</a>
     <a href="#engine">Distance engine</a>
     <a href="#bitset-depth">Bitset in depth</a>
+    <a href="#database">Database</a>
     <a href="#balltree">BallTree</a>
     <a href="#search">Search loop</a>
     <a href="#webui">Web UI</a>
@@ -795,8 +796,66 @@ BODY += """
   </div>
 </section>
 
+<section id="database" class="doc">
+  <div class="kicker">4 · The storage layer</div>
+  <h2>The SQLite store — one place holds the data</h2>
+  <p class="lede">The engine and the web UI consume one canonical store: <code>data/network.db</code>.
+  Raw CSVs remain the ingestion source of truth — <code>tools/build_database.py</code> drops and recreates
+  the tables on every build, and the app reads the DB via <code>database.load_all</code>, which returns the
+  exact same <code>(pool, members, thresholds, initial_network)</code> tuple as the CSV loader.
+  The DB is a <b>build-time cache</b>, not a second copy.</p>
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">The schema</h3>
+  <table class="spec">
+    <thead>
+      <tr><th>Table</th><th>Primary key</th><th>Columns</th><th>Purpose</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>entities</code></td><td>id</td><td>name</td>
+          <td>Deduped entity names — stable ids 1..N</td></tr>
+      <tr><td><code>providers</code></td><td>id</td>
+          <td>entity_id FK, specialty, state, county, lat, lon, effectiveness, efficiency</td>
+          <td>One row per provider; <code>id</code> = CSV row index</td></tr>
+      <tr><td><code>members</code></td><td>id</td><td>state, county, lat, lon</td>
+          <td>One row per member</td></tr>
+      <tr><td><code>cells</code></td><td>(state, county, specialty)</td><td>radius_mi</td>
+          <td>Thresholds — SQLite-only, no JSON</td></tr>
+      <tr><td><code>weights</code></td><td>metric</td><td>value</td>
+          <td>One row per metric</td></tr>
+      <tr><td><code>roster</code></td><td>(entity_id, session)</td><td>role</td>
+          <td>The live network</td></tr>
+      <tr><td><code>runs</code></td><td>id</td><td>config, score, created_at</td>
+          <td>Placeholder — nothing writes yet</td></tr>
+      <tr><td><code>build_info</code></td><td>key</td><td>value</td>
+          <td>schema_version, fingerprint, counts, built_at</td></tr>
+    </tbody>
+  </table>
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">How the pieces fit</h3>
+  <ul class="tight">
+    <li><b><code>entities</code> is the deduped master.</b> Providers reference entities by <code>entity_id</code>,
+    and the engine's entity index becomes <code>entities.id</code> (Phase 1) — the CSV's <code>entity</code> string
+    becomes the DB's row.</li>
+    <li><b><code>cells</code> replaces the thresholds JSON.</b> One row per (state × county × specialty);
+    the legacy JSON is imported once by the ingestion tool and never read as an input again.</li>
+    <li><b><code>roster</code> holds the live network</b> — loaded as the initial network, seeded from a legacy
+    initial-network CSV at ingest time. Write-through session persistence (web UI → DB) is Phase 3.</li>
+    <li><b><code>build_info</code> fingerprints the inputs.</b> Every build stores a SHA-256 of the CSVs/JSON it
+    was built from, so the app can tell when the DB must be rebuilt — this is what the engine cache (Phase 1.2)
+    keys on.</li>
+    <li><b>Indices</b> on <code>providers(entity_id)</code>, <code>providers(specialty)</code>,
+    <code>providers(state, county)</code> and <code>members(state, county)</code>.</li>
+  </ul>
+  <div class="note">
+    <div class="n-kicker">Parity check</div>
+    <p><code>tests/test_database.py</code> verifies that the DB path and the CSV path return identical pools,
+    members, thresholds and weights — and that rebuilds are idempotent and reloads stable. The web UI and CLI
+    run the same <code>--db</code> flag.</p>
+  </div>
+</section>
+
 <section id="balltree" class="doc">
-  <div class="kicker">4 · The BallTree oracle</div>
+  <div class="kicker">5 · The BallTree oracle</div>
   <h2>The reference path that proves the engine</h2>
   <p class="lede"><code>--engine balltree</code> keeps the original sklearn path alive — same objective,
   same search loop — and serves as the <b>parity oracle</b> for the native engine.</p>
@@ -819,7 +878,7 @@ BODY += """
 
 BODY += """
 <section id="search" class="doc">
-  <div class="kicker">5 · The search loop</div>
+  <div class="kicker">6 · The search loop</div>
   <h2>Two phases, one objective</h2>
   <p class="lede"><code>NetworkOptimizer</code> is a two-phase local search. Phase 1 <b>builds</b> the
   network greedily; phase 2 <b>refines</b> it by swapping. Both phases stop on the same three rules —
@@ -845,7 +904,7 @@ BODY += """
 </section>
 
 <section id="webui" class="doc">
-  <div class="kicker">6 · The web UI</div>
+  <div class="kicker">7 · The web UI</div>
   <h2>The interactive re-optimization loop</h2>
   <p class="lede">The web UI is the reason the native engine exists. It is a stdlib HTTP server + a vanilla JS
   single-page app — no framework, no build step — served on LAN/Tailscale for iPad.</p>
@@ -879,7 +938,7 @@ BODY += """
 
 BODY += """
 <section id="cli" class="doc">
-  <div class="kicker">7 · The CLI</div>
+  <div class="kicker">8 · The CLI</div>
   <h2>One-shot runs, same engine</h2>
   <p class="lede">The CLI is the reusable half of the app — same engine, same search loop, one snapshot of the result. It is what
   you reach for in batch runs and CI.</p>
@@ -895,7 +954,7 @@ BODY += """
 </section>
 
 <section id="gpu" class="doc">
-  <div class="kicker">8 · The GPU track</div>
+  <div class="kicker">9 · The GPU track</div>
   <h2>The R&amp;D pillar behind this repo</h2>
   <p class="lede">The repo is two pillars merged into one: the <b>application</b> (this page) and the
   <b>GPU provider-access engine</b> — a three-node R&amp;D track whose phase-1 kernel (bitset scoring, C ABI) is the very
@@ -909,7 +968,7 @@ BODY += """
 </section>
 
 <section id="journey" class="doc">
-  <div class="kicker">9 · A journey</div>
+  <div class="kicker">10 · A journey</div>
   <h2>One session, end to end</h2>
   <ol class="steps">
     <li><strong>Load the market</strong><p>The web UI starts: <code>load_all()</code> normalizes the CSVs, builds county/specialty/entity
@@ -930,7 +989,7 @@ BODY += """
 
 BODY += """
 <section id="performance" class="doc">
-  <div class="kicker">10 · Performance</div>
+  <div class="kicker">11 · Performance</div>
   <h2>Numbers, not adjectives</h2>
   <div class="perf-grid">
     <div class="p"><div class="n">0.17<small>s</small></div><div class="l">Phase 1 · native</div></div>
@@ -951,7 +1010,7 @@ BODY += """
 </section>
 
 <section id="layout" class="doc">
-  <div class="kicker">11 · Repo layout</div>
+  <div class="kicker">12 · Repo layout</div>
   <h2>Where everything lives</h2>
   <pre class="cmdline">network_optimization/
 ├── src/network_optimizer/      <span class="c"># the app</span>
