@@ -3,7 +3,7 @@
 **Date:** November 28, 2026 · **Status:** planning — decisions locked, not started
 
 **Decisions (locked 2026-11-28, flipped):**
-- Target scale: full national — **100K members · 6–10M providers**, both stratified across ~3,100 counties
+- Target scale: full national — **1M members · 6–10M providers**, both stratified across ~3,100 counties
 - Providers roll up to **entities** (~50–150K entities) — entities are a group-by, not a separate source
 - Data source: synthetic national dataset first (proves scale, cheap)
 - All data in SQLite — the initial network is a **roster** table in the DB (no CSV); thresholds are a SQLite-only `cells` table (JSON dropped)
@@ -15,7 +15,7 @@
 ## Goal
 
 One place holds the data: a SQLite database. The app (CLI + web UI) reads from it, and a
-national-scale dataset (~100K members · 6–10M providers · ~100K entities · ~30K cells)
+national-scale dataset (~1M members · 6–10M providers · ~100K entities · ~34K cells)
 becomes a realistic run. The UI keeps working, and the UX (cards, plan, set-asides) stays identical.
 
 The database is a **runtime store**, not a second copy of the data: raw CSVs remain the
@@ -29,17 +29,16 @@ consumes.
 | Dimension | Today | National target |
 |---|---|---|
 | Providers | 1,601 (150 entities) | 6–10M (~100K entities, rolled up) |
-| Members | 1,000 | 100K, stratified nationally (~32/county) |
+| Members | 1,000 | 1M, stratified nationally (~322/county) |
 | Counties | 3 | ~3,100 |
 | Cells (county × specialty) | 33 | ~30K |
 | Engine build | ~0.4 s, ~80 KB bitsets | must become build-once, cached |
-| Bitsets | per-entity × cell, full member space (~12.5 KB/entity at 100K members) | per-entity × reachable-county, local bitsets (~5 MB total) |
+| Bitsets | per-entity × cell, full member space (~122 KB/entity-cell at 1M members) | per-entity × reachable-county, local bitsets (~24 MB total) |
 
 **The hard fact:** the current native engine allocates `entity × cell × full-member-space`
-bitsets. At national scale that's 100K entities × 30K cells × 1,563 words × 8 B —
-~45 TB. It cannot run. The pruning redesign in Phase 1 is the crux of national scale;
-SQLite alone does not make it work. (The flipped numbers — 100K members instead of 10M —
-shrink the bitset to 1,563 words, but the entity × cell product is what kills us.)
+bitsets. At national scale that's 100K entities × 34K cells × 15,625 words × 8 B —
+~426 TB. It cannot run. The pruning redesign in Phase 1 is the crux of national scale;
+SQLite alone does not make it work.
 
 ---
 
@@ -119,13 +118,14 @@ bitsets**:
 - Per cell: only the members of that cell's county are checked (spatial pruning by radius —
   a county is considered reachable only if it's within R + county-extent of the entity).
 - Bitset is **local to the county's member bucket**: `entity × county` bitsets over
-  county-local member indices (~32 members/county → 1 word, not 12.5 KB).
+  county-local member indices (~322 members/county → 6 words, not 122 KB).
 - Same scoring math, same C ABI — `engine_build`, `engine_score`, etc. signatures unchanged.
 
-**Memory estimate at national scale:** ~100K entities × ~5 reachable counties × 1 word
-~ 5 MB (plus 6–10M provider rows). Build: ~120K entities × ~85 providers × ~5 counties ×
-~32 members ≈ 1.6 B haversines single-threaded (~15–30 s); threaded (std::thread, MacBook
-6C/12T) → ~5–10 s. Both build-once-and-cached, so this cost is paid once per dataset.
+**Memory estimate at national scale:** ~100K entities × ~5 reachable counties × 6 words
+~ 24 MB of bitsets (plus ~1–1.5 GB of DataFrames/DB for 6–10M providers). Build:
+~100K entities × ~80 providers × ~5 reachable counties × ~322 members ≈ **13 B haversines**
+~ 20–60 s single-threaded, ~5–15 s threaded (std::thread, MacBook 6C/12T). Both
+build-once-and-cached, so this cost is paid once per dataset.
 
 **1.2 Build-once cache** — the precompute produces a flat binary cache file
 (`engine/cache/<fingerprint>.bin`, keyed on the DB fingerprint). Load = read a few hundred
@@ -135,8 +135,8 @@ viable at national scale.
 **1.3 Parity + benchmark**
 
 - Synthetic parity test vs. the BallTree path stays (0.0005 target).
-- New: `tests/test_national_scale.py` — synthetic national dataset (100K members,
-  6–10M providers, ~100 counties), build-time/scoring-latency report.
+- New: `tests/test_national_scale.py` — synthetic national dataset (1M members,
+  6–10M providers, ~3,100 counties), build-time/scoring-latency report.
 
 **1.4 Keep the BallTree oracle.** It remains the parity reference and the fallback path;
 it is also the right tool at smaller scales.
@@ -147,8 +147,9 @@ it is also the right tool at smaller scales.
 
 **2.1 Synthetic national dataset (scale proof).** A generator (extending the existing
 synthetic approach):
-- **Members**: 100K stratified across ~3,100 counties — proportional to a strata
-  (population-like weights; design decision: uniform vs. population-proportional).
+- **Members**: 1M stratified across ~3,100 counties — ~322/county on average —
+  proportional to a strata (population-like weights; design decision: uniform vs.
+  population-proportional).
 - **Providers**: 6–10M stratified the same way — each county gets providers proportional
   to its stratum, with state/specialty skew to mimic real supply.
 - **Entities**: rolled up from providers — ~70–100 providers per entity → ~60K–140K
@@ -157,7 +158,9 @@ synthetic approach):
 - **Cells with zero members** are skippable at ingestion (they cannot be scored).
 
 This proves the pipeline end-to-end before any real national data is wired in. Cheap to
-regenerate, fully auditable.
+regenerate, fully auditable. 6–10M provider rows should be generated and loaded **directly
+into SQLite** (not a CSV — the CSV would be ~1–2 GB); the CSVs stay the ingestion source
+for the existing synthetic + MI data only.
 
 **2.2 Validation gate** (must all pass before real data):
 
@@ -188,8 +191,8 @@ then swap in the real file.)
 
 ## Decision points (locked 2026-11-28)
 
-1. **Target scale** — 100K members × 6–10M providers, both stratified nationally;
-   ~100K entities from the provider roll-up; ~30K cells (full national).
+1. **Target scale** — 1M members × 6–10M providers, both stratified nationally;
+   ~100K entities from the provider roll-up; ~34K cells (full national).
 2. **Data source** — synthetic national dataset first (proves scale, cheap); real data after the gate.
 3. **Web UI at national scale** — kept, with the Phase 3 caps (plan top-50, pool search/pagination).
 4. **Roster** — lives in SQLite (`roster` table), not a CSV. App-wide wording switch from
@@ -202,12 +205,16 @@ then swap in the real file.)
 touches the native C++ build + the parity test. It can be started independently of the
 SQLite work — the two are independent. Suggest running 1.1 in parallel with Phase 0.
 
-**Honesty check — 100K members across ~3,100 counties** is ~32 members/county on average.
-Per-county coverage granularity is coarse (1 member ≈ 3% of a cell), so per-cell
-percentages are noisy. The national mean over ~30K cells still estimates well —
-that's a real question to validate at the gate: does the synthetic national dataset
-score at a level that makes the plan (and the UI) meaningful? If not, the scale-proof
-path is 1M members in parallel with the real-data ingestion, not 10M.
+**Honesty checks — the unweighted mean.** The engine scores as a **mean of per-cell
+coverage percentages** (equal weight per county × specialty cell). At 1M members, a
+heavy county (e.g. 10K members) and a thin county (e.g. 20) count the same — this does
+NOT equal national member access. Two options, decide at the Phase 2 gate:
+(a) keep the unweighted mean (simplest, matches today's math — but the headline score
+"99.88%" means something different at national scale), or
+(b) population-weight the mean by members-in-county (a real national access metric; costs
+one multiply per cell — trivial). Also decide the stratification weight: uniform across
+counties (simplest; makes the unweighted mean meaningful) vs. population-proportional
+(realistic; requires option (b) or it's misleading).
 
 ---
 
