@@ -44,8 +44,7 @@ def main() -> None:
     if not args.db.exists():
         parser.error(
             f"Database not found: {args.db} — build it first:\n"
-            "  python tools/build_database.py --pool data/synthetic_pool.csv --members data/synthetic_members.csv "
-            "--thresholds data/thresholds_synthetic.json --weights data/weights.json --output data/network.db"
+            "  python tools/build_database.py --output data/network.db"
         )
 
     # Quick mode overrides

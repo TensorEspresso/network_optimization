@@ -1,10 +1,8 @@
 """Load optimizer inputs from a SQLite database.
 
-``load_all`` returns the same ``(pool, members, thresholds, initial_network)``
-tuple as ``data.load_all`` — ``main.py`` and ``web_app.py`` are unchanged.
-
-The database is rebuilt from raw CSVs by ``tools/build_database.py``; the
-CSVs remain the ingestion source of truth.
+``load_all`` returns the ``(pool, members, thresholds, initial_network)``
+tuple the app consumes. ``tools/build_database.py`` builds the database from
+the seeded synthetic dataset — no CSVs anywhere.
 """
 
 from __future__ import annotations

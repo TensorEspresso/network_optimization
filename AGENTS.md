@@ -7,13 +7,12 @@
 
 ## Commands
 - **Run**: `run-optimizer` or `python -m network_optimizer` (entry point: `src/network_optimizer/main.py`)
-- **CLI**: `--pool`, `--members`, `--thresholds` required; `--network` optional (starts empty). See README for full option list.
-- **Run with real data**: `run-optimizer --pool <pool_csv> --members <members_csv> --thresholds <thresholds_json>`
+- **CLI**: single `--db` flag (default `data/network.db`) — everything reads SQLite. See README for full option list.
 - **Native (default)**: `--engine native` — requires `engine/native/build/libengine.dylib` (build: `cd engine/native && cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release && cmake --build build`). BallTree fallback: `--engine balltree`.
 - **Interactive web UI**: `--web` (default port 8765, `--web-port` to change). Requires the native engine — shows the live coverage score, a per-entity table with Add/Remove/Set-aside buttons, a one-click Optimize, and the running log.
-- **Synthetic data (for development)**: `python scripts/generate_synthetic.py` writes `data/synthetic_pool.csv`, `data/synthetic_members.csv`, `data/thresholds_synthetic.json`
-- **With weights**: `echo '{"efficiency": 0.3}' > weights.json && run-optimizer --pool <pool_csv> --members <members_csv> --thresholds <thresholds_json> --weights weights.json`
-- **Parallel scoring (BallTree path only)**: `run-optimizer --pool <pool_csv> --members <members_csv> --thresholds <thresholds_json> --n-jobs 4`
+- **Build the database** (the only data source): `python tools/build_database.py` — generates the seeded synthetic dataset in memory and writes `data/network.db` (`--seed`/`--entities`/`--members` to vary, `--roster` to seed the live network)
+- **With custom weights**: `python tools/build_database.py --weights '{"efficiency": 0.3}'` (overrides the dataset defaults), then run normally
+- **Parallel scoring (BallTree path only)**: `run-optimizer --engine balltree --n-jobs 4`
 - **Entity size filters**: `--min-entity-size 20 --max-entity-size 500` to bound search space
 - **Parity test**: `python tests/test_native_parity.py` — native engine vs sklearn BallTree oracle (expect diff < 0.5 pt)
 - **Lint**: `ruff check .` (selects: E F W I N UP B SIM; use `--fix --unsafe-fixes`)
@@ -33,7 +32,7 @@ Two pillars in one repo — see `README.md` for the full tree:
 | `__main__.py` | Enables `python -m network_optimizer` |
 | `main.py` | CLI entry point (argparse; `--engine native|balltree`, `--web`, `--quick`) |
 | `config.py` | `OptimizerConfig` dataclass with `__post_init__` validation |
-| `data.py` | Load/validate pool, members, thresholds, weights; raw-format normalization (column renames, coordinate scaling, string lowercasing, NaN filtering) |
+| `database.py` | SQLite loader — `load_all(db)` → `(pool, members, thresholds, initial_network)`; `load_weights_from(db)` |
 | `scoring.py` | BallTree coverage queries + access scoring (`access_score`, `compute_coverage`, `weighted_objective`, `normalize_to_100`, `miles_to_radians`) |
 | `ranking.py` | `CandidateRanker` — BallTree-based prefiltering + weighted ranking of candidates (BallTree path only) |
 | `fast_engine.py` | ctypes bridge to the native C++ engine (`NativeEngine`): `score()`, `score_candidate()`, `swap_score()`, `set_aside()`, `network_entities()`, `aside_entities()` |
@@ -43,8 +42,8 @@ Two pillars in one repo — see `README.md` for the full tree:
 ## Data Schema
 - **Pool / Network** (provider-level, grouped by `entity`): `id`, `entity`, `specialty`, `lat`, `lon`, `state`, `effectiveness`, `efficiency` (+ optional `county`, city, location_confidence, claims)
 - **Members**: `id`, `state`, `county`, `lat`, `lon`
-- **Thresholds** (JSON): `{state: {county: {specialty: distance_miles}}}` — binary coverage (member covered if any matching provider within distance)
-- **Weights** (JSON): `{column_name: weight}` — e.g. `{"efficiency": 0.3, "effectiveness": 0.2}`. Values in [0, 1], sum < 1.0. access gets remaining weight.
+- **Thresholds** (SQLite `cells` table): one row per `(state, county, specialty)` → `radius_mi` — binary coverage (member covered if any matching provider within distance)
+- **Weights** (SQLite `weights` table): one row per metric — e.g. efficiency 0.15, effectiveness 0.15. Values in [0, 1], sum < 1.0. access gets remaining weight.
 
 ## Key Patterns
 - **Two-phase search**: Phase 1 adds entities greedily until convergence. Phase 2 swaps entities at fixed network size. No standalone removals (never improve pure access).

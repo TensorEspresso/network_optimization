@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Generate synthetic SE-Michigan provider pool + members + thresholds.
+"""Seeded synthetic SE-Michigan dataset generator (in-memory).
 
-Deterministic (seeded). Writes:
-  data/synthetic_pool.csv
-  data/synthetic_members.csv
-  data/thresholds_synthetic.json
+The data is synthetic and lives only in SQLite — this module produces it as
+in-memory DataFrames/dicts; nothing is written to disk.
 
 Layout:
   - 3 counties (wayne, oakland, macomb) — SE Michigan
@@ -19,13 +17,8 @@ Layout:
 
 from __future__ import annotations
 
-import argparse
-import json
-import math
 import random
-from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 COUNTIES = {
@@ -64,6 +57,9 @@ SPECIALTY_WEIGHTS = {
     "pulmonology": 4, "endocrinology": 5,
 }
 
+# Default objective weights seeded into the DB's weights table
+DEFAULT_WEIGHTS = {"efficiency": 0.15, "effectiveness": 0.15}
+
 
 def pick_specialty(rng: random.Random) -> str:
     keys = list(SPECIALTY_WEIGHTS)
@@ -71,9 +67,16 @@ def pick_specialty(rng: random.Random) -> str:
     return rng.choices(keys, weights=weights, k=1)[0]
 
 
-def generate(seed: int, n_entities: int, n_members: int, out_dir: Path) -> None:
+def generate(seed: int = 42, n_entities: int = 150, n_members: int = 1000) -> dict:
+    """Generate the synthetic dataset in memory.
+
+    Returns a dict with:
+      pool      — DataFrame (id, entity, specialty, lat, lon, state, county, effectiveness, efficiency)
+      members   — DataFrame (id, state, county, lat, lon)
+      thresholds— {state: {county: {specialty: radius_mi}}}
+      weights   — {metric: weight}
+    """
     rng = random.Random(seed)
-    np_rng = np.random.default_rng(seed)
 
     county_names = list(COUNTIES)
     thresholds: dict[str, dict[str, dict[str, float]]] = {}
@@ -83,15 +86,13 @@ def generate(seed: int, n_entities: int, n_members: int, out_dir: Path) -> None:
         thresholds["mi"] = thresholds.get("mi", {})
         thresholds["mi"][county] = dict(THRESHOLD_RADII_MI)
 
-    # -- entities -----------------------------------------------------
+    # -- entities + providers ----------------------------------------
     providers = []
-    entity_names: list[str] = []
     for i in range(n_entities):
         county = rng.choice(county_names)
         specialty = pick_specialty(rng)
         n_providers = rng.randint(5, 15)
         entity_name = f"entity_{i:03d}_{county}_{specialty.replace(' ', '_').split(',')[0]}"
-        entity_names.append(entity_name)
         base_lat, base_lon = COUNTIES[county]
         # Shift the entity center slightly within the county so it doesn't
         # sit exactly on the county centroid
@@ -114,7 +115,7 @@ def generate(seed: int, n_entities: int, n_members: int, out_dir: Path) -> None:
 
     pool = pd.DataFrame(providers)
 
-    # -- members ------------------------------------------------------
+    # -- members -------------------------------------------------------
     members = []
     for i in range(n_members):
         county = rng.choice(county_names)
@@ -131,38 +132,9 @@ def generate(seed: int, n_entities: int, n_members: int, out_dir: Path) -> None:
 
     mdf = pd.DataFrame(members)
 
-    # -- write ---------------------------------------------------------
-    out_dir.mkdir(parents=True, exist_ok=True)
-    pool_path = out_dir / "synthetic_pool.csv"
-    members_path = out_dir / "synthetic_members.csv"
-    thresholds_path = out_dir / "thresholds_synthetic.json"
-
-    pool.to_csv(pool_path, index=False)
-    mdf.to_csv(members_path, index=False)
-    with open(thresholds_path, "w") as f:
-        json.dump(thresholds, f, indent=2)
-
-    # -- summary ---------------------------------------------------
-    print(f"Wrote:")
-    print(f"  {pool_path}")
-    print(f"  {members_path}")
-    print(f"  {thresholds_path}")
-    print()
-    print(f"Providers: {len(pool)} across {pool['entity'].nunique()} entities "
-          f"({pool['specialty'].nunique()} specialties, {pool['county'].nunique()} counties)")
-    print(f"Members:   {len(mdf)} across {mdf['county'].nunique()} counties")
-    print(f"Thresholds: {sum(len(c) for c in thresholds['mi'].values())} (state 'mi', {len(thresholds['mi'])} counties)")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate synthetic SE-Michigan data")
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--entities", type=int, default=150)
-    parser.add_argument("--members", type=int, default=1000)
-    parser.add_argument("--out-dir", type=Path, default=Path("data"))
-    args = parser.parse_args()
-    generate(args.seed, args.entities, args.members, args.out_dir)
-
-
-if __name__ == "__main__":
-    main()
+    return {
+        "pool": pool,
+        "members": mdf,
+        "thresholds": thresholds,
+        "weights": dict(DEFAULT_WEIGHTS),
+    }

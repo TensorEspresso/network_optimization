@@ -3,8 +3,8 @@
 One canonical store for the optimizer inputs: providers, members, cells
 (thresholds), weights, roster (live network), runs and a build fingerprint.
 The app reads from it via :mod:`network_optimizer.database`;
-``tools/build_database.py`` ingests raw CSVs into it (rebuild-safe,
-idempotent — tables are dropped and recreated on every build).
+``tools/build_database.py`` builds it from the seeded synthetic dataset
+(rebuild-safe, idempotent — tables are dropped and recreated on every build).
 """
 
 from __future__ import annotations

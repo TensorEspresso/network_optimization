@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
-"""Build a SQLite database from raw CSVs + legacy thresholds JSON.
+"""Build the SQLite database from the seeded synthetic dataset.
 
 Idempotent, rebuild-safe: the target database is dropped and recreated on
-every run (SQLite is the build-time cache the engine consumes — raw CSVs
-stay the ingestion source of truth).
+every run. The dataset is generated in memory (tools/synthetic_data.py) —
+no CSVs, no JSON inputs. SQLite is the only data store.
 
 Usage:
-    python tools/build_database.py --pool data/synthetic_pool.csv \
-        --members data/synthetic_members.csv \
-        --thresholds data/thresholds_synthetic.json \
-        --weights data/weights.json \
-        --output data/network.db
-
-Optionally also seed the roster table from a legacy initial-network CSV
-(same columns as the pool):
-    --network data/initial_network.csv
+    python tools/build_database.py [--output data/network.db] [--seed 42]
+        [--entities 150] [--members 1000] [--roster "entity_a,entity_b"]
+        [--weights '{"efficiency": 0.3}']
 """
 
 from __future__ import annotations
@@ -29,43 +23,70 @@ from pathlib import Path
 
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "tools"))
 
-from network_optimizer.data import (  # noqa: E402
-    load_members,
-    load_pool,
-    load_thresholds,
-    load_weights,
-)
 from network_optimizer.schema import (  # noqa: E402
     SCHEMA_VERSION,
     create_schema,
     drop_schema,
 )
+from synthetic_data import generate  # noqa: E402
 
 
-def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def _fingerprint(data: dict) -> str:
+    """SHA-256 over the canonical content of the generated dataset."""
+    pool = data["pool"]
+    members = data["members"]
+    payload = {
+        "pool": [
+            [
+                int(r.id), r.entity, r.specialty, r.state, r.county,
+                float(r.lat), float(r.lon),
+                None if pd.isna(r.effectiveness) else float(r.effectiveness),
+                None if pd.isna(r.efficiency) else float(r.efficiency),
+            ]
+            for r in pool.itertuples(index=False)
+        ],
+        "members": [
+            [int(r.id), r.state, r.county, float(r.lat), float(r.lon)]
+            for r in members.itertuples(index=False)
+        ],
+        "thresholds": data["thresholds"],
+        "weights": data["weights"],
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def _load_roster_csv(path: Path) -> set:
-    """Return the set of entity names in the roster CSV."""
-    df = pd.read_csv(path)
-    df.columns = [c.strip().lower() for c in df.columns]
-    if "entity" not in df.columns:
-        raise ValueError(f"Roster CSV {path} missing 'entity' column. Found: {sorted(df.columns)}")
-    return set(df["entity"].astype(str).str.strip().str.lower().unique())
+def _parse_weights(raw: str | None, seed_weights: dict) -> dict:
+    if raw is None:
+        return dict(seed_weights)
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"Weights must be a JSON object, got: {e}")
+    if not isinstance(parsed, dict):
+        raise SystemExit(f"Weights must be a JSON object, got {type(parsed).__name__}")
+    for key, val in parsed.items():
+        if not isinstance(key, str) or not isinstance(val, (int, float)) or isinstance(val, bool):
+            raise SystemExit(f"Invalid weight: {key!r}: {val!r} (must be a string key with a numeric value)")
+    return {k: float(v) for k, v in parsed.items()}
 
 
 def build(args) -> None:
-    pool = load_pool(args.pool)
-    members = load_members(args.members)
-    thresholds = load_thresholds(args.thresholds)
-    weights = load_weights(args.weights)
+    data = generate(seed=args.seed, n_entities=args.entities, n_members=args.members)
+    pool = data["pool"]
+    members = data["members"]
+    thresholds = data["thresholds"]
+    weights = _parse_weights(args.weights, data["weights"])
 
     roster_entities: set | None = None
-    if args.network is not None:
-        roster_entities = _load_roster_csv(Path(args.network))
+    if args.roster is not None:
+        roster_entities = set(
+            part.strip().lower() for part in args.roster.split(",") if part.strip()
+        )
 
     # --- entities: dedup by name, stable ids (sorted order) ---
     entity_names = sorted(set(pool["entity"].unique()))
@@ -79,16 +100,16 @@ def build(args) -> None:
         for specialty, radius in specialties.items()
     ]
 
-    # --- roster: provider rows whose entity is in the roster ---
+    # --- roster: entities to seed (live state) ---
     if roster_entities is None:
         roster_entity_ids: list[int] = []
     else:
-        roster_entity_ids = [
-            entity_id[name] for name in roster_entities if name in entity_id
-        ]
+        roster_entity_ids = [entity_id[name] for name in roster_entities if name in entity_id]
         unknown = roster_entities - set(entity_id)
         if unknown:
             print(f"  WARNING: roster contains {len(unknown)} unknown entities (not in pool): {sorted(unknown)[:5]}")
+
+    fingerprint = _fingerprint({"pool": pool, "members": members, "thresholds": thresholds, "weights": weights})
 
     out_path = Path(args.output)
     if out_path.exists():
@@ -141,32 +162,17 @@ def build(args) -> None:
             [(eid,) for eid in roster_entity_ids],
         )
 
-        fingerprint_inputs = [args.pool, args.members, args.thresholds]
-        if args.weights is not None:
-            fingerprint_inputs.append(args.weights)
-        if args.network is not None:
-            fingerprint_inputs.append(args.network)
-        fingerprint = hashlib.sha256(
-            "|".join(_sha256_file(Path(p)) for p in fingerprint_inputs).encode()
-        ).hexdigest()
-
         info = {
             "schema_version": str(SCHEMA_VERSION),
             "fingerprint": fingerprint,
             "built_at": datetime.now(timezone.utc).isoformat(),
+            "seed": str(args.seed),
             "providers": str(len(pool)),
             "members": str(len(members)),
             "entities": str(len(entity_names)),
             "cells": str(len(cells)),
             "roster_entities": str(len(roster_entity_ids)),
-            "pool_csv": str(args.pool),
-            "members_csv": str(args.members),
-            "thresholds_json": str(args.thresholds),
         }
-        if args.weights is not None:
-            info["weights_json"] = str(args.weights)
-        if args.network is not None:
-            info["network_csv"] = str(args.network)
         conn.executemany("INSERT OR REPLACE INTO build_info (key, value) VALUES (?, ?)", list(info.items()))
 
         conn.commit()
@@ -184,25 +190,20 @@ def build(args) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build a SQLite database from raw CSVs + legacy thresholds JSON")
-    parser.add_argument("--pool", type=Path, required=True, help="Provider pool CSV")
-    parser.add_argument("--members", type=Path, required=True, help="Members CSV")
-    parser.add_argument("--thresholds", type=Path, required=True, help="Thresholds JSON (legacy import; cells are SQLite-only from here on)")
-    parser.add_argument("--weights", type=Path, default=None, help="Weights JSON (optional)")
-    parser.add_argument("--network", type=Path, default=None, help="Optional roster CSV (entities to seed the roster table)")
-    parser.add_argument("--output", type=Path, required=True, help="Output SQLite path")
+    parser = argparse.ArgumentParser(
+        description="Build the SQLite database from the seeded synthetic dataset "
+                    "(in-memory — no CSVs, no JSON inputs)"
+    )
+    parser.add_argument("--output", type=Path, default=Path("data/network.db"),
+                        help="Output SQLite path (default: data/network.db)")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
+    parser.add_argument("--entities", type=int, default=150, help="Entities to generate (default: 150)")
+    parser.add_argument("--members", type=int, default=1000, help="Members to generate (default: 1000)")
+    parser.add_argument("--roster", type=str, default=None,
+                        help='Comma-separated entity names to seed the roster table (default: empty)')
+    parser.add_argument("--weights", type=str, default=None,
+                        help='JSON object of metric weights, e.g. \'{"efficiency": 0.3}\' (default: dataset defaults)')
     args = parser.parse_args()
-
-    if not args.pool.exists():
-        raise SystemExit(f"Pool CSV not found: {args.pool}")
-    if not args.members.exists():
-        raise SystemExit(f"Members CSV not found: {args.members}")
-    if not args.thresholds.exists():
-        raise SystemExit(f"Thresholds JSON not found: {args.thresholds}")
-    if args.weights is not None and not args.weights.exists():
-        raise SystemExit(f"Weights JSON not found: {args.weights}")
-    if args.network is not None and not args.network.exists():
-        raise SystemExit(f"Roster CSV not found: {args.network}")
 
     build(args)
 

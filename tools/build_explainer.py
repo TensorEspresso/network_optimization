@@ -95,16 +95,16 @@ def codeline(text, y, x=28, size=11.5, color="#3a4a5e", ls=None):
 def d_master():
     B = []
     B.append(bar(28, 102, 1124, 4, TEAL))
-    B.append(txt(28, 88, "RAW INGESTION INPUTS — built once, never read at runtime", size=8.5, fill=MUTED, weight="700", ls="1.2"))
-    # inputs row
-    inputs = [
-        ("pool.csv", "providers", "entity · specialty · lat·lon · effectiveness · efficiency"),
-        ("members.csv", "population", "id · state · county · lat·lon"),
-        ("thresholds.json", "access rules", "state → county → specialty → radius (mi)"),
-        ("weights.json", "objective", "column weights (optional) — access gets the remainder"),
+    B.append(txt(28, 88, "THE DATASET — generated in memory, never read from disk", size=8.5, fill=MUTED, weight="700", ls="1.2"))
+    # dataset row
+    datasets = [
+        ("pool", "providers", "entity · specialty · lat·lon · effectiveness · efficiency"),
+        ("members", "population", "id · state · county · lat·lon"),
+        ("cells", "access rules", "state → county → specialty → radius (mi)"),
+        ("weights", "objective", "column weights (optional) — access gets the remainder"),
     ]
     xs = [28, 315, 602, 889]
-    for (name, role, desc), x in zip(inputs, xs):
+    for (name, role, desc), x in zip(datasets, xs):
         B.append(rect(x, 118, 268, 62, fill="#ffffff", stroke=LINE, rx=9))
         B.append(txt(x + 12, 140, name, size=12, fill=INK, weight="700"))
         B.append(txt(x + 12, 160, role, size=8.5, fill=TEAL, weight="700", ls="0.5"))
@@ -119,7 +119,7 @@ def d_master():
         ("SCHEMA", "8 tables · build_info fingerprint"),
         ("LOAD", "load_all() → same tuple"),
         ("ROSTER", "initial network · live state"),
-        ("ENGINE", "no CSV is read at runtime"),
+        ("ENGINE", "no data file is read at runtime"),
     ]
     x0 = 48
     for i, (t, d) in enumerate(acts):
@@ -172,21 +172,21 @@ def d_master():
     B.append(txt(624, 776, "GET / · /api/state · POST add / remove / set_aside / optimize …", size=8.5, fill=MUTED, mono=True))
     return f'<svg viewBox="0 0 1180 818" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Master architecture">{defs()}<rect width="1180" height="818" fill="#fafaf8"/>{"".join(B)}</svg>'
 
-# ── diagram 2: data pipeline ──────────────────────────────────────────────────
+# ── diagram 2: data layer ──────────────────────────────────────────────────────
 def d_data_layer():
     B = []
-    B.append(txt(28, 42, "THE DATA LAYER — RAW CSVs → SQLITE → THE APP", size=10, fill=TEAL, weight="800", ls="1.5"))
+    B.append(txt(28, 42, "THE DATA LAYER — SYNTHETIC DATA → SQLITE → THE APP", size=10, fill=TEAL, weight="800", ls="1.5"))
 
-    # raw data column
-    B.append(txt(28, 78, "RAW DATA", size=11, fill=NAVY, weight="800", ls="1.2"))
-    B.append(txt(28, 94, "ingestion source only — never read at runtime", size=8.5, fill=MUTED))
-    raw_cards = [
-        ("pool.csv", "1,601 providers · 150 entities"),
-        ("members.csv", "1,000 members · 3 counties"),
-        ("thresholds.json", "33 cells (county × specialty)"),
-        ("weights.json", "optional objective weights"),
+    # dataset column
+    B.append(txt(28, 78, "THE DATASET", size=11, fill=NAVY, weight="800", ls="1.2"))
+    B.append(txt(28, 94, "generated in memory — the only data, ever", size=8.5, fill=MUTED))
+    dataset_cards = [
+        ("pool", "1,601 providers · 150 entities"),
+        ("members", "1,000 members · 3 counties"),
+        ("cells", "33 cells (county × specialty)"),
+        ("weights", "optional objective weights"),
     ]
-    for i, (name, desc) in enumerate(raw_cards):
+    for i, (name, desc) in enumerate(dataset_cards):
         y = 106 + i * 62
         B.append(rect(28, y, 220, 54, fill="#ffffff", stroke=LINE, rx=9))
         B.append(txt(42, y + 23, name, size=11.5, fill=INK, weight="700", mono=True))
@@ -200,11 +200,11 @@ def d_data_layer():
     B.append(bar(288, 106, 264, h=5, fill=NAVY))
     B.append(txt(306, 134, "tools/build_database.py", size=10.5, fill=NAVY, weight="800", mono=True))
     steps = [
-        ("1 · load + normalize", "pandas read → canonical dtypes"),
-        ("2 · validate + dedup", "required cols · coords · entity ids 1..N"),
+        ("1 · generate", "tools/synthetic_data.py — seeded, in memory"),
+        ("2 · validate + dedup", "canonical rows · entity ids 1..N"),
         ("3 · ingest", "drop + recreate — idempotent"),
-        ("4 · fingerprint", "SHA-256 of every input"),
-        ("+ roster", "optional --network CSV"),
+        ("4 · fingerprint", "SHA-256 of the generated data"),
+        ("+ roster", "optional --roster list"),
     ]
     for i, (t, d) in enumerate(steps):
         y = 158 + i * 34
@@ -243,7 +243,7 @@ def d_data_layer():
     B.append(rect(28, 352, 1124, 52, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
     B.append(bar(28, 352, 1124, h=5, fill=TEAL))
     B.append(txt(48, 376, "database.load_all() → (pool, members, thresholds, initial_network)", size=11, fill=TEAL, weight="800", mono=True))
-    B.append(txt(48, 394, "the SAME tuple the app has always consumed — native engine + web UI, CLI, demo · no CSV is read at runtime", size=9, fill=MUTED))
+    B.append(txt(48, 394, "the SAME tuple the app has always consumed — native engine + web UI, CLI, demo · the only data source", size=9, fill=MUTED))
     return f'<svg viewBox="0 0 1180 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Data layer">{defs()}<rect width="1180" height="420" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 3a: distance engine — build time ─────────────────────────────────
@@ -721,7 +721,7 @@ BODY = """<body>
   <div class="kicker">The big picture</div>
   <h2>Five layers, one journey</h2>
   <p class="lede">A member walks into a plan, and the optimizer answers with the roster that covers the
-  most members within the access thresholds. The journey never repeats: <b>load → normalize → score →
+  most members within the access thresholds. The journey never repeats: <b>build → load → score →
   search → surface</b>. Everything below exists to make that journey fast.</p>
   @@MASTER@@
   <div class="note">
@@ -735,20 +735,20 @@ BODY = """<body>
 
 <section id="data-layer" class="doc">
   <div class="kicker">1 · The data layer</div>
-  <h2>One canonical store — raw CSVs → SQLite → the app</h2>
-  <p class="lede">All optimizer data lives in SQLite. Raw CSVs remain as the ingestion source of truth —
-  <b>never read at runtime</b>. The CLI, the web UI, the engine and the demo all consume the same
-  <code>data/network.db</code>, through the same <code>database.load_all</code>, through the same
+  <h2>One canonical store — synthetic data → SQLite → the app</h2>
+  <p class="lede">All optimizer data lives in SQLite. The dataset is generated in memory by
+  <code>tools/synthetic_data.py</code> and written straight to <code>data/network.db</code> —
+  <b>there is no CSV or JSON file anywhere</b>. The CLI, the web UI, the engine and the demo all
+  consume the same database, through the same <code>database.load_all</code>, through the same
   <code>(pool, members, thresholds, initial_network)</code> tuple.</p>
   @@DATA_LAYER@@
 
-  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Build time — ingestion</h3>
-  <p class="lede" style="font-size:14px; margin-bottom:14px;"><code>tools/build_database.py</code> normalizes the CSVs at build time:
-  rename raw headers to canonical names, coerce dtypes, normalize scaled-int coordinates (÷ 1,000,000), flip
-  Western-hemisphere longitudes, strip + lowercase strings, nan → NA, and validate required columns and bounds.
-  Entities are deduped with stable ids 1..N, cells are one row per (state × county × specialty), and the whole
-  thing is fingerprinted — SHA-256 of every input — into <code>build_info</code> so the app can tell when the DB
-  must be rebuilt.</p>
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Build time — generate + ingest</h3>
+  <p class="lede" style="font-size:14px; margin-bottom:14px;"><code>tools/build_database.py</code> generates the dataset
+  in memory (<code>tools/synthetic_data.py</code> — seeded, deterministic): pool, members, thresholds and weights
+  are canonical rows straight from the generator — one provider per row, one member per row, one cell per
+  (state × county × specialty). Entities are deduped with stable ids 1..N, and the whole thing is fingerprinted —
+  SHA-256 of the generated content — into <code>build_info</code> so the app can tell when the DB must be rebuilt.</p>
 
   <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">The schema</h3>
   <table class="spec">
@@ -760,11 +760,11 @@ BODY = """<body>
           <td>Deduped entity names — stable ids 1..N</td></tr>
       <tr><td><code>providers</code></td><td>id</td>
           <td>entity_id FK, specialty, state, county, lat, lon, effectiveness, efficiency</td>
-          <td>One row per provider; <code>id</code> = CSV row index</td></tr>
+          <td>One row per provider; <code>id</code> = generator row index</td></tr>
       <tr><td><code>members</code></td><td>id</td><td>state, county, lat, lon</td>
           <td>One row per member</td></tr>
       <tr><td><code>cells</code></td><td>(state, county, specialty)</td><td>radius_mi</td>
-          <td>Thresholds — SQLite-only, no JSON</td></tr>
+          <td>Thresholds — SQLite-only</td></tr>
       <tr><td><code>weights</code></td><td>metric</td><td>value</td>
           <td>One row per metric</td></tr>
       <tr><td><code>roster</code></td><td>(entity_id, session)</td><td>role</td>
@@ -779,24 +779,22 @@ BODY = """<body>
   <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">How the pieces fit</h3>
   <ul class="tight">
     <li><b><code>entities</code> is the deduped master.</b> Providers reference entities by <code>entity_id</code>,
-    and the engine's entity index becomes <code>entities.id</code> (Phase 1) — the CSV's <code>entity</code> string
+    and the engine's entity index becomes <code>entities.id</code> (Phase 1) — the generator's <code>entity</code> string
     becomes the DB's row.</li>
-    <li><b><code>cells</code> replaces the thresholds JSON.</b> One row per (state × county × specialty);
-    the legacy JSON is imported once by the ingestion tool and never read as an input again.</li>
-    <li><b><code>roster</code> holds the live network</b> — loaded as the initial network, seeded from a legacy
-    initial-network CSV at ingest time. The CLI runs phase 1 against it; the web UI seeds the engine with it.
-    Write-through session persistence (web UI → DB) is Phase 3.</li>
-    <li><b><code>build_info</code> fingerprints the inputs.</b> Every build stores a SHA-256 of the CSVs/JSON it
-    was built from, so the app can tell when the DB must be rebuilt — the key the engine cache (Phase 1.2)
-    keys on.</li>
+    <li><b><code>cells</code> holds the thresholds.</b> One row per (state × county × specialty); the generator
+    writes them straight into the table — no JSON is read or written anywhere.</li>
+    <li><b><code>roster</code> holds the live network</b> — loaded as the initial network, seeded at build time via
+    <code>--roster</code>. The CLI runs phase 1 against it; the web UI seeds the engine with it. Write-through
+    session persistence (web UI → DB) is Phase 3.</li>
+    <li><b><code>build_info</code> fingerprints the dataset.</b> Every build stores a SHA-256 of the generated
+    data, so the app can tell when the DB must be rebuilt — the key the engine cache (Phase 1.2) keys on.</li>
     <li><b>Indices</b> on <code>providers(entity_id)</code>, <code>providers(specialty)</code>,
     <code>providers(state, county)</code> and <code>members(state, county)</code>.</li>
   </ul>
   <div class="note">
     <div class="n-kicker">Parity check</div>
-    <p><code>tests/test_database.py</code> verifies that the DB path and the CSV path return identical pools,
-    members, thresholds and weights — and that rebuilds are idempotent and reloads stable. The CLI and web UI
-    run against the same database.</p>
+    <p><code>tests/test_database.py</code> verifies that the DB contents match the generated dataset —
+    and that rebuilds are idempotent and reloads stable. The CLI and web UI run against the same database.</p>
   </div>
 </section>
 
@@ -1047,7 +1045,6 @@ BODY += """
 │   ├── fast_engine.py          <span class="c"># ctypes bridge → libengine (native)</span>
 │   ├── schema.py               <span class="c"># DB schema (8 tables, 4 indices)</span>
 │   ├── database.py             <span class="c"># load_all — canonical tuples</span>
-│   ├── data.py                 <span class="c"># ingestion-time CSV normalization (tool)</span>
 │   ├── web_app.py              <span class="c"># stdlib HTTP server + single-page UI</span>
 │   └── explainer.html          <span class="c"># this page (generated)</span>
 ├── engine/native/              <span class="c"># the distance engine</span>
@@ -1055,9 +1052,9 @@ BODY += """
 │   └── CMakeLists.txt          <span class="c"># cmake build → libengine.dylib / .so / .dll</span>
 ├── engine/phase1/              <span class="c"># GPU track — CPU reference (C++)</span>
 ├── gpu/                        <span class="c"># three-node R&amp;D track (docs, plans, benchmarks)</span>
-├── data/                       <span class="c"># synthetic + real datasets (real data is gitignored)</span>
+├── data/                       <span class="c"># synthetic dataset — SQLite only (network.db, gitignored)</span>
 ├── tests/                      <span class="c"># parity + native engine tests</span>
-├── tools/                      <span class="c"># docs build + DB ingestion (build_database.py)</span>
+├── tools/                      <span class="c"># generator + docs build + DB build (synthetic_data.py, build_database.py)</span>
 ├── docs/                       <span class="c"># architecture diagram + audit</span>
 └── notebooks/                  <span class="c"># exploration (dev + test)</span></pre>
 </section>

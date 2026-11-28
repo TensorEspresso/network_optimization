@@ -6,25 +6,36 @@ compares scores. Expected difference: < 0.5 percentage points absolute
 (same haversine math, fp noise only).
 """
 
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from network_optimizer.data import load_all
+from network_optimizer.database import load_all
 from network_optimizer.scoring import access_score, compute_coverage
 from network_optimizer.fast_engine import NativeEngine
 
 
 def main() -> int:
     repo = Path(__file__).resolve().parent.parent
-    pool, members, thresholds, _ = load_all(
-        repo / "data" / "synthetic_pool.csv",
-        repo / "data" / "synthetic_members.csv",
-        repo / "data" / "thresholds_synthetic.json",
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Path(tmp) / "network.db"
+        result = subprocess.run(
+            [sys.executable, str(repo / "tools" / "build_database.py"), "--output", str(db)],
+            capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            print(f"database build failed:\n{result.stdout}\n{result.stderr}")
+            return 1
+        return _run(repo, db)
+
+
+def _run(repo: Path, db: Path) -> int:
+    pool, members, thresholds, _ = load_all(db)
 
     eng = NativeEngine(members, pool, thresholds)
 

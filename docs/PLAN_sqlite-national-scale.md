@@ -1,13 +1,13 @@
 # SQLite + National-Scale Plan
 
-**Date:** November 28, 2026 · **Status:** Phase 0 built 2026-11-28 (schema + ingestion + loader + CLI/web `--db` + parity tests); data layer + pipeline combined 2026-11-28 (CSV path retired from the app — everything reads SQLite); Phase 2 gate decisions locked
+**Date:** November 28, 2026 · **Status:** Phase 0 built 2026-11-28 (schema + ingestion + loader + CLI/web `--db` + parity tests); data layer + pipeline combined 2026-11-28 (CSVs eliminated entirely — the synthetic dataset is generated in memory at build time, everything lives in SQLite); Phase 2 gate decisions locked
 
 **Decisions (locked 2026-11-28, flipped):**
 - Target scale: full national — **1M members · 6–10M providers**, both stratified across ~3,100 counties
 - Providers roll up to **entities** (~50–150K entities) — entities are a group-by, not a separate source
 - Data source: synthetic national dataset first (proves scale, cheap)
 - All data in SQLite — the initial network is a **roster** table in the DB (no CSV); thresholds are a SQLite-only `cells` table (JSON dropped)
-- Entities deduped at ingestion; JSON thresholds no longer an ingestion input
+- The dataset is generated in memory (`tools/synthetic_data.py`, seeded) and written straight to SQLite — no CSV or JSON fixtures exist anywhere
 **Goal:** Make the app's data canonical in SQLite and scale the pipeline to a national audience.
 
 ---
@@ -18,9 +18,9 @@ One place holds the data: a SQLite database. The app (CLI + web UI) reads from i
 national-scale dataset (~1M members · 6–10M providers · ~100K entities · ~34K cells)
 becomes a realistic run. The UI keeps working, and the UX (cards, plan, set-asides) stays identical.
 
-The database is a **runtime store**, not a second copy of the data: raw CSVs remain the
-ingestion source (auditable, append-only), SQLite is the build-time cache the engine
-consumes.
+The database is a **runtime store**: the synthetic dataset is generated in memory at build
+time and written straight to SQLite — there are no raw-data files to keep in sync, and there
+is nothing to audit but the deterministic generator.
 
 ---
 
@@ -66,29 +66,28 @@ runs(id INTEGER PRIMARY KEY, config TEXT, score REAL, created_at TEXT)
 
 - Indices: `providers(entity_id)`, `providers(specialty)`, `providers(state, county)`,
   `members(state, county)`.
-- Thresholds are a SQLite-only `cells` table — no JSON input anywhere. Existing
-  JSON files (e.g. `data/thresholds_synthetic.json`) are imported into `cells` by
-  `build_database.py` once, then dropped as inputs.
+- Thresholds are a SQLite-only `cells` table — the generator writes them straight in;
+  no JSON is read anywhere.
 - **Entities deduped at ingestion** with a stable `id` — the engine's entity index becomes
   the DB's `entities.id`, no double bookkeeping.
 
-**1.2 Ingestion tool** (`tools/build_database.py`) — idempotent, rebuild-safe:
+**1.2 Build tool** (`tools/build_database.py`) — idempotent, rebuild-safe:
 
-- Input: pool CSV + members CSV + `cells` rows (one-time import from the legacy JSON
-  files; new datasets write `cells` directly) + weights.
-- Reuses the existing normalization (`data.py`: renames, coords ÷1e6, lon flip, lowercase,
-  nan→NA, required-column validation).
-- Validates + reports: rows in/out, entities deduped, cells, dropped-invalid-coords counts.
-- Hashes the inputs into a `build_info` row (fingerprint) so the engine cache can tell
-  when the DB must be rebuilt.
+- Input: nothing on disk — the seeded generator (`tools/synthetic_data.py`: pool, members,
+  thresholds, weights) produces the dataset in memory; the tool writes it straight to SQLite.
+- `--seed` / `--entities` / `--members` vary the dataset; `--roster` seeds the live network;
+  `--weights` overrides the default objective weights (default: 0.15 efficiency + 0.15 effectiveness).
+- Validates + reports: rows in/out, entities deduped, cells, fingerprint.
+- Fingerprints the generated data (SHA-256 over the canonical content) into a `build_info`
+  row so the engine cache can tell when the DB must be rebuilt.
 
 **1.3 Loader** (`src/network_optimizer/database.py`):
 
 - `load_all(db_path)` returns the same `(pool, members, thresholds, initial_network)` tuple
   the app always consumed — `main.py`, `search.py`, and `web_app.py` consume the DB, and the
   CLI, web UI, and demo all read `data/network.db` through the same flag.
-- CSV flags are retired from the app. The legacy paths in `data.py` remain for the
-  ingestion tool (`build_database.py`) and the engine parity test only.
+- No CSV path exists anywhere — the loader is the only data source, and
+  `tests/test_native_parity.py` builds the DB and loads it through the same path.
 
 **1.4 Wiring** — done 2026-11-28:
 
@@ -103,11 +102,14 @@ runs(id INTEGER PRIMARY KEY, config TEXT, score REAL, created_at TEXT)
 
 **1.5 Tests**
 
-- Parity: `load_all(db_path)` == `load_all(CSV paths)` (same DataFrames, same thresholds).
-- `tests/test_database.py`: schema round-trip, ingestion idempotence, reload stability.
+- Parity: the DB contents == the generated dataset (pool, members, thresholds, weights).
+- `tests/test_database.py`: schema round-trip, dataset match, idempotence, reload stability, roster round-trip.
 
 (Done 2026-11-28 — the schema above is also documented in the explainer page as
 "The data layer", and tests/test_database.py is green on main.)
+
+(2026-11-28 — CSVs eliminated: the generator emits the dataset in memory, the build tool
+writes it straight to SQLite, and `data.py` is gone. Nothing reads or writes CSVs.)
 
 ---
 
@@ -172,9 +174,9 @@ synthetic approach):
 - **Cells with zero members** are skippable at ingestion (they cannot be scored).
 
 This proves the pipeline end-to-end before any real national data is wired in. Cheap to
-regenerate, fully auditable. 6–10M provider rows should be generated and loaded **directly
-into SQLite** (not a CSV — the CSV would be ~1–2 GB); the CSVs stay the ingestion source
-for the existing synthetic + MI data only.
+regenerate, fully auditable. 6–10M provider rows are generated and loaded **directly
+into SQLite** — the CSV would be ~1–2 GB. For real data, an in-memory/direct-SQLite
+ingestion mode is needed (its format is an explicit decision — no CSV shortcut).
 
 **2.2 Validation gate** (must all pass before real data):
 
@@ -247,9 +249,9 @@ counties (simplest; makes the unweighted mean meaningful) vs. population-proport
 
 ## Suggested order of operations
 
-1. Phase 0.1–0.2 (schema + ingestion) — build `data/network.db` from existing synthetic + MI data.
+1. Phase 0.1–0.2 (schema + build tool) — build `data/network.db` from the seeded synthetic generator.
 2. Phase 1.1 (pruned engine) in parallel — this is the risky one; get its parity + benchmark green early.
-3. Phase 0.3–0.4 (loader + CLI/web wiring) — database loads identical to CSV.
-4. Phase 0.5 (parity test) — `load_all(db)` == `load_all(csv)`.
+3. Phase 0.3–0.4 (loader + CLI/web wiring) — the DB is the only data source.
+4. Phase 0.5 (parity test) — the DB contents == the generated dataset; the engine parity test loads via the DB path.
 5. Phase 2.1 (synthetic national proof) + 2.2 (gate) — all green before real data.
 6. Phase 3 (UI/CLI caps + docs, explainer scale section) — then real data whenever it's sourced.

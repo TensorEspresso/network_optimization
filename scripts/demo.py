@@ -99,7 +99,7 @@ def format_table(anchor: dict, additions: list[dict], total_time: float) -> str:
     lines.append("")
 
     # Anchor
-    lines.append(f"  Anchor Selection (min 250 providers, {anchor['num_candidates']} candidates)")
+    lines.append(f"  Anchor Selection (min {anchor['min_entity_size']} providers, {anchor['num_candidates']} candidates)")
     lines.append("  " + "─" * 58)
     a = anchor["entities_added"][0]
     lines.append(

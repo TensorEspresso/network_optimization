@@ -54,22 +54,15 @@ Use `--n-jobs` to parallelize candidate evaluation across multiple threads. Both
 
 ### Weighted Objectives
 
-Combine access with provider metrics via a weights file (seeded into the DB):
+Combine access with provider metrics. The weights are seeded into the `weights`
+table at build time — override the dataset defaults with the `--weights` JSON
+object:
 
-```json
-{"efficiency": 0.3, "effectiveness": 0.2}
+```bash
+python tools/build_database.py --weights '{"efficiency": 0.3, "effectiveness": 0.2}'
 ```
 
 access weight is implicit: `1.0 - sum(weights)`. Column metrics are normalized to 0-100 using pool min/max, then combined.
-
-Seed the weights table with the build tool:
-
-```bash
-python tools/build_database.py --pool ... --members ... --thresholds ... \
-  --weights weights.json --output data/network.db
-```
-
-The DB is then self-contained — the app reads the weights from the `weights` table.
 
 Uses `sklearn.neighbors.BallTree` for efficient haversine distance queries — O(M log P) instead of O(M × P) cross joins. Per-specialty BallTree + per-county query approach avoids N×C tree rebuilds.
 
@@ -95,23 +88,24 @@ On Windows the same steps work with `cmake -B build -G "Visual Studio 17 2022" -
 ## Usage
 
 **All data lives in SQLite.** The CLI, the web UI and the engine consume
-`data/network.db` — raw CSVs are only the ingestion source, built once into the
-DB and never read at runtime.
+`data/network.db` — there is no CSV path anywhere: `tools/build_database.py`
+generates the synthetic dataset in memory and writes it to SQLite.
 
 ### Build the database
 
 ```bash
-python tools/build_database.py \
-  --pool data/synthetic_pool.csv \
-  --members data/synthetic_members.csv \
-  --thresholds data/thresholds_synthetic.json \
-  --weights data/weights.json \
-  --output data/network.db
+python tools/build_database.py                 # → data/network.db
 ```
 
-The build is idempotent (drop + recreate) and fingerprints every input into
-`build_info` for reproducibility. To seed the live network, add
-`--network data/network.csv` (an initial-network CSV — one `entity` per line).
+The build is idempotent (drop + recreate) and fingerprints the generated data
+into `build_info` for reproducibility. The generator is deterministic
+(`--seed 42` by default); `--entities` / `--members` change the scale.
+
+To seed the live roster, pass a comma-separated list of entities:
+
+```bash
+python tools/build_database.py --roster entity_000_macomb_family_practice,entity_001_oakland_family_practice
+```
 
 ### Run
 
@@ -124,10 +118,6 @@ run-optimizer --enable-swaps --max-rounds 50   # full run
 The one data flag is `--db` (default `data/network.db`). Run with no flags at all
 and the app loads that database.
 
-To use the Michigan market instead, build the DB from `data/mi_market_data.csv`,
-`data/mi_members_sample.csv` and `data/thresholds.json` with the same command,
-then point `--db` at the output.
-
 Interactive web UI:
 
 ```bash
@@ -135,7 +125,7 @@ run-optimizer --web
 # → http://127.0.0.1:8765/
 ```
 
-The UI shows the live coverage score, a full table of all entities (providers, specialties, delta-vs-current), and per-entity **Add / Remove / Set aside** buttons plus a one-click **Optimize**. Set-asides are honored by every subsequent optimization run. `tests/test_database.py` verifies that the DB path is identical to the CSV ingestion path.
+The UI shows the live coverage score, a full table of all entities (providers, specialties, delta-vs-current), and per-entity **Add / Remove / Set aside** buttons plus a one-click **Optimize**. Set-asides are honored by every subsequent optimization run. `tests/test_database.py` verifies that the built DB matches the generated dataset, and that rebuilds are idempotent.
 
 ### CLI Options
 
@@ -170,37 +160,26 @@ The UI shows the live coverage score, a full table of all entities (providers, s
 **Members** — member locations:
 - Required: `id`, `state`, `county`, `lat`, `lon`
 
-**Thresholds** — nested JSON format:
-```json
-{
-  "mi": {
-    "wayne": {
-      "general practice": 20.0,
-      "cardiology": 15.0
-    },
-    "oakland": { ... }
-  }
-}
-```
+**Thresholds** — the `cells` table, one row per (state, county, specialty):
+`radius_mi`. The app re-derives the nested `{state: {county: {specialty: radius}}}` mapping
+from the table at load time.
 
 Binary coverage: member has access if **any** provider of matching specialty is within the distance threshold.
 
-**Weights** — metric weights JSON (optional):
-```json
-{"efficiency": 0.3, "effectiveness": 0.2}
-```
-Values must be in [0, 1], sum must be < 1.0. access gets the remaining weight (`1.0 - sum`). Column metrics are normalized to 0-100 using pool min/max, then combined as a weighted sum.
+**Weights** — the `weights` table, one row per metric (`metric`, `value`). Values must be in
+[0, 1], sum must be < 1.0. access gets the remaining weight (`1.0 - sum`). Column metrics are
+normalized to 0-100 using pool min/max, then combined as a weighted sum.
 
 ### Included datasets
 
-| File | Description |
-|---|---|
-| `data/mi_market_data.csv` | 124K providers, 13.8K entities, 46 specialties (MI market) |
-| `data/MedicareSampleCensus2023Q4.csv` | 2.2M members, 83 counties (national sample) |
-| `data/mi_members_sample.csv` | 10K MI members (testing subset) |
-| `data/thresholds.json` | 10 MI counties × 10 specialties (100 thresholds) |
+The only dataset is the synthetic SE-Michigan market (3 counties × 11 specialties),
+generated in memory by `tools/synthetic_data.py` — 150 entities, 1,601 providers,
+1,000 members, 33 cells. It lives only in `data/network.db`.
 
-Raw pool data is normalized automatically: column renames (`Primary Contract Entity` → `entity`), scaled coordinates (÷1M, Western hemisphere longitude negation), string lowercasing, NaN entity/specialty filtering.
+The original Michigan reference data (`mi_market_data.csv`, `MedicareSampleCensus2023Q4.csv`,
+`mi_members_sample.csv`, `thresholds.json`) is gitignored and not wired into the
+build — the synthetic dataset is the dev/test data. Re-add an ingestion path when
+real data is sourced (it needs a format decision, not a CSV shortcut).
 
 ## Performance
 
@@ -228,17 +207,11 @@ Scoring: `access_score` call = 0.79s for full 124K provider pool (BallTree path)
 
 ## Weighted Objectives
 
-Combine access with provider metrics via a weights file (seeded into the DB). Create a weights file:
-
-```json
-{"efficiency": 0.3, "effectiveness": 0.2}
-```
-
-Then seed it when building the database:
+Combine access with provider metrics via the `weights` table. Override the dataset
+defaults at build time:
 
 ```bash
-python tools/build_database.py --pool ... --members ... --thresholds ... \
-  --weights weights.json --output data/network.db
+python tools/build_database.py --weights '{"efficiency": 0.3, "effectiveness": 0.2}'
 ```
 
 The objective becomes: `0.5 * access + 0.3 * efficiency + 0.2 * effectiveness` (access gets the remaining weight).
@@ -262,9 +235,8 @@ result = optimizer.optimize()
 network_optimization/
 ├── src/network_optimizer/     # Package
 │   ├── config.py              # OptimizerConfig dataclass + validation
-│   ├── data.py                # CSV loading + normalization (ingestion tool path only)
 │   ├── schema.py              # SQLite schema + DDL (entities/providers/members/cells/weights/roster/runs)
-│   ├── database.py            # SQLite loader — same tuple shape as data.load_all
+│   ├── database.py            # SQLite loader — the canonical tuple
 │   ├── scoring.py             # BallTree coverage queries + access scoring
 │   ├── ranking.py             # Candidate prefiltering and ranking
 │   ├── search.py              # Two-phase local search (native + BallTree paths)
@@ -284,25 +256,20 @@ network_optimization/
 │   ├── AGENTS.md              # sm_89 build rules (native Windows, no WSL)
 │   ├── bench/                 # Phase 0 bring-up checklist + reference baselines
 │   └── docs/                  # Architecture diagrams (mental-model, single-vs-distributed, what-it-looks-like)
-├── data/                      # Real + synthetic datasets
-│   ├── mi_market_data.csv     # 124K providers (real, Michigan market)
-│   ├── mi_members_sample.csv  # 10K MI subset
-│   ├── thresholds.json        # 100 thresholds
-│   ├── synthetic_pool.csv     # 1,601 synthetic providers (3 counties × 11 specialties)
-│   ├── synthetic_members.csv  # 1,000 synthetic members
-│   ├── thresholds_synthetic.json
-│   └── network.db             # gitignored build artifact — rebuilt from the raw CSVs
+├── data/                      # Synthetic dataset — lives in SQLite only
+│   ├── thresholds_se_mi.json  # legacy real-market radius reference (unwired)
+│   └── network.db             # gitignored build artifact — rebuilt from the generator
 ├── docs/                      # Historical app docs (AUDIT.md, PLAN.md, network_report.md)
 ├── notebooks/                 # Dev notebooks (dev.ipynb, test_optimizer.ipynb)
 ├── scripts/
-│   ├── demo.py                # Demo script
-│   └── generate_synthetic.py  # Seeded synthetic dataset generator
+│   └── demo.py                # Demo script
 ├── tools/
-│   ├── build_explainer.py   # Regenerates explainer.html (/docs) from the generator
-│   └── build_database.py    # SQLite ingestion — CSVs + legacy thresholds JSON → data/network.db
+│   ├── synthetic_data.py     # Seeded in-memory synthetic dataset generator
+│   ├── build_database.py     # Builds data/network.db from the generator (drop + recreate)
+│   └── build_explainer.py    # Regenerates explainer.html (/docs) from the generator
 └── tests/
     ├── test_native_parity.py  # Native vs BallTree parity (0.0005 pt diff)
-    └── test_database.py       # SQLite storage layer: build, parity, idempotence, roster round-trip
+    └── test_database.py       # SQLite storage layer: build, dataset match, idempotence, roster round-trip
 ```
 
 ## Development
