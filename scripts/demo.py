@@ -1,8 +1,11 @@
-"""Demo script: anchor health system + 5 optimal additions.
+"""Demo script: anchor + 5 optimal additions.
 
 Runs the optimizer in two stages:
-  1. Anchor selection from entities with 250+ providers (1 round)
-  2. Add 5 entities from pool with 100+ providers
+  1. Anchor selection from the best qualifying entity (1 round)
+  2. Add 5 entities (1 round each)
+
+Works on any dataset — defaults are scale-agnostic. CLI flags let you reproduce
+the real-market run (e.g. --anchor-min 250 --addition-min 25 --addition-max 249).
 
 Outputs a formatted console table and detailed JSON for reporting.
 """
@@ -21,7 +24,7 @@ from network_optimizer import (
     OptimizerConfig,
     compute_coverage,
     load_all,
-    load_weights,
+    load_weights_from,
 )
 
 COVERAGE_THRESHOLD = 90.0  # Minimum coverage % to count as "covered"
@@ -106,7 +109,7 @@ def format_table(anchor: dict, additions: list[dict], total_time: float) -> str:
     lines.append("")
 
     # Additions
-    lines.append(f"  Additional Entities (min {additions[0]['min_entity_size']} providers, {additions[0]['num_candidates']} candidates)")
+    lines.append(f"  Additional Entities (min {additions[0]['min_entity_size'] if additions else 0} providers, {additions[0]['num_candidates'] if additions else 0} candidates)")
     lines.append("  " + "─" * 58)
 
     prev_score = anchor["score"]
@@ -180,37 +183,44 @@ def build_report(anchor: dict, additions: list[dict], coverage: list[dict]) -> d
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Network build demo: anchor + 5 optimal additions")
-    parser.add_argument("--pool", type=Path, required=True, help="Provider pool CSV")
-    parser.add_argument("--members", type=Path, required=True, help="Members CSV")
-    parser.add_argument("--thresholds", type=Path, required=True, help="Thresholds JSON")
-    parser.add_argument("--weights", type=Path, default=None, help="Weights JSON path")
+    parser.add_argument("--db", type=Path, default=Path("data/network.db"),
+                        help="SQLite database built by tools/build_database.py (default: data/network.db)")
     parser.add_argument("--output", type=Path, default=None, help="Output JSON path")
+    parser.add_argument("--anchor-min", type=int, default=1,
+                        help="Minimum providers per entity for anchor selection (default: 1)")
+    parser.add_argument("--addition-min", type=int, default=1,
+                        help="Minimum providers per entity for additions (default: 1)")
+    parser.add_argument("--addition-max", type=int, default=None,
+                        help="Maximum providers per entity for additions (default: no limit)")
     args = parser.parse_args()
+
+    if not args.db.exists():
+        raise SystemExit(f"Database not found: {args.db} — build it first with tools/build_database.py")
 
     overall_start = time.time()
     print("Loading data...")
-    weights = load_weights(args.weights)
-    pool, members, thresholds, _ = load_all(
-        args.pool, args.members, args.thresholds, None
-    )
+    pool, members, thresholds, _ = load_all(args.db)
+    weights = load_weights_from(args.db)
     print(f"  Pool: {len(pool)} providers, {pool['entity'].nunique()} entities")
     print(f"  Members: {len(members)} across {members['county'].nunique()} counties")
     print(f"  Thresholds: {sum(sum(c.values()) for s in thresholds.values() for c in s.values())} requirements")
 
     # Stage 1: Anchor selection (min 250 providers)
-    print("\n--- Stage 1: Anchor Selection (min 250 providers) ---")
+    print(f"\n--- Stage 1: Anchor Selection (min {args.anchor_min} providers) ---")
     t0 = time.time()
     anchor_result = run_optimizer(
         pool, members, thresholds, weights,
-        min_entity_size=250,
+        min_entity_size=args.anchor_min,
         max_rounds=1,
     )
+    if not anchor_result["entities_added"]:
+        raise SystemExit("No entity qualifies for the anchor stage — check --anchor-min or the dataset")
     anchor_entity = anchor_result["entities_added"][0]
     anchor_df = pool[pool["entity"].str.lower() == anchor_entity].reset_index(drop=True)
     print(f"  Selected: {anchor_entity} ({len(anchor_df)} providers, score {anchor_result['score']}%)")
 
     # Stage 2: Add 5 entities (min 25, max 249 providers)
-    print("\n--- Stage 2: Add 5 Entities (min 25, max 249 providers) ---")
+    print(f"\n--- Stage 2: Add 5 Entities (min {args.addition_min} providers) ---")
     additions = []
     current_network = anchor_df
     prev_score = anchor_result["score"]
@@ -219,10 +229,10 @@ def main() -> None:
         t0 = time.time()
         r = run_optimizer(
             pool, members, thresholds, weights,
-            min_entity_size=25,
+            min_entity_size=args.addition_min,
             max_rounds=1,
             initial_network=current_network,
-            max_entity_size=249,
+            max_entity_size=args.addition_max,
         )
         if not r["entities_added"]:
             print(f"  Round {i + 2}: No improving candidate found, stopping.")

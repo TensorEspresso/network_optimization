@@ -95,6 +95,7 @@ def codeline(text, y, x=28, size=11.5, color="#3a4a5e", ls=None):
 def d_master():
     B = []
     B.append(bar(28, 102, 1124, 4, TEAL))
+    B.append(txt(28, 88, "RAW INGESTION INPUTS — built once, never read at runtime", size=8.5, fill=MUTED, weight="700", ls="1.2"))
     # inputs row
     inputs = [
         ("pool.csv", "providers", "entity · specialty · lat·lon · effectiveness · efficiency"),
@@ -112,13 +113,13 @@ def d_master():
     # data layer
     B.append(rect(28, 208, 1124, 108, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
     B.append(bar(28, 208, 1124, 5, NAVY))
-    B.append(txt(48, 232, "DATA LAYER · data.py", size=11, fill=NAVY, weight="800", ls="1.5"))
-    B.append(txt(48, 251, "load_all()", size=13, fill=INK, weight="700"))
+    B.append(txt(48, 232, "DATA LAYER · SQLite — network.db", size=11, fill=NAVY, weight="800", ls="1.5"))
+    B.append(txt(48, 251, "database.load_all()", size=13, fill=INK, weight="700"))
     acts = [
-        ("RENAME", "raw headers → canonical"),
-        ("NORMALIZE", "coords ÷1e6 · lon flip · lowercase · nan→NA"),
-        ("VALIDATE", "required columns + bounds"),
-        ("CANONICALIZE", "county · specialty · entity indices"),
+        ("SCHEMA", "8 tables · build_info fingerprint"),
+        ("LOAD", "load_all() → same tuple"),
+        ("ROSTER", "initial network · live state"),
+        ("ENGINE", "no CSV is read at runtime"),
     ]
     x0 = 48
     for i, (t, d) in enumerate(acts):
@@ -172,41 +173,78 @@ def d_master():
     return f'<svg viewBox="0 0 1180 818" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Master architecture">{defs()}<rect width="1180" height="818" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 2: data pipeline ──────────────────────────────────────────────────
-def d_pipeline():
+def d_data_layer():
     B = []
-    # left rail: raw files
-    B.append(txt(28, 108, "RAW FILES", size=9, fill=MUTED, weight="800", ls="1.5"))
-    raw_files = [("pool.csv", "~1,601 rows"), ("members.csv", "~1,000 rows"), ("thresholds.json", "3 counties × 11 specialties"), ("weights.json", "optional objective")]
-    for i, (name, d) in enumerate(raw_files):
-        y = 124 + i * 64
-        B.append(rect(28, y, 190, 54, fill="#ffffff", stroke=LINE, rx=9))
-        B.append(txt(42, y + 22, name, size=11.5, fill=INK, weight="700", mono=True))
-        B.append(txt(42, y + 40, d, size=8.5, fill=MUTED))
-    # canonicalization rail: funnel
-    steps = [
-        ("1. LOAD", "pandas read_csv / read_json · dtypes coercion", 0),
-        ("2. RENAME", "raw headers → canonical (POOL_COLUMN_RENAMES / MEMBER_COLUMN_RENAMES)", 1),
-        ("3. NORMALIZE", "scaled-int coords ÷ 1_000_000 · Western-hemisphere lon flip (all-positive → negate) · strip + lowercase · nan → NA", 2),
-        ("4. VALIDATE", "required columns present; coordinates finite and in bounds; members inside the service area", 3),
-        ("5. CANONICALIZE", "county index · specialty index · entity index — integer ids", 4),
+    B.append(txt(28, 42, "THE DATA LAYER — RAW CSVs → SQLITE → THE APP", size=10, fill=TEAL, weight="800", ls="1.5"))
+
+    # raw data column
+    B.append(txt(28, 78, "RAW DATA", size=11, fill=NAVY, weight="800", ls="1.2"))
+    B.append(txt(28, 94, "ingestion source only — never read at runtime", size=8.5, fill=MUTED))
+    raw_cards = [
+        ("pool.csv", "1,601 providers · 150 entities"),
+        ("members.csv", "1,000 members · 3 counties"),
+        ("thresholds.json", "33 cells (county × specialty)"),
+        ("weights.json", "optional objective weights"),
     ]
-    x0 = 260
-    y = 92
-    for i, (t, desc, _) in enumerate(steps):
-        B.append(rect(x0, y, 880, 46, fill="#ffffff", stroke=LINE, rx=9))
-        B.append(rect(x0, y + 8, 6, 30, fill=TEAL, stroke="none", rx=3))
-        B.append(txt(x0 + 20, y + 19, t, size=10.5, fill=NAVY, weight="800", ls="0.8"))
-        B.append(txt(x0 + 20, y + 36, desc, size=9.5, fill=MUTED))
-        y += 58
-    # hand-off arrow to engine
-    B.append(arrow(700, 410, 700, 440))
-    B.append(rect(28, 448, 880, 60, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
-    B.append(txt(48, 472, "ONE canonicalization pass — done once at startup", size=10.5, fill=TEAL, weight="800", ls="0.5"))
-    B.append(txt(48, 490, "arrays handed to engine_build() / search.py — no re-parse on every re-optimize", size=10, fill=MUTED))
-    # note
-    B.append(pill(28, 524, 250, "ALL strings lowercase", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
-    B.append(txt(300, 540, "entity names, specialties, county names — stable keys everywhere downstream", size=9.5, fill=MUTED))
-    return f'<svg viewBox="0 0 1180 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Data pipeline">{defs()}<rect width="1180" height="584" fill="#fafaf8"/>{"".join(B)}</svg>'
+    for i, (name, desc) in enumerate(raw_cards):
+        y = 106 + i * 62
+        B.append(rect(28, y, 220, 54, fill="#ffffff", stroke=LINE, rx=9))
+        B.append(txt(42, y + 23, name, size=11.5, fill=INK, weight="700", mono=True))
+        B.append(txt(42, y + 41, desc, size=8.5, fill=MUTED))
+
+    # arrow into the builder
+    B.append(arrow(252, 180, 288, 180, sw=2.5))
+
+    # builder box
+    B.append(rect(288, 106, 264, 226, fill="#ffffff", stroke="#dde3ec", rx=12))
+    B.append(bar(288, 106, 264, h=5, fill=NAVY))
+    B.append(txt(306, 134, "tools/build_database.py", size=10.5, fill=NAVY, weight="800", mono=True))
+    steps = [
+        ("1 · load + normalize", "pandas read → canonical dtypes"),
+        ("2 · validate + dedup", "required cols · coords · entity ids 1..N"),
+        ("3 · ingest", "drop + recreate — idempotent"),
+        ("4 · fingerprint", "SHA-256 of every input"),
+        ("+ roster", "optional --network CSV"),
+    ]
+    for i, (t, d) in enumerate(steps):
+        y = 158 + i * 34
+        B.append(txt(306, y, t, size=9.5, fill=TEAL, weight="700", mono=True))
+        B.append(txt(306, y + 14, d, size=8, fill=MUTED))
+
+    # arrow into the DB
+    B.append(arrow(560, 180, 596, 180, sw=2.5))
+
+    # canonical store box
+    B.append(rect(600, 106, 556, 226, fill="#0f1c2e", stroke="#1e3355", rx=12))
+    B.append(bar(600, 106, 556, h=5, fill=TEAL))
+    B.append(txt(620, 134, "data/network.db", size=12, fill="#ffffff", weight="800", mono=True))
+    B.append(txt(620, 152, "the canonical store — runtime data lives here", size=9, fill="#a9b6cc"))
+    rows = [
+        ("entities", "150"),
+        ("providers", "1,601"),
+        ("members", "1,000"),
+        ("cells", "33"),
+        ("weights", "2"),
+        ("roster", "live network"),
+        ("build_info", "fingerprint · counts"),
+    ]
+    col1 = [("entities", "150"), ("providers", "1,601"), ("members", "1,000"), ("cells", "33")]
+    col2 = [("weights", "2"), ("roster", "live network"), ("build_info", "fingerprint · counts")]
+    for i, (label, value) in enumerate(col1):
+        y = 172 + i * 32
+        B.append(txt(620, y, label, size=10, fill="#7dd3c8", weight="700", mono=True))
+        B.append(txt(780, y, value, size=10, fill="#e8eef8", weight="600", mono=True))
+    for i, (label, value) in enumerate(col2):
+        y = 172 + i * 32
+        B.append(txt(920, y, label, size=10, fill="#7dd3c8", weight="700", mono=True))
+        B.append(txt(1020, y, value, size=9.5, fill="#e8eef8", weight="600", mono=True))
+
+    # bottom band
+    B.append(rect(28, 352, 1124, 52, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
+    B.append(bar(28, 352, 1124, h=5, fill=TEAL))
+    B.append(txt(48, 376, "database.load_all() → (pool, members, thresholds, initial_network)", size=11, fill=TEAL, weight="800", mono=True))
+    B.append(txt(48, 394, "the SAME tuple the app has always consumed — native engine + web UI, CLI, demo · no CSV is read at runtime", size=9, fill=MUTED))
+    return f'<svg viewBox="0 0 1180 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Data layer">{defs()}<rect width="1180" height="420" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 3a: distance engine — build time ─────────────────────────────────
 def d_engine_build():
@@ -468,11 +506,11 @@ def d_cli():
     B = []
     B.append(rect(28, 108, 250, 60, fill="#16243d", stroke="#16243d", rx=10))
     B.append(txt(44, 132, "args", size=11, fill="#b8c3d8", weight="800", ls="1"))
-    B.append(txt(44, 152, "--pool --members --thresholds", size=10, fill="#ffffff", mono=True))
+    B.append(txt(44, 152, "--db", size=10, fill="#ffffff", mono=True))
     B.append(arrow(284, 138, 344, 138, color="#55606e", sw=2))
     B.append(rect(348, 108, 260, 60, fill="#ffffff", stroke=LINE, rx=10))
-    B.append(txt(364, 134, "load_all()", size=13, fill=NAVY, weight="800", mono=True))
-    B.append(txt(364, 152, "pool · members · thresholds · weights", size=9.5, fill=MUTED))
+    B.append(txt(364, 134, "database.load_all()", size=11, fill=NAVY, weight="800", mono=True))
+    B.append(txt(364, 152, "pool · members · thresholds · roster", size=9.5, fill=MUTED))
     B.append(arrow(612, 138, 672, 138, color="#55606e", sw=2))
     B.append(rect(676, 108, 280, 60, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(692, 134, "engine selection", size=13, fill=NAVY, weight="800"))
@@ -492,8 +530,8 @@ def d_cli():
     B.append(txt(176, 356, "10 rounds · no swaps · verbosity 1 — the fast smoke test", size=10, fill=MUTED))
     B.append(txt(660, 356, "--enable-swaps · --swap-only · --search-mode steepest", size=10.5, fill=AMBER, weight="800", mono=True))
     B.append(rect(28, 382, 1124, 40, fill="#ffffff", stroke=LINE, rx=9))
-    B.append(txt(48, 408, "--weights", size=10.5, fill=TEAL, weight="800", mono=True))
-    B.append(txt(176, 408, "combine access with column metrics (0–100 normalized)", size=10, fill=MUTED))
+    B.append(txt(48, 408, "--db", size=10.5, fill=TEAL, weight="800", mono=True))
+    B.append(txt(176, 408, "SQLite store — defaults to data/network.db", size=10, fill=MUTED))
     B.append(txt(660, 408, "--min/--max-entity-size", size=10.5, fill=AMBER, weight="800", mono=True))
     B.append(rect(28, 434, 1124, 40, fill="#ffffff", stroke=LINE, rx=9))
     B.append(txt(48, 460, "--time-budget", size=10.5, fill=TEAL, weight="800", mono=True))
@@ -646,10 +684,9 @@ BODY = """<body>
   <a class="brand" href="/">Network Optimizer<small>· how it works</small></a>
   <nav class="nav" id="nav">
     <a href="#big-picture">Big picture</a>
-    <a href="#pipeline">Pipeline</a>
+    <a href="#data-layer">Data layer</a>
     <a href="#engine">Distance engine</a>
     <a href="#bitset-depth">Bitset in depth</a>
-    <a href="#database">Database</a>
     <a href="#balltree">BallTree</a>
     <a href="#search">Search loop</a>
     <a href="#webui">Web UI</a>
@@ -657,6 +694,7 @@ BODY = """<body>
     <a href="#gpu">GPU track</a>
     <a href="#journey">Journey</a>
     <a href="#performance">Performance</a>
+    <a href="#layout">Repo layout</a>
   </nav>
   <a class="app-link" href="/">Live app →</a>
 </div></header>
@@ -667,7 +705,7 @@ BODY = """<body>
   <div class="hero-kicker">How it works</div>
   <h1>The Network Optimizer, in detail</h1>
   <p class="sub">A provider-network optimizer for a SE-Michigan market. This page walks through every
-  element — the data pipeline, the distance engine, the search loop, the web UI — in flowchart form,
+  element — the data layer, the distance engine, the search loop, the web UI — in flowchart form,
   so the whole system can be understood at a glance and read at full depth.</p>
   <div class="hero-stats">
     <div class="hero-stat"><b>1,601</b><span>providers</span></div>
@@ -695,27 +733,73 @@ BODY = """<body>
   </div>
 </section>
 
-<section id="pipeline" class="doc">
-  <div class="kicker">1 · Data pipeline</div>
-  <h2>From ugly CSVs to engine-ready arrays</h2>
-  <p class="lede"><code>load_all()</code> is the only data path. Raw files get renamed, numerically
-  coerced, normalized and validated — <b>once at startup</b>. The engine and the search loop never see
-  raw data; they see canonical integer arrays.</p>
-  @@PIPELINE@@
-  <div class="cols three">
-    <div class="tile"><span class="tag">pool.csv</span><h3>Providers</h3>
-      <p>One row per provider: id · entity · specialty · lat · lon · state · county · effectiveness · efficiency.
-      1,601 rows across 150 entities.</p></div>
-    <div class="tile"><span class="tag">members.csv</span><h3>Members</h3>
-      <p>One row per member: id · state · county · lat · lon. 1,000 synthetic members in 3 counties.</p></div>
-    <div class="tile"><span class="tag">thresholds.json</span><h3>Access rules</h3>
-      <p><code>state → county → specialty → radius (miles)</code>. The access thresholds — e.g. family practice = 10 mi,
-      neurology = 25 mi. Members outside these service areas are filtered out before anything else runs.</p></div>
+<section id="data-layer" class="doc">
+  <div class="kicker">1 · The data layer</div>
+  <h2>One canonical store — raw CSVs → SQLite → the app</h2>
+  <p class="lede">All optimizer data lives in SQLite. Raw CSVs remain as the ingestion source of truth —
+  <b>never read at runtime</b>. The CLI, the web UI, the engine and the demo all consume the same
+  <code>data/network.db</code>, through the same <code>database.load_all</code>, through the same
+  <code>(pool, members, thresholds, initial_network)</code> tuple.</p>
+  @@DATA_LAYER@@
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Build time — ingestion</h3>
+  <p class="lede" style="font-size:14px; margin-bottom:14px;"><code>tools/build_database.py</code> normalizes the CSVs at build time:
+  rename raw headers to canonical names, coerce dtypes, normalize scaled-int coordinates (÷ 1,000,000), flip
+  Western-hemisphere longitudes, strip + lowercase strings, nan → NA, and validate required columns and bounds.
+  Entities are deduped with stable ids 1..N, cells are one row per (state × county × specialty), and the whole
+  thing is fingerprinted — SHA-256 of every input — into <code>build_info</code> so the app can tell when the DB
+  must be rebuilt.</p>
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">The schema</h3>
+  <table class="spec">
+    <thead>
+      <tr><th>Table</th><th>Primary key</th><th>Columns</th><th>Purpose</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>entities</code></td><td>id</td><td>name</td>
+          <td>Deduped entity names — stable ids 1..N</td></tr>
+      <tr><td><code>providers</code></td><td>id</td>
+          <td>entity_id FK, specialty, state, county, lat, lon, effectiveness, efficiency</td>
+          <td>One row per provider; <code>id</code> = CSV row index</td></tr>
+      <tr><td><code>members</code></td><td>id</td><td>state, county, lat, lon</td>
+          <td>One row per member</td></tr>
+      <tr><td><code>cells</code></td><td>(state, county, specialty)</td><td>radius_mi</td>
+          <td>Thresholds — SQLite-only, no JSON</td></tr>
+      <tr><td><code>weights</code></td><td>metric</td><td>value</td>
+          <td>One row per metric</td></tr>
+      <tr><td><code>roster</code></td><td>(entity_id, session)</td><td>role</td>
+          <td>The live network</td></tr>
+      <tr><td><code>runs</code></td><td>id</td><td>config, score, created_at</td>
+          <td>Placeholder — nothing writes yet</td></tr>
+      <tr><td><code>build_info</code></td><td>key</td><td>value</td>
+          <td>schema_version, fingerprint, counts, built_at</td></tr>
+    </tbody>
+  </table>
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">How the pieces fit</h3>
+  <ul class="tight">
+    <li><b><code>entities</code> is the deduped master.</b> Providers reference entities by <code>entity_id</code>,
+    and the engine's entity index becomes <code>entities.id</code> (Phase 1) — the CSV's <code>entity</code> string
+    becomes the DB's row.</li>
+    <li><b><code>cells</code> replaces the thresholds JSON.</b> One row per (state × county × specialty);
+    the legacy JSON is imported once by the ingestion tool and never read as an input again.</li>
+    <li><b><code>roster</code> holds the live network</b> — loaded as the initial network, seeded from a legacy
+    initial-network CSV at ingest time. The CLI runs phase 1 against it; the web UI seeds the engine with it.
+    Write-through session persistence (web UI → DB) is Phase 3.</li>
+    <li><b><code>build_info</code> fingerprints the inputs.</b> Every build stores a SHA-256 of the CSVs/JSON it
+    was built from, so the app can tell when the DB must be rebuilt — the key the engine cache (Phase 1.2)
+    keys on.</li>
+    <li><b>Indices</b> on <code>providers(entity_id)</code>, <code>providers(specialty)</code>,
+    <code>providers(state, county)</code> and <code>members(state, county)</code>.</li>
+  </ul>
+  <div class="note">
+    <div class="n-kicker">Parity check</div>
+    <p><code>tests/test_database.py</code> verifies that the DB path and the CSV path return identical pools,
+    members, thresholds and weights — and that rebuilds are idempotent and reloads stable. The CLI and web UI
+    run against the same database.</p>
   </div>
 </section>
-"""
 
-BODY += """
 <section id="engine" class="doc">
   <div class="kicker">2 · The distance engine</div>
   <h2>Bitset coverage — the heart of the app</h2>
@@ -796,66 +880,8 @@ BODY += """
   </div>
 </section>
 
-<section id="database" class="doc">
-  <div class="kicker">4 · The storage layer</div>
-  <h2>The SQLite store — one place holds the data</h2>
-  <p class="lede">The engine and the web UI consume one canonical store: <code>data/network.db</code>.
-  Raw CSVs remain the ingestion source of truth — <code>tools/build_database.py</code> drops and recreates
-  the tables on every build, and the app reads the DB via <code>database.load_all</code>, which returns the
-  exact same <code>(pool, members, thresholds, initial_network)</code> tuple as the CSV loader.
-  The DB is a <b>build-time cache</b>, not a second copy.</p>
-
-  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">The schema</h3>
-  <table class="spec">
-    <thead>
-      <tr><th>Table</th><th>Primary key</th><th>Columns</th><th>Purpose</th></tr>
-    </thead>
-    <tbody>
-      <tr><td><code>entities</code></td><td>id</td><td>name</td>
-          <td>Deduped entity names — stable ids 1..N</td></tr>
-      <tr><td><code>providers</code></td><td>id</td>
-          <td>entity_id FK, specialty, state, county, lat, lon, effectiveness, efficiency</td>
-          <td>One row per provider; <code>id</code> = CSV row index</td></tr>
-      <tr><td><code>members</code></td><td>id</td><td>state, county, lat, lon</td>
-          <td>One row per member</td></tr>
-      <tr><td><code>cells</code></td><td>(state, county, specialty)</td><td>radius_mi</td>
-          <td>Thresholds — SQLite-only, no JSON</td></tr>
-      <tr><td><code>weights</code></td><td>metric</td><td>value</td>
-          <td>One row per metric</td></tr>
-      <tr><td><code>roster</code></td><td>(entity_id, session)</td><td>role</td>
-          <td>The live network</td></tr>
-      <tr><td><code>runs</code></td><td>id</td><td>config, score, created_at</td>
-          <td>Placeholder — nothing writes yet</td></tr>
-      <tr><td><code>build_info</code></td><td>key</td><td>value</td>
-          <td>schema_version, fingerprint, counts, built_at</td></tr>
-    </tbody>
-  </table>
-
-  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">How the pieces fit</h3>
-  <ul class="tight">
-    <li><b><code>entities</code> is the deduped master.</b> Providers reference entities by <code>entity_id</code>,
-    and the engine's entity index becomes <code>entities.id</code> (Phase 1) — the CSV's <code>entity</code> string
-    becomes the DB's row.</li>
-    <li><b><code>cells</code> replaces the thresholds JSON.</b> One row per (state × county × specialty);
-    the legacy JSON is imported once by the ingestion tool and never read as an input again.</li>
-    <li><b><code>roster</code> holds the live network</b> — loaded as the initial network, seeded from a legacy
-    initial-network CSV at ingest time. Write-through session persistence (web UI → DB) is Phase 3.</li>
-    <li><b><code>build_info</code> fingerprints the inputs.</b> Every build stores a SHA-256 of the CSVs/JSON it
-    was built from, so the app can tell when the DB must be rebuilt — this is what the engine cache (Phase 1.2)
-    keys on.</li>
-    <li><b>Indices</b> on <code>providers(entity_id)</code>, <code>providers(specialty)</code>,
-    <code>providers(state, county)</code> and <code>members(state, county)</code>.</li>
-  </ul>
-  <div class="note">
-    <div class="n-kicker">Parity check</div>
-    <p><code>tests/test_database.py</code> verifies that the DB path and the CSV path return identical pools,
-    members, thresholds and weights — and that rebuilds are idempotent and reloads stable. The web UI and CLI
-    run the same <code>--db</code> flag.</p>
-  </div>
-</section>
-
 <section id="balltree" class="doc">
-  <div class="kicker">5 · The BallTree oracle</div>
+  <div class="kicker">4 · The BallTree oracle</div>
   <h2>The reference path that proves the engine</h2>
   <p class="lede"><code>--engine balltree</code> keeps the original sklearn path alive — same objective,
   same search loop — and serves as the <b>parity oracle</b> for the native engine.</p>
@@ -878,7 +904,7 @@ BODY += """
 
 BODY += """
 <section id="search" class="doc">
-  <div class="kicker">6 · The search loop</div>
+  <div class="kicker">5 · The search loop</div>
   <h2>Two phases, one objective</h2>
   <p class="lede"><code>NetworkOptimizer</code> is a two-phase local search. Phase 1 <b>builds</b> the
   network greedily; phase 2 <b>refines</b> it by swapping. Both phases stop on the same three rules —
@@ -904,7 +930,7 @@ BODY += """
 </section>
 
 <section id="webui" class="doc">
-  <div class="kicker">7 · The web UI</div>
+  <div class="kicker">6 · The web UI</div>
   <h2>The interactive re-optimization loop</h2>
   <p class="lede">The web UI is the reason the native engine exists. It is a stdlib HTTP server + a vanilla JS
   single-page app — no framework, no build step — served on LAN/Tailscale for iPad.</p>
@@ -938,14 +964,14 @@ BODY += """
 
 BODY += """
 <section id="cli" class="doc">
-  <div class="kicker">8 · The CLI</div>
+  <div class="kicker">7 · The CLI</div>
   <h2>One-shot runs, same engine</h2>
   <p class="lede">The CLI is the reusable half of the app — same engine, same search loop, one snapshot of the result. It is what
   you reach for in batch runs and CI.</p>
   @@CLI@@
   <div class="cols three">
     <div class="tile"><span class="tag">main.py</span><h3>argparse → run</h3>
-      <p><code>--pool --members --thresholds</code> are required; everything else is optional polish.</p></div>
+      <p><code>--db</code> is the one data flag — it defaults to <code>data/network.db</code>. Everything else is optional polish.</p></div>
     <div class="tile"><span class="tag">--engine</span><h3>Default native</h3>
       <p><code>native</code> (default) or <code>balltree</code>. The web UI always requires the native engine.</p></div>
     <div class="tile"><span class="tag">--quick</span><h3>Smoke test</h3>
@@ -954,7 +980,7 @@ BODY += """
 </section>
 
 <section id="gpu" class="doc">
-  <div class="kicker">9 · The GPU track</div>
+  <div class="kicker">8 · The GPU track</div>
   <h2>The R&amp;D pillar behind this repo</h2>
   <p class="lede">The repo is two pillars merged into one: the <b>application</b> (this page) and the
   <b>GPU provider-access engine</b> — a three-node R&amp;D track whose phase-1 kernel (bitset scoring, C ABI) is the very
@@ -968,11 +994,11 @@ BODY += """
 </section>
 
 <section id="journey" class="doc">
-  <div class="kicker">10 · A journey</div>
+  <div class="kicker">9 · A journey</div>
   <h2>One session, end to end</h2>
   <ol class="steps">
-    <li><strong>Load the market</strong><p>The web UI starts: <code>load_all()</code> normalizes the CSVs, builds county/specialty/entity
-      indices, and <code>engine_build()</code> sweeps every provider × every cell — one haversine pass, ~0.4 s.</p></li>
+    <li><strong>Load the market</strong><p>The web UI starts: <code>database.load_all()</code> loads the SQLite store —
+      pool · members · thresholds · roster — and <code>engine_build()</code> sweeps every provider × every cell — one haversine pass, ~0.4 s.</p></li>
     <li><strong>Optimize — the preview</strong><p>The user clicks Optimize. The optimizer runs <b>non-destructively</b>: the network is the same as
       before; the plan is a projected future. ~0.6 s for phase 1.</p></li>
     <li><strong>Read the plan</strong><p>The ordered list shows each entity, its Δ, and the running total — chained to the projected score
@@ -989,7 +1015,7 @@ BODY += """
 
 BODY += """
 <section id="performance" class="doc">
-  <div class="kicker">11 · Performance</div>
+  <div class="kicker">10 · Performance</div>
   <h2>Numbers, not adjectives</h2>
   <div class="perf-grid">
     <div class="p"><div class="n">0.17<small>s</small></div><div class="l">Phase 1 · native</div></div>
@@ -1010,7 +1036,7 @@ BODY += """
 </section>
 
 <section id="layout" class="doc">
-  <div class="kicker">12 · Repo layout</div>
+  <div class="kicker">11 · Repo layout</div>
   <h2>Where everything lives</h2>
   <pre class="cmdline">network_optimization/
 ├── src/network_optimizer/      <span class="c"># the app</span>
@@ -1019,7 +1045,9 @@ BODY += """
 │   ├── scoring.py              <span class="c"># coverage + access (BallTree oracle)</span>
 │   ├── ranking.py              <span class="c"># lossless prefilter + weighted ranker</span>
 │   ├── fast_engine.py          <span class="c"># ctypes bridge → libengine (native)</span>
-│   ├── data.py                 <span class="c"># load_all, normalize, validate, canonicalize</span>
+│   ├── schema.py               <span class="c"># DB schema (8 tables, 4 indices)</span>
+│   ├── database.py             <span class="c"># load_all — canonical tuples</span>
+│   ├── data.py                 <span class="c"># ingestion-time CSV normalization (tool)</span>
 │   ├── web_app.py              <span class="c"># stdlib HTTP server + single-page UI</span>
 │   └── explainer.html          <span class="c"># this page (generated)</span>
 ├── engine/native/              <span class="c"># the distance engine</span>
@@ -1029,7 +1057,7 @@ BODY += """
 ├── gpu/                        <span class="c"># three-node R&amp;D track (docs, plans, benchmarks)</span>
 ├── data/                       <span class="c"># synthetic + real datasets (real data is gitignored)</span>
 ├── tests/                      <span class="c"># parity + native engine tests</span>
-├── tools/                      <span class="c"># this docs build script</span>
+├── tools/                      <span class="c"># docs build + DB ingestion (build_database.py)</span>
 ├── docs/                       <span class="c"># architecture diagram + audit</span>
 └── notebooks/                  <span class="c"># exploration (dev + test)</span></pre>
 </section>
@@ -1068,7 +1096,7 @@ BODY += """
 def main():
     html = BODY
     html = html.replace("@@MASTER@@", d_master())
-    html = html.replace("@@PIPELINE@@", d_pipeline())
+    html = html.replace("@@DATA_LAYER@@", d_data_layer())
     html = html.replace("@@ENGINE_BUILD@@", d_engine_build())
     html = html.replace("@@ENGINE_QUERY@@", d_engine_query())
     html = html.replace("@@DATA_STRUCTURE@@", d_data_structure())
@@ -1077,7 +1105,7 @@ def main():
     html = html.replace("@@WEBUI@@", d_webui())
     html = html.replace("@@CLI@@", d_cli())
     html = html.replace("@@GPU@@", d_gpu())
-    html = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>How the Network Optimizer Works</title>\n<meta name=\"description\" content=\"A detailed, flowchart-style walkthrough of the Network Optimizer — data pipeline, distance engine, search loop, web UI.\">\n<style>" + CSS + "</style>\n</head>\n" + html + "\n"
+    html = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>How the Network Optimizer Works</title>\n<meta name=\"description\" content=\"A detailed, flowchart-style walkthrough of the Network Optimizer — data layer, distance engine, search loop, web UI.\">\n<style>" + CSS + "</style>\n</head>\n" + html + "\n"
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(html)
     print(f"wrote {OUT} ({len(html)} chars)")

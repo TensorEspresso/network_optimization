@@ -54,13 +54,22 @@ Use `--n-jobs` to parallelize candidate evaluation across multiple threads. Both
 
 ### Weighted Objectives
 
-Combine access with provider metrics via a weights JSON file:
+Combine access with provider metrics via a weights file (seeded into the DB):
 
 ```json
 {"efficiency": 0.3, "effectiveness": 0.2}
 ```
 
-access weight is implicit: `1.0 - sum(weights)`. Column metrics are normalized to 0-100 using pool min/max, then combined. Pass via `--weights path/to/weights.json`.
+access weight is implicit: `1.0 - sum(weights)`. Column metrics are normalized to 0-100 using pool min/max, then combined.
+
+Seed the weights table with the build tool:
+
+```bash
+python tools/build_database.py --pool ... --members ... --thresholds ... \
+  --weights weights.json --output data/network.db
+```
+
+The DB is then self-contained — the app reads the weights from the `weights` table.
 
 Uses `sklearn.neighbors.BallTree` for efficient haversine distance queries — O(M log P) instead of O(M × P) cross joins. Per-specialty BallTree + per-county query approach avoids N×C tree rebuilds.
 
@@ -85,44 +94,11 @@ On Windows the same steps work with `cmake -B build -G "Visual Studio 17 2022" -
 
 ## Usage
 
-### Real data (Michigan market)
+**All data lives in SQLite.** The CLI, the web UI and the engine consume
+`data/network.db` — raw CSVs are only the ingestion source, built once into the
+DB and never read at runtime.
 
-```bash
-run-optimizer \
-  --pool data/mi_market_data.csv \
-  --members data/mi_members_sample.csv \
-  --thresholds data/thresholds.json \
-  --min-entity-size 20 \
-  --max-rounds 50 \
-  --enable-swaps
-```
-
-With weighted objectives (70% access, 30% efficiency):
-
-```bash
-echo '{"efficiency": 0.3}' > weights.json
-run-optimizer \
-  --pool data/mi_market_data.csv \
-  --members data/mi_members_sample.csv \
-  --thresholds data/thresholds.json \
-  --weights weights.json
-```
-
-### Synthetic data (for development)
-
-```bash
-python scripts/generate_synthetic.py   # ~3 counties × 11 specialties × ~150 entities × 1000 members
-run-optimizer \
-  --pool data/synthetic_pool.csv \
-  --members data/synthetic_members.csv \
-  --thresholds data/thresholds_synthetic.json \
-  --quick
-```
-
-### SQLite database (Phase 0)
-
-Build the canonical database from raw CSVs (idempotent; drops and recreates the
-targets tables on every run):
+### Build the database
 
 ```bash
 python tools/build_database.py \
@@ -133,48 +109,39 @@ python tools/build_database.py \
   --output data/network.db
 ```
 
-Then run the CLI or the web UI against the database instead of the CSVs
-(identical output — the DB is a build-time cache of the same data):
+The build is idempotent (drop + recreate) and fingerprints every input into
+`build_info` for reproducibility. To seed the live network, add
+`--network data/network.csv` (an initial-network CSV — one `entity` per line).
+
+### Run
 
 ```bash
-run-optimizer --db data/network.db --quick
-run-optimizer --db data/network.db --web   # → http://127.0.0.1:8765/
+run-optimizer --quick                    # smoke test (defaults to data/network.db)
+run-optimizer --web                      # interactive web UI → http://127.0.0.1:8765/
+run-optimizer --enable-swaps --max-rounds 50   # full run
 ```
 
-The `--db` mode replaces `--pool`/`--members`/`--thresholds`/`--weights`/`--network`:
-members, providers, cells (thresholds), weights and the roster all live in the DB.
-`tests/test_database.py` verifies that the DB path is identical to the CSV path.
+The one data flag is `--db` (default `data/network.db`). Run with no flags at all
+and the app loads that database.
 
-### Interactive web UI
+To use the Michigan market instead, build the DB from `data/mi_market_data.csv`,
+`data/mi_members_sample.csv` and `data/thresholds.json` with the same command,
+then point `--db` at the output.
+
+Interactive web UI:
 
 ```bash
-run-optimizer --pool data/synthetic_pool.csv --members data/synthetic_members.csv \
-  --thresholds data/thresholds_synthetic.json --web
+run-optimizer --web
 # → http://127.0.0.1:8765/
 ```
 
-The UI shows the live coverage score, a full table of all entities (providers, specialties, delta-vs-current), and per-entity **Add / Remove / Set aside** buttons plus a one-click **Optimize**. Set-asides are honored by every subsequent optimization run.
-
-### Quick test mode (10 rounds, no swaps):
-
-```bash
-run-optimizer \
-  --pool data/mi_market_data.csv \
-  --members data/mi_members_sample.csv \
-  --thresholds data/thresholds.json \
-  --quick
-```
+The UI shows the live coverage score, a full table of all entities (providers, specialties, delta-vs-current), and per-entity **Add / Remove / Set aside** buttons plus a one-click **Optimize**. Set-asides are honored by every subsequent optimization run. `tests/test_database.py` verifies that the DB path is identical to the CSV ingestion path.
 
 ### CLI Options
 
 | Option | Description |
 |---|---|
-| `--db` | SQLite database (optional; replaces the CSV flags) |
-| `--pool` | Provider pool CSV (required unless `--db`) |
-| `--members` | Member locations CSV (required unless `--db`) |
-| `--thresholds` | Distance thresholds JSON (required unless `--db`) |
-| `--network` | Initial network CSV (optional; roster lives in the DB when `--db` is used) |
-| `--weights` | Metric weights JSON, e.g. `{"efficiency": 0.3}` (optional) |
+| `--db` | SQLite database (default: `data/network.db`) |
 | `--search-mode` | `first-improvement` (default) or `steepest` |
 | `--min-entity-size` | Minimum providers per entity to include in pool |
 | `--max-entity-size` | Maximum providers per entity to include in pool |
@@ -261,15 +228,17 @@ Scoring: `access_score` call = 0.79s for full 124K provider pool (BallTree path)
 
 ## Weighted Objectives
 
-Combine access with provider metrics via a weights JSON file. Create a weights file:
+Combine access with provider metrics via a weights file (seeded into the DB). Create a weights file:
 
 ```json
 {"efficiency": 0.3, "effectiveness": 0.2}
 ```
 
-Then pass it on the CLI:
+Then seed it when building the database:
+
 ```bash
-run-optimizer --pool pool.csv --members members.csv --thresholds thresholds.json --weights weights.json
+python tools/build_database.py --pool ... --members ... --thresholds ... \
+  --weights weights.json --output data/network.db
 ```
 
 The objective becomes: `0.5 * access + 0.3 * efficiency + 0.2 * effectiveness` (access gets the remaining weight).
@@ -293,7 +262,7 @@ result = optimizer.optimize()
 network_optimization/
 ├── src/network_optimizer/     # Package
 │   ├── config.py              # OptimizerConfig dataclass + validation
-│   ├── data.py                # CSV loading, validation, raw-format normalization
+│   ├── data.py                # CSV loading + normalization (ingestion tool path only)
 │   ├── schema.py              # SQLite schema + DDL (entities/providers/members/cells/weights/roster/runs)
 │   ├── database.py            # SQLite loader — same tuple shape as data.load_all
 │   ├── scoring.py             # BallTree coverage queries + access scoring
@@ -321,7 +290,8 @@ network_optimization/
 │   ├── thresholds.json        # 100 thresholds
 │   ├── synthetic_pool.csv     # 1,601 synthetic providers (3 counties × 11 specialties)
 │   ├── synthetic_members.csv  # 1,000 synthetic members
-│   └── thresholds_synthetic.json
+│   ├── thresholds_synthetic.json
+│   └── network.db             # gitignored build artifact — rebuilt from the raw CSVs
 ├── docs/                      # Historical app docs (AUDIT.md, PLAN.md, network_report.md)
 ├── notebooks/                 # Dev notebooks (dev.ipynb, test_optimizer.ipynb)
 ├── scripts/

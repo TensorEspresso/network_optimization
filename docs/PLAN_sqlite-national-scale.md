@@ -1,6 +1,6 @@
 # SQLite + National-Scale Plan
 
-**Date:** November 28, 2026 · **Status:** Phase 0 built 2026-11-28 (schema + ingestion + loader + CLI/web `--db` + parity tests); Phase 2 gate decisions locked
+**Date:** November 28, 2026 · **Status:** Phase 0 built 2026-11-28 (schema + ingestion + loader + CLI/web `--db` + parity tests); data layer + pipeline combined 2026-11-28 (CSV path retired from the app — everything reads SQLite); Phase 2 gate decisions locked
 
 **Decisions (locked 2026-11-28, flipped):**
 - Target scale: full national — **1M members · 6–10M providers**, both stratified across ~3,100 counties
@@ -84,19 +84,22 @@ runs(id INTEGER PRIMARY KEY, config TEXT, score REAL, created_at TEXT)
 
 **1.3 Loader** (`src/network_optimizer/database.py`):
 
-- `load_all(db_path)` returns the same `(pool, members, thresholds, roster)` tuple
-  as the CSV loader — `main.py`, `search.py`, and `web_app.py` don't change shape.
-- CSV path stays supported as legacy (`--pool/--members/--thresholds`) for the synthetic
-  data and MI data until they are migrated into `data/network.db`.
+- `load_all(db_path)` returns the same `(pool, members, thresholds, initial_network)` tuple
+  the app always consumed — `main.py`, `search.py`, and `web_app.py` consume the DB, and the
+  CLI, web UI, and demo all read `data/network.db` through the same flag.
+- CSV flags are retired from the app. The legacy paths in `data.py` remain for the
+  ingestion tool (`build_database.py`) and the engine parity test only.
 
-**1.4 Wiring**
+**1.4 Wiring** — done 2026-11-28:
 
-- CLI: `--db path/to.db` (optional; default stays CSV until the DB exists).
-- Web UI: `--web --db path/to.db` (same contract as CLI).
-- Migrate existing synthetic + MI data into `data/network.db` as the first real run.
+- CLI: single `--db` flag (default `data/network.db`); no `--pool`/`--members`/`--thresholds`/
+  `--weights`/`--network` flags remain.
+- Web UI: same contract — `--db` is the only data source; the web UI seeds the native engine
+  with the roster from the DB at startup.
+- `scripts/demo.py` consumes the DB the same way.
 - **Rename:** the live network is the **roster**. The DB table, CLI output key, and
-  explainer docs use "roster"; the search/engine API can keep the internal `network`
-  concept but must stop accepting a CSV initial-network input (roster lives in the DB).
+  explainer docs use "roster"; the search/engine API keeps the internal `network`
+  concept but no longer accepts a CSV initial-network input (roster lives in the DB).
 
 **1.5 Tests**
 
@@ -104,7 +107,7 @@ runs(id INTEGER PRIMARY KEY, config TEXT, score REAL, created_at TEXT)
 - `tests/test_database.py`: schema round-trip, ingestion idempotence, reload stability.
 
 (Done 2026-11-28 — the schema above is also documented in the explainer page as
-"The SQLite store", and tests/test_database.py is green on main.)
+"The data layer", and tests/test_database.py is green on main.)
 
 ---
 
@@ -196,7 +199,7 @@ then swap in the real file.)
   gains client-side search + pagination (top 100 shown); roster/summary unchanged.
   Status bar shows scale (providers · members · cells · score).
 - **CLI**: `--db` flag; summary prints the DB row counts.
-- **Explainer page** updated with a scale section + the new `--db` flag.
+- **Explainer page** updated with a scale section + the merged data-layer section.
 
 ---
 

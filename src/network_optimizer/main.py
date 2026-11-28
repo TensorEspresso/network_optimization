@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from .config import OptimizerConfig
-from .data import load_all, load_weights
+from .database import load_all, load_weights_from
 from .search import NetworkOptimizer
 from .fast_engine import NativeEngine
 
@@ -16,12 +16,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Provider network optimizer — two-phase local search"
     )
-    parser.add_argument("--db", type=Path, default=None,
-                        help="SQLite database (built by tools/build_database.py). Replaces --pool/--members/--thresholds/--weights/--network.")
-    parser.add_argument("--pool", type=Path, required=False, default=None, help="Provider pool CSV")
-    parser.add_argument("--members", type=Path, required=False, default=None, help="Members CSV")
-    parser.add_argument("--thresholds", type=Path, required=False, default=None, help="Thresholds JSON")
-    parser.add_argument("--network", type=Path, default=None, help="Initial network CSV (optional; roster lives in the DB when --db is used)")
+    parser.add_argument("--db", type=Path, default=Path("data/network.db"),
+                        help="SQLite database built by tools/build_database.py (default: data/network.db)")
     parser.add_argument("--output", type=Path, default=None, help="Output JSON path (default: stdout)")
     parser.add_argument("--max-rounds", type=int, default=100, help="Max rounds per phase")
     parser.add_argument("--patience", type=int, default=5, help="Patience for early stopping")
@@ -35,7 +31,6 @@ def main() -> None:
     parser.add_argument("--n-jobs", type=int, default=1, help="Parallel workers for candidate scoring (1 = sequential)")
     parser.add_argument("--search-mode", choices=["steepest", "first-improvement"], default="first-improvement",
                         help="Search strategy (default: first-improvement)")
-    parser.add_argument("--weights", type=Path, default=None, help="Weights JSON path, e.g. data/weights.json")
     parser.add_argument("--quick", action="store_true", help="Quick test mode (10 rounds, no swaps)")
     parser.add_argument("--engine", choices=["native", "balltree"], default="native",
                         help="Native C++ scoring engine (default) or BallTree fallback")
@@ -46,15 +41,12 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if args.db is None:
-        # CSV legacy path: --pool/--members/--thresholds are required
-        missing = [name for name, val in (("--pool", args.pool), ("--members", args.members), ("--thresholds", args.thresholds)) if val is None]
-        if missing:
-            parser.error(f"--pool/--members/--thresholds are required unless --db is given (missing: {', '.join(missing)})")
-    else:
-        # --db is authoritative: --pool/--members/--thresholds/--weights/--network are ignored
-        if args.pool is not None or args.members is not None or args.thresholds is not None or args.weights is not None or args.network is not None:
-            parser.error("--db cannot be combined with --pool/--members/--thresholds/--weights/--network")
+    if not args.db.exists():
+        parser.error(
+            f"Database not found: {args.db} — build it first:\n"
+            "  python tools/build_database.py --pool data/synthetic_pool.csv --members data/synthetic_members.csv "
+            "--thresholds data/thresholds_synthetic.json --weights data/weights.json --output data/network.db"
+        )
 
     # Quick mode overrides
     if args.quick:
@@ -63,17 +55,10 @@ def main() -> None:
         args.enable_swaps = False
 
     print("Loading data...")
-    if args.db is not None:
-        from .database import load_all as db_load_all, load_weights_from
-        pool, members, thresholds, initial_network = db_load_all(args.db)
-        weights = load_weights_from(args.db)
-        if len(weights) > 0:
-            print(f"  Weights: {weights}")
-    else:
-        weights = load_weights(args.weights)
-        pool, members, thresholds, initial_network = load_all(
-            args.pool, args.members, args.thresholds, args.network
-        )
+    pool, members, thresholds, initial_network = load_all(args.db)
+    weights = load_weights_from(args.db)
+    if len(weights) > 0:
+        print(f"  Weights: {weights}")
 
    # Filter pool to entities with min N providers
     if args.min_entity_size is not None and len(pool) > 0:
@@ -117,7 +102,7 @@ def main() -> None:
     if args.web:
         # Web UI requires the native engine (live set-aside/add/remove)
         from .web_app import run_web_app
-        run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port)
+        run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port, initial_network)
         return
 
     # Build a native engine (default) — fall back to BallTree if unavailable

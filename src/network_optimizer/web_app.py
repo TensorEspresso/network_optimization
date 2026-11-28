@@ -20,7 +20,6 @@ from urllib.parse import urlparse
 
 import pandas as pd
 
-from .data import load_all
 from .fast_engine import NativeEngine
 from .search import NetworkOptimizer
 from .config import OptimizerConfig
@@ -439,13 +438,17 @@ refresh();
 class _State:
     """In-process app state (single-threaded via a lock)."""
 
-    def __init__(self, pool, members, thresholds, weights=None):
+    def __init__(self, pool, members, thresholds, weights=None, initial_network=None):
         self.pool = pool.copy()
         self.pool["entity"] = self.pool["entity"].astype(str).str.lower()
         self.members = members
         self.thresholds = thresholds
         self.weights = weights or {}
         self.engine = NativeEngine(members, self.pool, thresholds)
+        # Seed the live roster (from the database) into the engine
+        if initial_network is not None and len(initial_network) > 0:
+            for entity in initial_network["entity"].astype(str).str.lower().unique():
+                self.engine.add(entity)
 
     def rebuild_optimizer(self, max_rounds=60, patience=5, enable_swaps=False):
         """Create a fresh optimizer over the current engine network + set-asides."""
@@ -647,8 +650,9 @@ def run_web_app(
     weights: dict[str, float] | None = None,
     host: str = "127.0.0.1",
     port: int = 8765,
+    initial_network: pd.DataFrame | None = None,
 ):
-    state = _State(pool, members, thresholds, weights)
+    state = _State(pool, members, thresholds, weights, initial_network)
     server = ThreadingHTTPServer((host, port), OptimizerHandler)
     server.app_state = state  # type: ignore[attr-defined]
     server.app_lock = threading.Lock()  # type: ignore[attr-defined]
