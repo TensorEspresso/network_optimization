@@ -280,6 +280,60 @@ def d_engine_query():
     return f'<svg viewBox="0 0 1180 566" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Engine query time">{defs()}<rect width="1180" height="566" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 4: balltree oracle ────────────────────────────────────────────────
+
+# ── diagram: where the bits live (data structure) ────────────────────────────
+def d_data_structure():
+    RED = "#dc2626"
+    B = []
+    B.append(txt(28, 42, "WHERE THE BITS LIVE — TODAY vs PHASE 1", size=10, fill=TEAL, weight="800", ls="1.5"))
+
+    # left panel: today — full-space nested vector
+    LX, LW = 28, 530
+    B.append(rect(LX, 58, LW, 436, fill="#fdf5f3", stroke="#ecc9bf", rx=13))
+    B.append(bar(LX, 58, LW, h=5, fill=RED))
+    B.append(txt(LX + 20, 90, "TODAY — FULL-SPACE NESTED VECTOR", size=10.5, fill=RED, weight="800", ls="0.7"))
+    B.append(pill(LX + 20, 106, 118, "entity 042", fill=NAVY, stroke=NAVY, color="#ffffff", fs=10))
+    B.append(txt(LX + 152, 119, "entity_cell_mask[42][cell] → uint64[0 … 15,624]", size=9.5, fill="#7f1d1d", mono=True))
+    rows = [
+        ("cell 0004 · wayne × cardiology", "15,625 words · 125 KB", "#e7ecf3", "#31435c", "#4a352b"),
+        ("cell 0005 · oakland × neurology", "15,625 words · 125 KB", "#e7ecf3", "#31435c", "#4a352b"),
+        ("cell 0006 · macomb × cardiology — pruned", "all zeros · 125 KB wasted", "#eceef2", "#9aa3af", "#8b9099"),
+    ]
+    for i, (label, note, strip, note_color, label_color) in enumerate(rows):
+        y = 148 + i * 100
+        B.append(txt(LX + 20, y + 12, label, size=10.5, fill=label_color, weight="600"))
+        B.append(rect(LX + 20, y + 22, LW - 40, 24, fill=strip, stroke="#d6dbe4", sw=1, rx=6))
+        B.append(txt(LX + 20 + (LW - 40) / 2, y + 38, note, size=9.5, fill=note_color, weight="700", anchor="middle", mono=True))
+    B.append(txt(LX + 20, 410, "100K entities × 34K cells × 125 KB", size=11, fill=RED, weight="800"))
+    B.append(txt(LX + 20, 430, "≈ 426 TB — pruned cells stored as zeros", size=10, fill="#7f1d1d", weight="600"))
+
+    # arrow between panels
+    B.append(arrow(LX + LW + 6, 270, LX + LW + 44, 270, sw=2.5, color="#55606e"))
+
+    # right panel: phase 1 — sparse per-entity list
+    RX, RW = 618, 534
+    B.append(rect(RX, 58, RW, 436, fill="#f0fbf5", stroke="#c5e9d3", rx=13))
+    B.append(bar(RX, 58, RW, h=5, fill=TEAL))
+    B.append(txt(RX + 20, 90, "PHASE 1 — SPARSE PER-ENTITY LIST", size=10.5, fill=TEAL, weight="800", ls="0.7"))
+    B.append(pill(RX + 20, 106, 118, "entity 042", fill=NAVY, stroke=NAVY, color="#ffffff", fs=10))
+    B.append(txt(RX + 152, 119, "entity 042 → {(county × specialty) → uint64[0 … 5]}", size=9.5, fill="#065f46", mono=True))
+    pairs = ["wayne × cardiology", "oakland × cardiology", "macomb × cardiology", "wayne × neurology"]
+    for i, label in enumerate(pairs):
+        y = 150 + i * 56
+        B.append(txt(RX + 20, y + 15, label, size=10.5, fill="#065f46", weight="700"))
+        for j in range(6):
+            bx = RX + 232 + j * 25
+            B.append(rect(bx, y + 2, 21, 17, fill="#34d399", stroke="#0e7a6f", sw=0.8, rx=3.5))
+        B.append(txt(RX + 472, y + 15, "6 words", size=9.5, fill="#0e7a6f", weight="800", mono=True))
+    B.append(txt(RX + 20, 388, "~7 pairs × 6 words × 8 B", size=11, fill=TEAL, weight="800"))
+    B.append(txt(RX + 20, 408, "≈ 35 MB total — nothing stored for pruned pairs", size=10, fill="#065f46", weight="600"))
+
+    B.append(rect(28, 510, 1124, 34, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=9))
+    B.append(txt(48, 531, "Same scoring math, same C ABI — only the layout and the skip-set change.", size=11, fill=TEAL, weight="700"))
+
+    return f'<svg viewBox="0 0 1180 548" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Data structure — today vs phase 1">{defs()}<rect width="1180" height="548" fill="#ffffff"/>{"".join(B)}</svg>'
+
+
 def d_balltree():
     B = []
     B.append(txt(28, 96, "THE REFERENCE PATH — same semantics, different substrate", size=9, fill=NAVY, weight="800", ls="1.2"))
@@ -594,6 +648,7 @@ BODY = """<body>
     <a href="#big-picture">Big picture</a>
     <a href="#pipeline">Pipeline</a>
     <a href="#engine">Distance engine</a>
+    <a href="#bitset-depth">Bitset in depth</a>
     <a href="#balltree">BallTree</a>
     <a href="#search">Search loop</a>
     <a href="#webui">Web UI</a>
@@ -694,8 +749,54 @@ BODY += """
   </div>
 </section>
 
+<section id="bitset-depth" class="doc">
+  <div class="kicker">3 · The bitset in depth</div>
+  <h2>Where the bits live</h2>
+  <p class="lede">Every engine question — memory, scale, pruning — is a question about data structure.
+  Today the engine stores one flat array per (entity × cell). Phase 1 stores one tiny list per entity.
+  Same math, same C ABI — only where the bits live changes.</p>
+  @@DATA_STRUCTURE@@
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">OR — one coordinate space per cell</h3>
+  <p class="lede" style="font-size:14px; margin-bottom:14px;">Bit positions only mean something inside one cell. OR-ing the
+  bitset of an entity for <b>wayne × cardiology</b> with the bitset for <b>oakland × neurology</b> would place bit 5
+  (member 5 of wayne) next to bit 5 (member 5 of oakland) — different members. The scoring loop never does that: it
+  ORs only bitsets for the cell currently under test, and an entity contributes only the bitset matching that
+  cell. An entity with no bitset for the cell under test contributes nothing — there is no zero-bitset being
+  OR-d in. The OR panel's dark line in the diagram is the rule: <b>same coordinate space — bit i = member i in
+  wayne</b>.</p>
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Specialty pruning — the cell-iteration skip, twice</h3>
+  <p class="lede" style="font-size:14px; margin-bottom:14px;">The engine skips the <b>cell itself</b> when the cell's
+  specialty isn't in the entity's specialty set — the cell loop, not just the member loop. Reach is the other
+  axis: a cell whose county is unreachable from the entity's providers is skipped the same way. Two prunes,
+  one per axis.</p>
+  <div class="note">
+    <div class="n-kicker">One honest gap</div>
+    <p>Inside a <b>surviving</b> cell, the current engine iterates all providers of the entity. The parity oracle
+    (<code>--engine balltree</code>) uses per-specialty BallTrees — only providers of the cell's specialty.
+    The synthetic dev data is single-specialty per entity so parity passes anyway, but at national scale a
+    mixed-specialty entity would be overcounted. Phase 1 must add the <b>per-provider filter</b> before the
+    pruned build can claim parity with the oracle.</p>
+  </div>
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Scale math — the two numbers</h3>
+  <div class="cols three">
+    <div class="tile"><span class="tag">naive</span><h3>~426 TB</h3>
+      <p>1M members → 15,625 words → 125 KB per entity-cell; ~34,100 cells (3,100 counties × 11 specialties);
+      100K entities × 34,100 cells × 125 KB.</p></div>
+    <div class="tile"><span class="tag">pruned</span><h3>~35 MB</h3>
+      <p>~322 members/county → 6 words (48 B) per surviving (county × specialty) pair; ~7 pairs per entity;
+      100K × ~7 × 48 B.</p></div>
+    <div class="tile"><span class="tag">the ~7</span><h3>estimated</h3>
+      <p>60–100 providers/entity ÷ ~2 specialties → ~30–50 providers per specialty, clustered near the home
+      region → ~3–4 counties reachable per specialty → 2 × ~3.5 ≈ ~7 pairs. Phase 2's synthetic national proof
+      will print the real distribution.</p></div>
+  </div>
+</section>
+
 <section id="balltree" class="doc">
-  <div class="kicker">3 · The BallTree oracle</div>
+  <div class="kicker">4 · The BallTree oracle</div>
   <h2>The reference path that proves the engine</h2>
   <p class="lede"><code>--engine balltree</code> keeps the original sklearn path alive — same objective,
   same search loop — and serves as the <b>parity oracle</b> for the native engine.</p>
@@ -718,7 +819,7 @@ BODY += """
 
 BODY += """
 <section id="search" class="doc">
-  <div class="kicker">4 · The search loop</div>
+  <div class="kicker">5 · The search loop</div>
   <h2>Two phases, one objective</h2>
   <p class="lede"><code>NetworkOptimizer</code> is a two-phase local search. Phase 1 <b>builds</b> the
   network greedily; phase 2 <b>refines</b> it by swapping. Both phases stop on the same three rules —
@@ -744,7 +845,7 @@ BODY += """
 </section>
 
 <section id="webui" class="doc">
-  <div class="kicker">5 · The web UI</div>
+  <div class="kicker">6 · The web UI</div>
   <h2>The interactive re-optimization loop</h2>
   <p class="lede">The web UI is the reason the native engine exists. It is a stdlib HTTP server + a vanilla JS
   single-page app — no framework, no build step — served on LAN/Tailscale for iPad.</p>
@@ -778,7 +879,7 @@ BODY += """
 
 BODY += """
 <section id="cli" class="doc">
-  <div class="kicker">6 · The CLI</div>
+  <div class="kicker">7 · The CLI</div>
   <h2>One-shot runs, same engine</h2>
   <p class="lede">The CLI is the reusable half of the app — same engine, same search loop, one snapshot of the result. It is what
   you reach for in batch runs and CI.</p>
@@ -794,7 +895,7 @@ BODY += """
 </section>
 
 <section id="gpu" class="doc">
-  <div class="kicker">7 · The GPU track</div>
+  <div class="kicker">8 · The GPU track</div>
   <h2>The R&amp;D pillar behind this repo</h2>
   <p class="lede">The repo is two pillars merged into one: the <b>application</b> (this page) and the
   <b>GPU provider-access engine</b> — a three-node R&amp;D track whose phase-1 kernel (bitset scoring, C ABI) is the very
@@ -808,7 +909,7 @@ BODY += """
 </section>
 
 <section id="journey" class="doc">
-  <div class="kicker">8 · A journey</div>
+  <div class="kicker">9 · A journey</div>
   <h2>One session, end to end</h2>
   <ol class="steps">
     <li><strong>Load the market</strong><p>The web UI starts: <code>load_all()</code> normalizes the CSVs, builds county/specialty/entity
@@ -829,7 +930,7 @@ BODY += """
 
 BODY += """
 <section id="performance" class="doc">
-  <div class="kicker">9 · Performance</div>
+  <div class="kicker">10 · Performance</div>
   <h2>Numbers, not adjectives</h2>
   <div class="perf-grid">
     <div class="p"><div class="n">0.17<small>s</small></div><div class="l">Phase 1 · native</div></div>
@@ -850,7 +951,7 @@ BODY += """
 </section>
 
 <section id="layout" class="doc">
-  <div class="kicker">10 · Repo layout</div>
+  <div class="kicker">11 · Repo layout</div>
   <h2>Where everything lives</h2>
   <pre class="cmdline">network_optimization/
 ├── src/network_optimizer/      <span class="c"># the app</span>
@@ -911,6 +1012,7 @@ def main():
     html = html.replace("@@PIPELINE@@", d_pipeline())
     html = html.replace("@@ENGINE_BUILD@@", d_engine_build())
     html = html.replace("@@ENGINE_QUERY@@", d_engine_query())
+    html = html.replace("@@DATA_STRUCTURE@@", d_data_structure())
     html = html.replace("@@BALLTREE@@", d_balltree())
     html = html.replace("@@SEARCH@@", d_search())
     html = html.replace("@@WEBUI@@", d_webui())
