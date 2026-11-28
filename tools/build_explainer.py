@@ -36,8 +36,9 @@ def defs(marker_id="arrow", color="#55606e"):
         f'<path d="M 0 1 L 9 5 L 0 9 z" fill="{color}"/></marker></defs>'
     )
 
-def rect(x, y, w, h, fill="#ffffff", stroke=LINE, sw=1.5, rx=10):
-    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"/>'
+def rect(x, y, w, h, fill="#ffffff", stroke=LINE, sw=1.5, rx=10, dash=None):
+    dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"{dash_attr}/>'
 
 def bar(x, y, w, h=5, fill=TEAL, rx=2.5):
     return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="none"/>'
@@ -62,6 +63,20 @@ def pill(x, y, w, text, fill, stroke, color, fs=9, weight="700", h=20):
         f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{h/2}" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>'
         + txt(x + w/2, y + h/2 + fs/2 - 2, text, size=fs, fill=color, weight=weight, anchor="middle")
     )
+
+def dot(x, y, r, fill="#ffffff", stroke=None, sw=1, dash=None):
+    dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
+    stroke_attr = f' stroke="{stroke}" stroke-width="{sw}"' if stroke else ' stroke="none"'
+    return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{fill}"{stroke_attr}{dash_attr}/>'
+
+def bits(x, y, flags, sq=16, gap=2, rx=4):
+    out = []
+    for i, f in enumerate(flags):
+        bx = x + i * (sq + gap)
+        fill = TEAL if f else "#eceef2"
+        stroke = TEAL if f else "#d6dbe4"
+        out.append(f'<rect x="{bx}" y="{y}" width="{sq}" height="{sq}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="1"/>')
+    return "".join(out)
 
 def card_title(x, y, kicker, title, color=NAVY):
     return (
@@ -94,9 +109,9 @@ def codeline(text, y, x=28, size=11.5, color="#3a4a5e", ls=None):
 # ── diagram 1: master architecture ────────────────────────────────────────────
 def d_master():
     B = []
-    B.append(bar(28, 102, 1124, 4, TEAL))
-    B.append(txt(28, 88, "THE DATASET — generated in memory, never read from disk", size=8.5, fill=MUTED, weight="700", ls="1.2"))
-    # dataset row
+    # precondition strip — the dataset is a footnote, the schema is the project
+    B.append(txt(28, 62, "PRECONDITION — A DATASET MUST EXIST FIRST", size=9, fill=MUTED, weight="700", ls="1.2"))
+    B.append(txt(28, 78, "the synthetic generator (tools/) is a footnote — never part of the runtime path", size=8.5, fill=MUTED, opacity=0.9))
     datasets = [
         ("pool", "providers", "entity · specialty · lat·lon · effectiveness · efficiency"),
         ("members", "population", "id · state · county · lat·lon"),
@@ -105,148 +120,104 @@ def d_master():
     ]
     xs = [28, 315, 602, 889]
     for (name, role, desc), x in zip(datasets, xs):
-        B.append(rect(x, 118, 268, 62, fill="#ffffff", stroke=LINE, rx=9))
-        B.append(txt(x + 12, 140, name, size=12, fill=INK, weight="700"))
-        B.append(txt(x + 12, 160, role, size=8.5, fill=TEAL, weight="700", ls="0.5"))
-        B.append(txt(x + 12, 172, desc, size=7.5, fill=MUTED))
-    B.append(arrow(590, 180, 590, 204))
-    # data layer
-    B.append(rect(28, 208, 1124, 108, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
-    B.append(bar(28, 208, 1124, 5, NAVY))
-    B.append(txt(48, 232, "DATA LAYER · SQLite — network.db", size=11, fill=NAVY, weight="800", ls="1.5"))
-    B.append(txt(48, 251, "database.load_all()", size=13, fill=INK, weight="700"))
+        B.append(rect(x, 92, 268, 56, fill="#f7f7f4", stroke="#d6d9de", sw=1.3, rx=9, dash="5 4"))
+        B.append(txt(x + 12, 114, name, size=12, fill=INK, weight="700"))
+        B.append(txt(x + 12, 131, role, size=8, fill=TEAL, weight="700", ls="0.5"))
+        B.append(txt(x + 12, 145, desc, size=7.5, fill=MUTED))
+    B.append(arrow(590, 152, 590, 176))
+    # data layer — the dominant band
+    B.append(rect(28, 180, 1124, 112, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
+    B.append(bar(28, 180, 1124, 5, NAVY))
+    B.append(txt(48, 208, "DATA LAYER — THE DATABASE SCHEMA", size=11, fill=NAVY, weight="800", ls="1.5"))
+    B.append(txt(48, 229, "data/network.db — database.load_all()", size=12.5, fill=INK, weight="700"))
     acts = [
         ("SCHEMA", "8 tables · build_info fingerprint"),
-        ("LOAD", "load_all() → same tuple"),
+        ("LOAD", "load_all() → the same tuple"),
         ("ROSTER", "initial network · live state"),
         ("ENGINE", "no data file is read at runtime"),
     ]
     x0 = 48
     for i, (t, d) in enumerate(acts):
         x = x0 + i * 292
-        B.append(pill(x, 266, 108, t, "#16243d", "#16243d", "#ffffff", fs=7.5))
-        B.append(txt(x, 300, d, size=8.5, fill=MUTED))
-    B.append(arrow(590, 316, 590, 344))
+        B.append(pill(x, 244, 108, t, "#16243d", "#16243d", "#ffffff", fs=7.5))
+        B.append(txt(x, 278, d, size=8.5, fill=MUTED))
+    B.append(arrow(590, 296, 590, 322))
     # engine split
-    B.append(rect(28, 348, 548, 168, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
-    B.append(bar(28, 348, 548, 5, TEAL))
-    B.append(txt(48, 376, "NATIVE ENGINE (default)", size=10.5, fill=TEAL, weight="800", ls="1"))
-    B.append(txt(48, 396, "fast_engine.py → libengine.dylib", size=11, fill=INK, weight="700", mono=True))
-    B.append(txt(48, 416, "C ABI · ctypes · one-time bitset precompute", size=9.5, fill=MUTED))
-    B.append(txt(48, 434, "score = OR in-network masks + popcount", size=9.5, fill=MUTED, mono=True))
-    B.append(txt(48, 452, "candidate / swap / set-aside: delta in µs — no rebuild", size=9.5, fill=MUTED))
-    B.append(pill(48, 470, 300, "~32× faster than BallTree", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
-    B.append(rect(604, 348, 548, 168, fill=NAVY_LIGHT, stroke=NAVY_STROKE, rx=12))
-    B.append(bar(604, 348, 548, 5, NAVY))
-    B.append(txt(624, 376, "BALLTREE ORACLE (--engine balltree)", size=10.5, fill=NAVY, weight="800", ls="1"))
-    B.append(txt(624, 396, "scoring.py + ranking.py → sklearn", size=11, fill=INK, weight="700", mono=True))
-    B.append(txt(624, 416, "per-specialty BallTree → query_radius", size=9.5, fill=MUTED))
-    B.append(txt(624, 434, "CandidateRanker: prefilter + weighted rank", size=9.5, fill=MUTED))
-    B.append(txt(624, 452, "ThreadPoolExecutor (n_jobs > 1)", size=9.5, fill=MUTED))
-    B.append(pill(624, 470, 300, "parity oracle — 0.0005 pt", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
-    B.append(arrow(590, 516, 590, 546))
+    B.append(rect(28, 326, 548, 168, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
+    B.append(bar(28, 326, 548, 5, TEAL))
+    B.append(txt(48, 354, "NATIVE ENGINE (default)", size=10.5, fill=TEAL, weight="800", ls="1"))
+    B.append(txt(48, 374, "fast_engine.py → libengine.dylib", size=11, fill=INK, weight="700", mono=True))
+    B.append(txt(48, 394, "C ABI · ctypes · one-time bitset precompute", size=9.5, fill=MUTED))
+    B.append(txt(48, 412, "score = OR in-network masks + popcount", size=9.5, fill=MUTED, mono=True))
+    B.append(txt(48, 430, "candidate / swap / set-aside: delta in µs — no rebuild", size=9.5, fill=MUTED))
+    B.append(pill(48, 448, 300, "~32× faster than BallTree", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
+    B.append(rect(604, 326, 548, 168, fill=NAVY_LIGHT, stroke=NAVY_STROKE, rx=12))
+    B.append(bar(604, 326, 548, 5, NAVY))
+    B.append(txt(624, 354, "BALLTREE ORACLE (--engine balltree)", size=10.5, fill=NAVY, weight="800", ls="1"))
+    B.append(txt(624, 374, "scoring.py + ranking.py → sklearn", size=11, fill=INK, weight="700", mono=True))
+    B.append(txt(624, 394, "per-specialty BallTree → query_radius", size=9.5, fill=MUTED))
+    B.append(txt(624, 412, "CandidateRanker: prefilter + weighted rank", size=9.5, fill=MUTED))
+    B.append(txt(624, 430, "ThreadPoolExecutor (n_jobs > 1)", size=9.5, fill=MUTED))
+    B.append(pill(624, 448, 300, "parity oracle — 0.0005 pt", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
+    B.append(arrow(590, 498, 590, 524))
     # search loop
-    B.append(rect(28, 550, 1124, 108, fill="#ffffff", stroke=LINE, rx=12))
-    B.append(bar(28, 550, 1124, 5, "#16243d"))
-    B.append(txt(48, 574, "SEARCH LOOP · search.py", size=11, fill=NAVY, weight="800", ls="1.5"))
-    B.append(txt(48, 594, "NetworkOptimizer — same loop for both backends", size=12, fill=INK, weight="700"))
-    B.append(pill(48, 612, 300, "PHASE 1 — greedy additions", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
-    B.append(txt(48, 652, "best Δ candidate each round · patience + convergence stop", size=9.5, fill=MUTED))
-    B.append(pill(410, 612, 300, "PHASE 2 — swap refinement", "#b45309", "#b45309", "#ffffff", fs=8.5, h=22))
-    B.append(txt(410, 652, "in×out pairs · first-improvement | steepest · swap_only", size=9.5, fill=MUTED))
-    B.append(pill(772, 612, 356, "same objective on both backends", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
-    B.append(txt(772, 652, "score = mean per-cell coverage % × 100 (access)", size=9.5, fill=MUTED))
-    B.append(arrow(590, 658, 590, 690))
+    B.append(rect(28, 528, 1124, 104, fill="#ffffff", stroke=LINE, rx=12))
+    B.append(bar(28, 528, 1124, 5, "#16243d"))
+    B.append(txt(48, 556, "SEARCH LOOP · search.py", size=11, fill=NAVY, weight="800", ls="1.5"))
+    B.append(txt(48, 576, "NetworkOptimizer — same loop for both backends", size=12, fill=INK, weight="700"))
+    B.append(pill(48, 592, 300, "PHASE 1 — greedy additions", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
+    B.append(txt(48, 626, "best Δ candidate each round · patience + convergence stop", size=9.5, fill=MUTED))
+    B.append(pill(410, 592, 300, "PHASE 2 — swap refinement", "#b45309", "#b45309", "#ffffff", fs=8.5, h=22))
+    B.append(txt(410, 626, "in×out pairs · first-improvement | steepest · swap_only", size=9.5, fill=MUTED))
+    B.append(pill(772, 592, 356, "same objective on both backends", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
+    B.append(txt(772, 626, "score = mean per-cell coverage % × 100 (access)", size=9.5, fill=MUTED))
+    B.append(arrow(590, 636, 590, 662))
     # surfaces
-    B.append(rect(28, 694, 548, 110, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
-    B.append(bar(28, 694, 548, 5, TEAL))
-    B.append(txt(48, 718, "CLI · main.py", size=13, fill=INK, weight="800"))
-    B.append(txt(48, 738, "python -m network_optimizer (or run-optimizer)", size=9.5, fill=MUTED, mono=True))
-    B.append(txt(48, 758, "JSON output · per-invocation", size=9.5, fill=MUTED))
-    B.append(txt(48, 776, "no server — one-shot run", size=9, fill=MUTED, opacity=0.8))
-    B.append(rect(604, 694, 548, 110, fill="#faf7f2", stroke="#eadfc8", rx=12))
-    B.append(bar(604, 694, 548, 5, "#d97706"))
-    B.append(txt(624, 718, "WEB UI · web_app.py", size=13, fill=INK, weight="800"))
-    B.append(txt(624, 738, "stdlib HTTP + vanilla JS · single-page", size=9.5, fill=MUTED))
-    B.append(txt(624, 758, "interactive set-aside re-optimization loop", size=9.5, fill=MUTED))
-    B.append(txt(624, 776, "GET / · /api/state · POST add / remove / set_aside / optimize …", size=8.5, fill=MUTED, mono=True))
-    return f'<svg viewBox="0 0 1180 818" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Master architecture">{defs()}<rect width="1180" height="818" fill="#fafaf8"/>{"".join(B)}</svg>'
+    B.append(rect(28, 666, 548, 104, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
+    B.append(bar(28, 666, 548, 5, TEAL))
+    B.append(txt(48, 694, "CLI · main.py", size=13, fill=INK, weight="800"))
+    B.append(txt(48, 714, "python -m network_optimizer (or run-optimizer)", size=9.5, fill=MUTED, mono=True))
+    B.append(txt(48, 734, "JSON output · per-invocation", size=9.5, fill=MUTED))
+    B.append(txt(48, 752, "no server — one-shot run", size=9, fill=MUTED, opacity=0.8))
+    B.append(rect(604, 666, 548, 104, fill="#faf7f2", stroke="#eadfc8", rx=12))
+    B.append(bar(604, 666, 548, 5, "#d97706"))
+    B.append(txt(624, 694, "WEB UI · web_app.py", size=13, fill=INK, weight="800"))
+    B.append(txt(624, 714, "stdlib HTTP + vanilla JS · single-page", size=9.5, fill=MUTED))
+    B.append(txt(624, 734, "interactive set-aside re-optimization loop", size=9.5, fill=MUTED))
+    B.append(txt(624, 752, "GET / · /api/state · POST add / remove / set_aside / optimize …", size=8.5, fill=MUTED, mono=True))
+    return f'<svg viewBox="0 0 1180 782" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Master architecture">{defs()}<rect width="1180" height="782" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 2: data layer ──────────────────────────────────────────────────────
 def d_data_layer():
     B = []
-    B.append(txt(28, 42, "THE DATA LAYER — SYNTHETIC DATA → SQLITE → THE APP", size=10, fill=TEAL, weight="800", ls="1.5"))
-
-    # dataset column
-    B.append(txt(28, 78, "THE DATASET", size=11, fill=NAVY, weight="800", ls="1.2"))
-    B.append(txt(28, 94, "generated in memory — the only data, ever", size=8.5, fill=MUTED))
-    dataset_cards = [
-        ("pool", "1,601 providers · 150 entities"),
-        ("members", "1,000 members · 3 counties"),
-        ("cells", "33 cells (county × specialty)"),
-        ("weights", "optional objective weights"),
-    ]
-    for i, (name, desc) in enumerate(dataset_cards):
-        y = 106 + i * 62
-        B.append(rect(28, y, 220, 54, fill="#ffffff", stroke=LINE, rx=9))
-        B.append(txt(42, y + 23, name, size=11.5, fill=INK, weight="700", mono=True))
-        B.append(txt(42, y + 41, desc, size=8.5, fill=MUTED))
-
-    # arrow into the builder
-    B.append(arrow(252, 180, 288, 180, sw=2.5))
-
-    # builder box
-    B.append(rect(288, 106, 264, 226, fill="#ffffff", stroke="#dde3ec", rx=12))
-    B.append(bar(288, 106, 264, h=5, fill=NAVY))
-    B.append(txt(306, 134, "tools/build_database.py", size=10.5, fill=NAVY, weight="800", mono=True))
-    steps = [
-        ("1 · generate", "tools/synthetic_data.py — seeded, in memory"),
-        ("2 · validate + dedup", "canonical rows · entity ids 1..N"),
-        ("3 · ingest", "drop + recreate — idempotent"),
-        ("4 · fingerprint", "SHA-256 of the generated data"),
-        ("+ roster", "optional --roster list"),
-    ]
-    for i, (t, d) in enumerate(steps):
-        y = 158 + i * 34
-        B.append(txt(306, y, t, size=9.5, fill=TEAL, weight="700", mono=True))
-        B.append(txt(306, y + 14, d, size=8, fill=MUTED))
-
-    # arrow into the DB
-    B.append(arrow(560, 180, 596, 180, sw=2.5))
-
-    # canonical store box
-    B.append(rect(600, 106, 556, 226, fill="#0f1c2e", stroke="#1e3355", rx=12))
-    B.append(bar(600, 106, 556, h=5, fill=TEAL))
-    B.append(txt(620, 134, "data/network.db", size=12, fill="#ffffff", weight="800", mono=True))
-    B.append(txt(620, 152, "the canonical store — runtime data lives here", size=9, fill="#a9b6cc"))
-    rows = [
-        ("entities", "150"),
-        ("providers", "1,601"),
-        ("members", "1,000"),
-        ("cells", "33"),
-        ("weights", "2"),
-        ("roster", "live network"),
-        ("build_info", "fingerprint · counts"),
-    ]
+    B.append(txt(28, 40, "THE DATA LAYER — THE DATABASE SCHEMA", size=10, fill=TEAL, weight="800", ls="1.5"))
+    B.append(txt(28, 58, "one store, eight tables — the only data the app ever sees", size=8.5, fill=MUTED))
+    # precondition — the dataset, footnoted
+    B.append(rect(28, 72, 1124, 44, fill="#f7f7f4", stroke="#d6d9de", sw=1.3, rx=9, dash="5 4"))
+    B.append(txt(44, 90, "PRECONDITION — THE DATASET IS A FOOTNOTE", size=8, fill=MUTED, weight="800", ls="1.1"))
+    B.append(txt(44, 106, "synthetic generator (tools/synthetic_data.py) → tools/build_database.py · dev/demo convenience · never read at runtime", size=8, fill=MUTED))
+    # the schema band — the dominant element
+    B.append(rect(28, 126, 1124, 186, fill="#0f1c2e", stroke="#1e3355", rx=12))
+    B.append(bar(28, 126, 1124, h=5, fill=TEAL))
+    B.append(txt(48, 152, "data/network.db — the canonical store", size=13, fill="#ffffff", weight="800", mono=True))
+    B.append(txt(48, 172, "the project owns the schema — this is what the app reads", size=9, fill="#a9b6cc"))
     col1 = [("entities", "150"), ("providers", "1,601"), ("members", "1,000"), ("cells", "33")]
-    col2 = [("weights", "2"), ("roster", "live network"), ("build_info", "fingerprint · counts")]
+    col2 = [("weights", "2"), ("roster", "live network"), ("runs", "placeholder"), ("build_info", "fingerprint · counts")]
     for i, (label, value) in enumerate(col1):
-        y = 172 + i * 32
-        B.append(txt(620, y, label, size=10, fill="#7dd3c8", weight="700", mono=True))
-        B.append(txt(780, y, value, size=10, fill="#e8eef8", weight="600", mono=True))
+        y = 198 + i * 28
+        B.append(txt(48, y, label, size=10, fill="#7dd3c8", weight="700", mono=True))
+        B.append(txt(200, y, value, size=10, fill="#e8eef8", weight="600", mono=True))
     for i, (label, value) in enumerate(col2):
-        y = 172 + i * 32
-        B.append(txt(920, y, label, size=10, fill="#7dd3c8", weight="700", mono=True))
-        B.append(txt(1020, y, value, size=9.5, fill="#e8eef8", weight="600", mono=True))
-
+        y = 198 + i * 28
+        B.append(txt(590, y, label, size=10, fill="#7dd3c8", weight="700", mono=True))
+        B.append(txt(740, y, value, size=10, fill="#e8eef8", weight="600", mono=True))
     # bottom band
-    B.append(rect(28, 352, 1124, 52, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
-    B.append(bar(28, 352, 1124, h=5, fill=TEAL))
-    B.append(txt(48, 376, "database.load_all() → (pool, members, thresholds, initial_network)", size=11, fill=TEAL, weight="800", mono=True))
-    B.append(txt(48, 394, "the SAME tuple the app has always consumed — native engine + web UI, CLI, demo · the only data source", size=9, fill=MUTED))
-    return f'<svg viewBox="0 0 1180 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Data layer">{defs()}<rect width="1180" height="420" fill="#fafaf8"/>{"".join(B)}</svg>'
+    B.append(rect(28, 322, 1124, 52, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
+    B.append(bar(28, 322, 1124, h=5, fill=TEAL))
+    B.append(txt(48, 346, "database.load_all() → (pool, members, thresholds, initial_network)", size=11, fill=TEAL, weight="800", mono=True))
+    B.append(txt(48, 364, "the SAME tuple the app consumes — CLI, web UI, engine, demo · the only data source", size=9, fill=MUTED))
+    return f'<svg viewBox="0 0 1180 384" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Data layer">{defs()}<rect width="1180" height="384" fill="#fafaf8"/>{"".join(B)}</svg>'
 
-# ── diagram 3a: distance engine — build time ─────────────────────────────────
 def d_engine_build():
     B = []
     B.append(txt(28, 96, "ONE-TIME AT STARTUP — the whole point of the native engine", size=9, fill=TEAL, weight="800", ls="1.2"))
@@ -270,7 +241,7 @@ def d_engine_build():
     B.append(rect(28, 500, 1130, 76, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
     B.append(bar(28, 500, 1130, 5, TEAL))
     B.append(txt(48, 528, "THE OUTPUT — entity_cell_mask[entity][cell]", size=12, fill=TEAL, weight="800"))
-    B.append(txt(48, 550, "150 entities × 33 cells × 16 words (1,000 members ÷ 64) ≈ 85 KB of bitsets — built once, never rebuilt", size=10, fill=INK))
+    B.append(txt(48, 550, "150 entities × 33 cells × 16 words (1,000 members ÷ 64) = 633,600 B ≈ 0.6 MB of bitsets — built once, never rebuilt", size=10, fill=INK))
     B.append(txt(48, 567, "a member bit set for a cell ⇔ some provider of the entity covers that member within the threshold radius", size=9, fill=MUTED))
     return f'<svg viewBox="0 0 1180 610" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Engine build time">{defs()}<rect width="1180" height="610" fill="#fafaf8"/>{"".join(B)}</svg>'
 
@@ -316,6 +287,96 @@ def d_engine_query():
     B.append(txt(48, 517, "score_candidate is the primitive behind every optimizer round", size=11, fill=INK, weight="700"))
     B.append(txt(48, 535, "the whole web UI's 'Optimize' button, and every row's Add, is one bitset query", size=9.5, fill=MUTED))
     return f'<svg viewBox="0 0 1180 566" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Engine query time">{defs()}<rect width="1180" height="566" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+# ── diagram 3c: distance engine — coverage, drawn ─────────────────────────────
+def d_engine_geometry():
+    B = []
+    B.append(txt(28, 38, "COVERAGE, DRAWN — WHAT HAPPENS INSIDE THE SWEEP", size=10, fill=TEAL, weight="800", ls="1.4"))
+    B.append(txt(28, 56, "one cell · one entity · 14 members — the whole computation in one frame", size=8.5, fill=MUTED))
+
+    # ── left panel: the geometry ──
+    B.append(rect(28, 68, 540, 390, fill="#ffffff", stroke="#e3e7f0", rx=12))
+    B.append(bar(28, 68, 540, 5, TEAL))
+    B.append(txt(48, 94, "1 · THE GEOMETRY — ONE CELL", size=10.5, fill=NAVY, weight="800", ls="0.8"))
+    B.append(txt(48, 112, "oakland × cardiology · radius 15 mi — 14 members in the county", size=9, fill=MUTED))
+    # county blob
+    B.append(rect(46, 126, 440, 306, fill="#f2f7f4", stroke="#b9d8d2", sw=1.5, rx=34))
+    # radius circles (under everything)
+    B.append(dot(240, 246, 90, fill="none", stroke=TEAL, sw=1.6, dash="6 6"))
+    B.append(dot(330, 316, 90, fill="none", stroke=NAVY, sw=1.6, dash="6 6"))
+    # members
+    members = [
+        (140,176,False,"m0"), (200,166,True,"m1"), (280,174,True,"m2"),
+        (350,171,False,"m3"), (405,201,False,"m4"), (130,246,False,"m5"),
+        (215,251,True,"m6"), (300,246,True,"m7"), (395,261,True,"m8"),
+        (150,316,False,"m9"), (240,311,True,"m10"), (330,326,True,"m11"),
+        (410,306,True,"m12"), (205,371,False,"m13"),
+    ]
+    for x, y, covered, name in members:
+        B.append(dot(x, y, 5, fill=(TEAL if covered else "#cbd5e1"), stroke="#ffffff", sw=1))
+    # wayne member — outside the cell's county
+    B.append(dot(520, 200, 4.5, fill="#c4ccd8", stroke="#9aa3af", sw=0.75))
+    B.append(txt(520, 218, "wayne — not this cell", size=7.5, fill=MUTED, anchor="middle"))
+    # providers
+    B.append(dot(240, 246, 8, fill=TEAL, stroke="#ffffff", sw=2))
+    B.append(dot(330, 316, 8, fill=NAVY, stroke="#ffffff", sw=2))
+    # county + coverage footer inside the blob
+    B.append(txt(66, 404, "oakland county", size=8.5, fill=TEAL, weight="700", ls="0.8"))
+    B.append(txt(66, 424, "covered 8 of 14", size=9, fill=INK, weight="700", mono=True))
+    # legend — the two providers + the radius circle
+    B.append(dot(48, 448, 4, fill=TEAL))
+    B.append(dot(72, 448, 4, fill=NAVY))
+    B.append(txt(82, 452, "P1 / P2 — entity 042's providers · dashed circle = the cell's 15-mi radius", size=7.5, fill=MUTED, mono=True))
+    # ── right panel: the bitset ──
+    B.append(rect(616, 68, 536, 390, fill="#ffffff", stroke="#e3e7f0", rx=12))
+    B.append(bar(616, 68, 536, 5, TEAL))
+    B.append(txt(636, 94, "2 · THE BITSET — ENTITY 042's MASK", size=10.5, fill=NAVY, weight="800", ls="0.8"))
+    B.append(txt(636, 112, "bit i = member i · only this county's 14 members can be set", size=9, fill=MUTED))
+    # legend (right margin)
+    B.append(rect(1022, 128, 22, 22, fill=TEAL, stroke=TEAL, rx=5))
+    B.append(txt(1052, 143, "covered", size=8.5, fill=INK, weight="700"))
+    B.append(rect(1022, 158, 22, 22, fill="#eceef2", stroke="#d6dbe4", rx=5))
+    B.append(txt(1052, 173, "uncovered", size=8.5, fill=INK, weight="700"))
+    # bits — 2 rows of 7
+    bit_flags_042 = [False, True, True, False, False, False, True, True, True, False, True, True, True, False]
+    for i, f in enumerate(bit_flags_042):
+        row = i // 7
+        col = i % 7
+        x = 636 + col * 55
+        y = 128 + row * 55
+        B.append(f'<rect x="{x}" y="{y}" width="46" height="46" rx="8" fill="{TEAL if f else "#eceef2"}" stroke="{TEAL if f else "#d6dbe4"}" stroke-width="1.2"/>')
+        B.append(txt(x + 23, y + 29, f"m{i}", size=10, fill=("#ffffff" if f else "#55606e"), weight="700", anchor="middle", mono=True))
+    # popcount block
+    B.append(txt(636, 252, "popcount(mask)", size=9, fill=MUTED, mono=True))
+    B.append(txt(636, 288, "8 of 14", size=26, fill=TEAL, weight="800", mono=True))
+    B.append(txt(636, 318, "cell access = 57%", size=11.5, fill=INK, weight="700", mono=True))
+    B.append(bar(636, 340, 200, h=4, fill=TEAL, rx=2))
+    # arrow between the two panels
+    B.append(arrow(570, 258, 612, 258, sw=3))
+    # ── bottom band: the OR ──
+    B.append(rect(28, 470, 1124, 114, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
+    B.append(bar(28, 470, 1124, 5, TEAL))
+    B.append(txt(48, 496, "3 · THE OR — HOW THE CELL'S ACCESS SCORE IS BUILT", size=10, fill=NAVY, weight="800", ls="0.8"))
+    B.append(txt(48, 514, "OR of the in-network entity masks for this cell — then popcount", size=8.5, fill=MUTED, mono=True))
+    # entity 042 strip
+    B.append(txt(48, 534, "entity 042", size=8.5, fill=TEAL, weight="800", mono=True))
+    flags_042 = [False, True, True, False, False, False, True, True, True, False, True, True, True, False]
+    B.append(bits(48, 542, flags_042, sq=16, gap=2))
+    # OR node
+    B.append(dot(325, 550, 13, fill=NAVY, stroke="none"))
+    B.append(txt(325, 554, "OR", size=8.5, fill="#ffffff", weight="800", anchor="middle"))
+    # entity 007 strip
+    B.append(txt(350, 534, "entity 007", size=8.5, fill=NAVY, weight="800", mono=True))
+    flags_007 = [True, True, False, True, False, True, False, True, True, True, False, True, True, False]
+    B.append(bits(350, 542, flags_007, sq=16, gap=2))
+    # combined strip
+    B.append(txt(620, 534, "combined", size=8.5, fill=TEAL, weight="800", mono=True))
+    flags_comb = [True, True, True, True, False, True, True, True, True, True, True, True, True, False]
+    B.append(bits(620, 542, flags_comb, sq=16, gap=2))
+    # popcount
+    B.append(txt(894, 544, "popcount = 12", size=13, fill=TEAL, weight="800", mono=True))
+    B.append(txt(894, 566, "access = 12/14 = 86%", size=8.5, fill=MUTED, mono=True))
+    return f'<svg viewBox="0 0 1180 594" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Coverage drawn">{defs()}<rect width="1180" height="594" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 4: balltree oracle ────────────────────────────────────────────────
 
@@ -721,7 +782,7 @@ BODY = """<body>
   <div class="kicker">The big picture</div>
   <h2>Five layers, one journey</h2>
   <p class="lede">A member walks into a plan, and the optimizer answers with the roster that covers the
-  most members within the access thresholds. The journey never repeats: <b>build → load → score →
+  most members within the access thresholds. The journey never repeats: <b>load → score →
   search → surface</b>. Everything below exists to make that journey fast.</p>
   @@MASTER@@
   <div class="note">
@@ -735,20 +796,13 @@ BODY = """<body>
 
 <section id="data-layer" class="doc">
   <div class="kicker">1 · The data layer</div>
-  <h2>One canonical store — synthetic data → SQLite → the app</h2>
-  <p class="lede">All optimizer data lives in SQLite. The dataset is generated in memory by
-  <code>tools/synthetic_data.py</code> and written straight to <code>data/network.db</code> —
-  <b>there is no CSV or JSON file anywhere</b>. The CLI, the web UI, the engine and the demo all
-  consume the same database, through the same <code>database.load_all</code>, through the same
+  <h2>One canonical store — the database schema</h2>
+  <p class="lede">All optimizer data lives in SQLite. The schema — eight tables — is the <b>entire
+  data layer</b>: there is no CSV, no JSON, no data file and no ingestion step in the runtime path. The
+  CLI, the web UI, the engine and the demo all consume the same store through the same
+  <code>database.load_all</code>, through the same
   <code>(pool, members, thresholds, initial_network)</code> tuple.</p>
   @@DATA_LAYER@@
-
-  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Build time — generate + ingest</h3>
-  <p class="lede" style="font-size:14px; margin-bottom:14px;"><code>tools/build_database.py</code> generates the dataset
-  in memory (<code>tools/synthetic_data.py</code> — seeded, deterministic): pool, members, thresholds and weights
-  are canonical rows straight from the generator — one provider per row, one member per row, one cell per
-  (state × county × specialty). Entities are deduped with stable ids 1..N, and the whole thing is fingerprinted —
-  SHA-256 of the generated content — into <code>build_info</code> so the app can tell when the DB must be rebuilt.</p>
 
   <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">The schema</h3>
   <table class="spec">
@@ -760,7 +814,7 @@ BODY = """<body>
           <td>Deduped entity names — stable ids 1..N</td></tr>
       <tr><td><code>providers</code></td><td>id</td>
           <td>entity_id FK, specialty, state, county, lat, lon, effectiveness, efficiency</td>
-          <td>One row per provider; <code>id</code> = generator row index</td></tr>
+          <td>One row per provider; <code>id</code> is the DB's row key</td></tr>
       <tr><td><code>members</code></td><td>id</td><td>state, county, lat, lon</td>
           <td>One row per member</td></tr>
       <tr><td><code>cells</code></td><td>(state, county, specialty)</td><td>radius_mi</td>
@@ -776,25 +830,32 @@ BODY = """<body>
     </tbody>
   </table>
 
+  <h3 style="font-size:14px; margin:26px 0 4px; letter-spacing:.2px; color:var(--muted);">Precursor — the dataset <span style="font-weight:400; letter-spacing:0;">(footnote)</span></h3>
+  <p class="lede" style="font-size:13px; margin-bottom:14px;">A dataset must exist for the DB to be built — this is the
+  one thing that is <i>not</i> part of the project. In this repo that is the synthetic generator
+  (<code>tools/synthetic_data.py</code> → <code>tools/build_database.py</code>): seeded, deterministic, in memory —
+  150 entities, 1,601 providers, 1,000 members, 33 cells. It exists so development and demos have a store to
+  exercise; it is never read at runtime, never shipped, and never the app's source of truth — the schema is.
+  Swapping in real data means replacing this generator and rebuilding; nothing in the app changes.</p>
+
   <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">How the pieces fit</h3>
   <ul class="tight">
     <li><b><code>entities</code> is the deduped master.</b> Providers reference entities by <code>entity_id</code>,
-    and the engine's entity index becomes <code>entities.id</code> (Phase 1) — the generator's <code>entity</code> string
-    becomes the DB's row.</li>
-    <li><b><code>cells</code> holds the thresholds.</b> One row per (state × county × specialty); the generator
-    writes them straight into the table — no JSON is read or written anywhere.</li>
+    and the engine's entity index becomes <code>entities.id</code> (Phase 1) — one table, no double bookkeeping.</li>
+    <li><b><code>cells</code> holds the thresholds.</b> One row per (state × county × specialty) — every radius
+    the app uses, stored as data, not config.</li>
     <li><b><code>roster</code> holds the live network</b> — loaded as the initial network, seeded at build time via
-    <code>--roster</code>. The CLI runs phase 1 against it; the web UI seeds the engine with it. Write-through
+    <code>--roster</code> (a dev convenience, not a runtime input). The CLI runs phase 1 against it; the web UI seeds the engine with it. Write-through
     session persistence (web UI → DB) is Phase 3.</li>
-    <li><b><code>build_info</code> fingerprints the dataset.</b> Every build stores a SHA-256 of the generated
-    data, so the app can tell when the DB must be rebuilt — the key the engine cache (Phase 1.2) keys on.</li>
+    <li><b><code>build_info</code> fingerprints the DB.</b> Every build stores a SHA-256 of what it wrote, so the app
+    can tell when the DB must be rebuilt — the key the engine cache (Phase 1.2) keys on.</li>
     <li><b>Indices</b> on <code>providers(entity_id)</code>, <code>providers(specialty)</code>,
     <code>providers(state, county)</code> and <code>members(state, county)</code>.</li>
   </ul>
   <div class="note">
     <div class="n-kicker">Parity check</div>
-    <p><code>tests/test_database.py</code> verifies that the DB contents match the generated dataset —
-    and that rebuilds are idempotent and reloads stable. The CLI and web UI run against the same database.</p>
+    <p><code>tests/test_database.py</code> verifies the schema round-trip — entities, providers, members, cells,
+    weights, roster — and that rebuilds are idempotent and reloads stable. The CLI and web UI run against the same database.</p>
   </div>
 </section>
 
@@ -802,7 +863,9 @@ BODY = """<body>
   <div class="kicker">2 · The distance engine</div>
   <h2>Bitset coverage — the heart of the app</h2>
   <p class="lede">The native engine replaces "compute distance to every member" with a <b>one-time bitset
-  precompute</b> plus a <b>microsecond query</b>. The entire performance story of this repo lives here.</p>
+  precompute</b> plus a <b>microsecond query</b>. The entire performance story of this repo lives here.
+  What happens visually, in one frame:</p>
+  @@ENGINE_GEOMETRY@@
 
   <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Build time — once at startup</h3>
   <p class="lede" style="font-size:14px; margin-bottom:14px;">For every cell (county × specialty) and every entity, the engine decides
@@ -816,11 +879,11 @@ BODY = """<body>
   @@ENGINE_QUERY@@
 
   <div class="cols three">
-    <div class="tile"><span class="tag">build</span><h3>~0.4 s</h3>
-      <p>150 entities × 33 cells × ~11 providers × ~1,000 members of county — one haversine sweep, done once.</p></div>
+    <div class="tile"><span class="tag">build</span><h3>~0.07 s</h3>
+      <p>150 entities × 33 cells × ~11 providers × ~334 members of that cell's county — one haversine sweep, done once.</p></div>
     <div class="tile"><span class="tag">query</span><h3>~µs per candidate</h3>
       <p>OR of ≤N masks + one popcount per cell. No allocations, no tree building, no queries.</p></div>
-    <div class="tile"><span class="tag">memory</span><h3>~85 KB</h3>
+    <div class="tile"><span class="tag">memory</span><h3>~0.6 MB</h3>
       <p>150 entities × 33 cells × 16 words (1,000 members ÷ 64) × 8 bytes — comfortably cache-resident.</p></div>
   </div>
 
@@ -996,7 +1059,7 @@ BODY += """
   <h2>One session, end to end</h2>
   <ol class="steps">
     <li><strong>Load the market</strong><p>The web UI starts: <code>database.load_all()</code> loads the SQLite store —
-      pool · members · thresholds · roster — and <code>engine_build()</code> sweeps every provider × every cell — one haversine pass, ~0.4 s.</p></li>
+      pool · members · thresholds · roster — and <code>engine_build()</code> sweeps every provider × every cell — one haversine pass, ~0.07 s.</p></li>
     <li><strong>Optimize — the preview</strong><p>The user clicks Optimize. The optimizer runs <b>non-destructively</b>: the network is the same as
       before; the plan is a projected future. ~0.6 s for phase 1.</p></li>
     <li><strong>Read the plan</strong><p>The ordered list shows each entity, its Δ, and the running total — chained to the projected score
@@ -1024,7 +1087,7 @@ BODY += """
     <div class="p"><div class="n">~36<small>s</small></div><div class="l">Phase 1+2 · balltree</div></div>
     <div class="p"><div class="n">0.6<small>s</small></div><div class="l">Typical web-UI optimize</div></div>
     <div class="p"><div class="n">0.79<small>s</small></div><div class="l">Per full-pool coverage (BallTree)</div></div>
-    <div class="p"><div class="n">~0.4<small>s</small></div><div class="l">Native engine build</div></div>
+    <div class="p"><div class="n">~0.07<small>s</small></div><div class="l">Native engine build</div></div>
   </div>
   <div class="note">
     <div class="n-kicker">The one perf trap that matters</div>
@@ -1052,9 +1115,9 @@ BODY += """
 │   └── CMakeLists.txt          <span class="c"># cmake build → libengine.dylib / .so / .dll</span>
 ├── engine/phase1/              <span class="c"># GPU track — CPU reference (C++)</span>
 ├── gpu/                        <span class="c"># three-node R&amp;D track (docs, plans, benchmarks)</span>
-├── data/                       <span class="c"># synthetic dataset — SQLite only (network.db, gitignored)</span>
+├── data/                       <span class="c"># the dataset lives here — SQLite only (network.db, gitignored)</span>
 ├── tests/                      <span class="c"># parity + native engine tests</span>
-├── tools/                      <span class="c"># generator + docs build + DB build (synthetic_data.py, build_database.py)</span>
+├── tools/                      <span class="c"># docs build + DB build (precursor — synthetic_data.py, build_database.py)</span>
 ├── docs/                       <span class="c"># architecture diagram + audit</span>
 └── notebooks/                  <span class="c"># exploration (dev + test)</span></pre>
 </section>
@@ -1094,6 +1157,7 @@ def main():
     html = BODY
     html = html.replace("@@MASTER@@", d_master())
     html = html.replace("@@DATA_LAYER@@", d_data_layer())
+    html = html.replace("@@ENGINE_GEOMETRY@@", d_engine_geometry())
     html = html.replace("@@ENGINE_BUILD@@", d_engine_build())
     html = html.replace("@@ENGINE_QUERY@@", d_engine_query())
     html = html.replace("@@DATA_STRUCTURE@@", d_data_structure())

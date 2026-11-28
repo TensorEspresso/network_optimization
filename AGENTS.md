@@ -10,8 +10,7 @@
 - **CLI**: single `--db` flag (default `data/network.db`) — everything reads SQLite. See README for full option list.
 - **Native (default)**: `--engine native` — requires `engine/native/build/libengine.dylib` (build: `cd engine/native && cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release && cmake --build build`). BallTree fallback: `--engine balltree`.
 - **Interactive web UI**: `--web` (default port 8765, `--web-port` to change). Requires the native engine — shows the live coverage score, a per-entity table with Add/Remove/Set-aside buttons, a one-click Optimize, and the running log.
-- **Build the database** (the only data source): `python tools/build_database.py` — generates the seeded synthetic dataset in memory and writes `data/network.db` (`--seed`/`--entities`/`--members` to vary, `--roster` to seed the live network)
-- **With custom weights**: `python tools/build_database.py --weights '{"efficiency": 0.3}'` (overrides the dataset defaults), then run normally
+- **Build the dev database (precursor — footnote)**: `python tools/build_database.py` — generates the synthetic dataset in memory and writes `data/network.db` (`--seed`/`--entities`/`--members` to vary, `--roster` to seed the live network, `--weights '{"efficiency": 0.3}'` to override the stored objective). This is a dev convenience, not part of the project — the data layer is the schema, not the generator.
 - **Parallel scoring (BallTree path only)**: `run-optimizer --engine balltree --n-jobs 4`
 - **Entity size filters**: `--min-entity-size 20 --max-entity-size 500` to bound search space
 - **Parity test**: `python tests/test_native_parity.py` — native engine vs sklearn BallTree oracle (expect diff < 0.5 pt)
@@ -38,6 +37,10 @@ Two pillars in one repo — see `README.md` for the full tree:
 | `fast_engine.py` | ctypes bridge to the native C++ engine (`NativeEngine`): `score()`, `score_candidate()`, `swap_score()`, `set_aside()`, `network_entities()`, `aside_entities()` |
 | `web_app.py` | Stdlib single-page web UI (`run_web_app`): state, entities table, set-aside toggle, optimize, clear |
 | `search.py` | `NetworkOptimizer` — phase 1 (greedy adds), phase 2 (swaps), first-improvement or steepest ascent, native or BallTree scoring |
+
+## The data layer
+The data layer is the database schema — that is all the app knows about data. Eight tables:
+`entities`, `providers`, `members`, `cells`, `weights`, `roster`, `runs`, `build_info`. Nothing else is the app's source of truth. The synthetic generator (`tools/synthetic_data.py`) is a dev-time precursor, not part of the app.
 
 ## Data Schema
 - **Pool / Network** (provider-level, grouped by `entity`): `id`, `entity`, `specialty`, `lat`, `lon`, `state`, `effectiveness`, `efficiency` (+ optional `county`, city, location_confidence, claims)

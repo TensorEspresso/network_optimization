@@ -11,7 +11,7 @@ This repository is the merged product of two projects:
 
 The app's native engine is the C++ half of that track: bitset-based delta scoring, the same one-time-precompute + delta-evaluation strategy the GPU kernel will use, proven on macOS before the Basement PC CUDA port.
 
-**New here? Read the interactive explainer** — a full flowchart-style walkthrough of the data pipeline, the distance engine, the bitset itself (data structure, OR semantics, pruning, scale math), the SQLite store, the search loop, and the web UI, served alongside the app: `http://<host>:8765/docs` (after `--web`) or `src/network_optimizer/explainer.html`. Regenerate it with `python tools/build_explainer.py`.
+**New here? Read the interactive explainer** — a full flowchart-style walkthrough of the data layer (the database schema), the distance engine, the bitset itself (data structure, OR semantics, pruning, scale math), the search loop, and the web UI, served alongside the app: `http://<host>:8765/docs` (after `--web`) or `src/network_optimizer/explainer.html`. Regenerate it with `python tools/build_explainer.py`.
 
 ## Approach
 
@@ -52,18 +52,6 @@ Members outside the service area defined by thresholds are automatically filtere
 
 Use `--n-jobs` to parallelize candidate evaluation across multiple threads. Both the candidate ranker and optimizer phases support parallel scoring for faster rounds.
 
-### Weighted Objectives
-
-Combine access with provider metrics. The weights are seeded into the `weights`
-table at build time — override the dataset defaults with the `--weights` JSON
-object:
-
-```bash
-python tools/build_database.py --weights '{"efficiency": 0.3, "effectiveness": 0.2}'
-```
-
-access weight is implicit: `1.0 - sum(weights)`. Column metrics are normalized to 0-100 using pool min/max, then combined.
-
 Uses `sklearn.neighbors.BallTree` for efficient haversine distance queries — O(M log P) instead of O(M × P) cross joins. Per-specialty BallTree + per-county query approach avoids N×C tree rebuilds.
 
 ## Install
@@ -87,25 +75,18 @@ On Windows the same steps work with `cmake -B build -G "Visual Studio 17 2022" -
 
 ## Usage
 
-**All data lives in SQLite.** The CLI, the web UI and the engine consume
-`data/network.db` — there is no CSV path anywhere: `tools/build_database.py`
-generates the synthetic dataset in memory and writes it to SQLite.
+**The data layer is the database schema.** The CLI, the web UI and the engine consume `data/network.db` —
+one store, eight tables — through `database.load_all()`. No data files, no CSVs, no JSON, no ingestion step in the
+runtime path.
 
-### Build the database
+### Build the dev database (precursor)
 
 ```bash
 python tools/build_database.py                 # → data/network.db
 ```
 
-The build is idempotent (drop + recreate) and fingerprints the generated data
-into `build_info` for reproducibility. The generator is deterministic
-(`--seed 42` by default); `--entities` / `--members` change the scale.
-
-To seed the live roster, pass a comma-separated list of entities:
-
-```bash
-python tools/build_database.py --roster entity_000_macomb_family_practice,entity_001_oakland_family_practice
-```
+A dev-time precondition — not part of the project. See [Precursor](#precursor--the-dataset-footnote) in Data
+for the full footnote; the build is idempotent and fingerprints what it wrote into `build_info`.
 
 ### Run
 
@@ -149,9 +130,12 @@ The UI shows the live coverage score, a full table of all entities (providers, s
 | `--web` | Launch local web UI instead of a CLI run |
 | `--web-port` | Web UI port (default: 8765) |
 
-## Data
+## The data layer
 
-### Schema
+### The schema
+
+Everything the app knows about data is these tables — `entities`, `providers`, `members`, `cells`, `weights`,
+`roster`, `runs`, `build_info`. Nothing else is the app's source of truth.
 
 **Pool / Network** — provider-level data with entity grouping:
 - Required: `id`, `entity`, `specialty`, `lat`, `lon`, `state`, `effectiveness`, `efficiency`
@@ -170,11 +154,18 @@ Binary coverage: member has access if **any** provider of matching specialty is 
 [0, 1], sum must be < 1.0. access gets the remaining weight (`1.0 - sum`). Column metrics are
 normalized to 0-100 using pool min/max, then combined as a weighted sum.
 
-### Included datasets
+### Precursor — the dataset (footnote)
 
-The only dataset is the synthetic SE-Michigan market (3 counties × 11 specialties),
-generated in memory by `tools/synthetic_data.py` — 150 entities, 1,601 providers,
-1,000 members, 33 cells. It lives only in `data/network.db`.
+A dataset must exist for the DB to be built — the one thing that is not part of the project. In this repo it is
+the synthetic generator (`tools/synthetic_data.py` → `tools/build_database.py`) — seeded, deterministic, in
+memory — producing the synthetic SE-Michigan market (3 counties × 11 specialties): 150 entities, 1,601 providers,
+1,000 members, 33 cells. It is a dev-time convenience: never read at runtime, never the app's source of truth —
+the schema is. Swapping in real data means replacing the generator and rebuilding; nothing in the app changes.
+
+The build is idempotent (drop + recreate) and fingerprints what it wrote into `build_info`. Vary the dataset
+with `--seed` (default 42) / `--entities` / `--members`; override the default objective weights with `--weights`
+(e.g. `--weights '{"efficiency": 0.3, "effectiveness": 0.2}'`); seed the live network with `--roster` (e.g.
+`--roster entity_000_macomb_family_practice,entity_001_oakland_family_practice`).
 
 The original Michigan reference data (`mi_market_data.csv`, `MedicareSampleCensus2023Q4.csv`,
 `mi_members_sample.csv`, `thresholds.json`) is gitignored and not wired into the
@@ -207,16 +198,15 @@ Scoring: `access_score` call = 0.79s for full 124K provider pool (BallTree path)
 
 ## Weighted Objectives
 
-Combine access with provider metrics via the `weights` table. Override the dataset
-defaults at build time:
-
-```bash
-python tools/build_database.py --weights '{"efficiency": 0.3, "effectiveness": 0.2}'
-```
+Combine access with provider metrics via the `weights` table (the schema's one table for this — see The data layer).
+The stored values are the objective; `access` is implicit — `1.0 - sum(weights)`. Column metrics are normalized to
+0-100 using pool min/max, then combined as a weighted sum. Override the default stored weights via the precursor's
+build flag (e.g. `python tools/build_database.py --weights '{"efficiency": 0.3, "effectiveness": 0.2}'`) —
+that flag is a dev convenience, not a runtime input.
 
 The objective becomes: `0.5 * access + 0.3 * efficiency + 0.2 * effectiveness` (access gets the remaining weight).
 
-Column metrics are normalized to 0-100 using pool min/max. Available columns depend on your pool data — typically `effectiveness` and `efficiency` (1-5 scale).
+Available columns depend on your pool data — typically `effectiveness` and `efficiency` (1-5 scale).
 
 For programmatic use (native engine + web UI):
 
@@ -256,17 +246,17 @@ network_optimization/
 │   ├── AGENTS.md              # sm_89 build rules (native Windows, no WSL)
 │   ├── bench/                 # Phase 0 bring-up checklist + reference baselines
 │   └── docs/                  # Architecture diagrams (mental-model, single-vs-distributed, what-it-looks-like)
-├── data/                      # Synthetic dataset — lives in SQLite only
+├── data/                      # the dataset — lives in SQLite only
 │   ├── thresholds_se_mi.json  # legacy real-market radius reference (unwired)
-│   └── network.db             # gitignored build artifact — rebuilt from the generator
+│   └── network.db             # gitignored build artifact — the SQLite store, rebuilt from the precursor
 ├── docs/                      # Historical app docs (AUDIT.md, PLAN.md, network_report.md)
 ├── notebooks/                 # Dev notebooks (dev.ipynb, test_optimizer.ipynb)
 ├── scripts/
 │   └── demo.py                # Demo script
 ├── tools/
-│   ├── synthetic_data.py     # Seeded in-memory synthetic dataset generator
-│   ├── build_database.py     # Builds data/network.db from the generator (drop + recreate)
-│   └── build_explainer.py    # Regenerates explainer.html (/docs) from the generator
+│   ├── synthetic_data.py     # Precursor: seeded in-memory synthetic dataset generator (dev only)
+│   ├── build_database.py     # Precursor: builds data/network.db from the generator (drop + recreate)
+│   └── build_explainer.py    # Regenerates explainer.html (/docs)
 └── tests/
     ├── test_native_parity.py  # Native vs BallTree parity (0.0005 pt diff)
     └── test_database.py       # SQLite storage layer: build, dataset match, idempotence, roster round-trip

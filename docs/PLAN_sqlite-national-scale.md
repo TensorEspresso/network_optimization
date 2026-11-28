@@ -1,13 +1,13 @@
 # SQLite + National-Scale Plan
 
-**Date:** November 28, 2026 · **Status:** Phase 0 built 2026-11-28 (schema + ingestion + loader + CLI/web `--db` + parity tests); data layer + pipeline combined 2026-11-28 (CSVs eliminated entirely — the synthetic dataset is generated in memory at build time, everything lives in SQLite); Phase 2 gate decisions locked
+**Date:** November 28, 2026 · **Status:** Phase 0 built 2026-11-28 (schema + loader + CLI/web `--db` + parity tests); data layer reframed 2026-11-28 (CSVs eliminated — the SQLite schema is the only data layer; the synthetic generator is a dev-time precursor, not part of the project); Phase 2 gate decisions locked
 
 **Decisions (locked 2026-11-28, flipped):**
 - Target scale: full national — **1M members · 6–10M providers**, both stratified across ~3,100 counties
 - Providers roll up to **entities** (~50–150K entities) — entities are a group-by, not a separate source
 - Data source: synthetic national dataset first (proves scale, cheap)
 - All data in SQLite — the initial network is a **roster** table in the DB (no CSV); thresholds are a SQLite-only `cells` table (JSON dropped)
-- The dataset is generated in memory (`tools/synthetic_data.py`, seeded) and written straight to SQLite — no CSV or JSON fixtures exist anywhere
+- The synthetic dataset is a dev-time precursor (`tools/synthetic_data.py`, seeded, in memory) — the database schema is the data layer, nothing else; no CSV or JSON fixtures exist anywhere
 **Goal:** Make the app's data canonical in SQLite and scale the pipeline to a national audience.
 
 ---
@@ -18,9 +18,10 @@ One place holds the data: a SQLite database. The app (CLI + web UI) reads from i
 national-scale dataset (~1M members · 6–10M providers · ~100K entities · ~34K cells)
 becomes a realistic run. The UI keeps working, and the UX (cards, plan, set-asides) stays identical.
 
-The database is a **runtime store**: the synthetic dataset is generated in memory at build
-time and written straight to SQLite — there are no raw-data files to keep in sync, and there
-is nothing to audit but the deterministic generator.
+The database is a **runtime store**, and the **database schema is the data layer** — eight tables, the one thing
+the app reads. The synthetic dataset (generated in memory at build time) is a dev-time precursor: it exists so
+development and demos have a store to exercise, it is never read at runtime, and swapping in real data means
+replacing the generator — no app changes.
 
 ---
 
@@ -32,7 +33,7 @@ is nothing to audit but the deterministic generator.
 | Members | 1,000 | 1M, stratified nationally (~322/county) |
 | Counties | 3 | ~3,100 |
 | Cells (county × specialty) | 33 | ~30K |
-| Engine build | ~0.4 s, ~80 KB bitsets | must become build-once, cached |
+| Engine build | ~0.07 s, ~0.6 MB bitsets | must become build-once, cached |
 | Bitsets | per-entity × cell, full member space (~122 KB/entity-cell at 1M members) | per-entity × reachable county × specialty, local bitsets (~35 MB total) |
 
 **The hard fact:** the current native engine allocates `entity × cell × full-member-space`
@@ -71,10 +72,11 @@ runs(id INTEGER PRIMARY KEY, config TEXT, score REAL, created_at TEXT)
 - **Entities deduped at ingestion** with a stable `id` — the engine's entity index becomes
   the DB's `entities.id`, no double bookkeeping.
 
-**1.2 Build tool** (`tools/build_database.py`) — idempotent, rebuild-safe:
+**1.2 Build tool** (`tools/build_database.py`) — the dev-time precursor, idempotent and rebuild-safe:
 
 - Input: nothing on disk — the seeded generator (`tools/synthetic_data.py`: pool, members,
-  thresholds, weights) produces the dataset in memory; the tool writes it straight to SQLite.
+  thresholds, weights) produces the dataset in memory; the tool writes it straight to SQLite. The generator is a
+  dev-time convenience, not part of the project.
 - `--seed` / `--entities` / `--members` vary the dataset; `--roster` seeds the live network;
   `--weights` overrides the default objective weights (default: 0.15 efficiency + 0.15 effectiveness).
 - Validates + reports: rows in/out, entities deduped, cells, fingerprint.
