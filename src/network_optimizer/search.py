@@ -94,6 +94,8 @@ class SearchResult:
     entities_added: list[str] = field(default_factory=list)
     entities_swapped: list[tuple[str, str]] = field(default_factory=list)
     network_entities: set[str] = field(default_factory=set)
+    additions: list[tuple[str, float]] = field(default_factory=list)   # (entity, delta) in order
+    swaps: list[tuple[str, str, float]] = field(default_factory=list)  # (in_e, out_e, delta) in order
 
 
 class NetworkOptimizer:
@@ -133,6 +135,12 @@ class NetworkOptimizer:
                     self.native.add(entity)
 
         self.phases: list[dict] = []
+        self._last_additions: list[tuple[str, float]] = []
+        self._last_swaps: list[tuple[str, str, float]] = []
+
+    def score(self) -> float:
+        """Weighted score of the current network."""
+        return self._score()
 
     # ------------------------------------------------------------------
     # Bookkeeping
@@ -276,6 +284,7 @@ class NetworkOptimizer:
         """
         self._log("\n--- Phase 1: Greedy Additions ---")
         added = []
+        additions: list[tuple[str, float]] = []
         no_improve_count = 0
         start_time = time.time()
         initial_score = self._score()
@@ -361,6 +370,7 @@ class NetworkOptimizer:
             # Commit best entity
             self._add_entity(best_entity)
             added.append(best_entity)
+            additions.append((best_entity, best_improvement))
             initial_score = best_score
             no_improve_count = 0
 
@@ -378,6 +388,7 @@ class NetworkOptimizer:
             "final_access": round(final_access, 2),
             "elapsed": time.time() - start_time,
         })
+        self._last_additions = additions
 
         return added
 
@@ -397,6 +408,7 @@ class NetworkOptimizer:
 
         self._log("\n--- Phase 2: Swap Refinement ---")
         swapped = []
+        swap_deltas: list[tuple[str, str, float]] = []
         no_improve_count = 0
         start_time = time.time()
         initial_score = self._score()
@@ -486,6 +498,7 @@ class NetworkOptimizer:
             self._remove_entity(in_e)
             self._add_entity(out_e)
             swapped.append((in_e, out_e))
+            swap_deltas.append((in_e, out_e, best_improvement))
             initial_score = best_score
             no_improve_count = 0
 
@@ -503,6 +516,7 @@ class NetworkOptimizer:
             "final_access": round(final_access, 2),
             "elapsed": time.time() - start_time,
         })
+        self._last_swaps = swap_deltas
 
         return swapped
 
@@ -535,4 +549,6 @@ class NetworkOptimizer:
             entities_added=entities_added,
             entities_swapped=entities_swapped,
             network_entities=set(self.network_entities),
+            additions=list(self._last_additions),
+            swaps=list(self._last_swaps),
         )
