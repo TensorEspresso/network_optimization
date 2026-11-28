@@ -1,0 +1,925 @@
+#!/usr/bin/env python3
+"""Build docs/explainer.html — a self-contained, flowchart-style walkthrough of
+how the Network Optimizer actually works.
+
+The page is generated, not hand-edited — this script is the source of truth.
+Output: src/network_optimizer/explainer.html (committed; served at /docs).
+"""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "src" / "network_optimizer" / "explainer.html"
+
+# ── palette (matches docs/architecture.svg + the app) ──────────────────────────
+INK = "#1a2438"
+MUTED = "#55606e"
+NAVY = "#16243d"
+TEAL = "#0e7a6f"
+TEAL_LIGHT = "#eef7f6"
+TEAL_STROKE = "#b9d8d2"
+NAVY_LIGHT = "#f4f6f9"
+NAVY_STROKE = "#dde3ec"
+AMBER = "#b45309"
+AMBER_LIGHT = "#fff6ea"
+AMBER_STROKE = "#f2ddc2"
+LINE = "#e5e5e0"
+BG = "#fafaf8"
+
+def esc(s):
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+
+def defs(marker_id="arrow", color="#55606e"):
+    return (
+        f'<defs><marker id="{marker_id}" viewBox="0 0 10 10" refX="9" refY="5" '
+        f'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+        f'<path d="M 0 1 L 9 5 L 0 9 z" fill="{color}"/></marker></defs>'
+    )
+
+def rect(x, y, w, h, fill="#ffffff", stroke=LINE, sw=1.5, rx=10):
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"/>'
+
+def bar(x, y, w, h=5, fill=TEAL, rx=2.5):
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="none"/>'
+
+def txt(x, y, content, size=11, fill=MUTED, weight="400", anchor="start", mono=False, opacity=1.0, ls=None):
+    fam = "ui-monospace, SFMono-Regular, Menlo, monospace" if mono else "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+    ls_attr = f' letter-spacing="{ls}"' if ls else ""
+    return (
+        f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" fill="{fill}" '
+        f'text-anchor="{anchor}" opacity="{opacity}" font-family="{fam}"{ls_attr}>{esc(content)}</text>'
+    )
+
+def arrow(x1, y1, x2, y2, marker_id="arrow", color="#55606e", sw=1.8, dash=None):
+    dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
+    return f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" stroke-width="{sw}"{dash_attr} marker-end="url(#{marker_id})"/>'
+
+def hline(x1, y1, x2):
+    return f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y1}" stroke="{LINE}" stroke-width="1"/>'
+
+def pill(x, y, w, text, fill, stroke, color, fs=9, weight="700", h=20):
+    return (
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{h/2}" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>'
+        + txt(x + w/2, y + h/2 + fs/2 - 2, text, size=fs, fill=color, weight=weight, anchor="middle")
+    )
+
+def card_title(x, y, kicker, title, color=NAVY):
+    return (
+        txt(x, y, kicker, size=10, fill=color, weight="800", ls="1.5")
+        + txt(x, y + 22, title, size=19, fill=INK, weight="800")
+    )
+
+def svg_card(title, kicker, body, w=1180, h=620, accent=TEAL, kicker_color=None):
+    """A labeled diagram card with a title bar."""
+    kicker_color = kicker_color or accent
+    return f'''<div class="diagram">
+<svg viewBox="0 0 {w} {h}" role="img" aria-label="{esc(title)}" xmlns="http://www.w3.org/2000/svg">
+{defs()}
+<rect width="{w}" height="{h}" fill="#ffffff"/>
+{bar(0, 0, w, h=6, fill=accent)}
+{txt(28, 40, kicker, size=10, fill=kicker_color, weight="800", ls="1.5")}
+{txt(28, 66, title, size=20, fill=INK, weight="800")}
+{hline(28, 84, w - 28)}
+{body}
+</svg></div>'''
+
+def codeline(text, y, x=28, size=11.5, color="#3a4a5e", ls=None):
+    fam = "ui-monospace, SFMono-Regular, Menlo, monospace"
+    return (
+        f'<rect x="{x - 10}" y="{y - size - 5}" width="1130" height="{size + 12}" rx="6" fill="#f6f7fb" stroke="#e9ebf2" stroke-width="1"/>'
+        f'<text x="{x}" y="{y}" font-size="{size}" font-weight="400" fill="{color}" font-family="{fam}">{esc(text)}</text>'
+    )
+
+
+# ── diagram 1: master architecture ────────────────────────────────────────────
+def d_master():
+    B = []
+    B.append(bar(28, 102, 1124, 4, TEAL))
+    # inputs row
+    inputs = [
+        ("pool.csv", "providers", "entity · specialty · lat·lon · effectiveness · efficiency"),
+        ("members.csv", "population", "id · state · county · lat·lon"),
+        ("thresholds.json", "access rules", "state → county → specialty → radius (mi)"),
+        ("weights.json", "objective", "column weights (optional) — access gets the remainder"),
+    ]
+    xs = [28, 315, 602, 889]
+    for (name, role, desc), x in zip(inputs, xs):
+        B.append(rect(x, 118, 268, 62, fill="#ffffff", stroke=LINE, rx=9))
+        B.append(txt(x + 12, 140, name, size=12, fill=INK, weight="700"))
+        B.append(txt(x + 12, 160, role, size=8.5, fill=TEAL, weight="700", ls="0.5"))
+        B.append(txt(x + 12, 172, desc, size=7.5, fill=MUTED))
+    B.append(arrow(590, 180, 590, 204))
+    # data layer
+    B.append(rect(28, 208, 1124, 108, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
+    B.append(bar(28, 208, 1124, 5, NAVY))
+    B.append(txt(48, 232, "DATA LAYER · data.py", size=11, fill=NAVY, weight="800", ls="1.5"))
+    B.append(txt(48, 251, "load_all()", size=13, fill=INK, weight="700"))
+    acts = [
+        ("RENAME", "raw headers → canonical"),
+        ("NORMALIZE", "coords ÷1e6 · lon flip · lowercase · nan→NA"),
+        ("VALIDATE", "required columns + bounds"),
+        ("CANONICALIZE", "county · specialty · entity indices"),
+    ]
+    x0 = 48
+    for i, (t, d) in enumerate(acts):
+        x = x0 + i * 292
+        B.append(pill(x, 266, 108, t, "#16243d", "#16243d", "#ffffff", fs=7.5))
+        B.append(txt(x, 300, d, size=8.5, fill=MUTED))
+    B.append(arrow(590, 316, 590, 344))
+    # engine split
+    B.append(rect(28, 348, 548, 168, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
+    B.append(bar(28, 348, 548, 5, TEAL))
+    B.append(txt(48, 376, "NATIVE ENGINE (default)", size=10.5, fill=TEAL, weight="800", ls="1"))
+    B.append(txt(48, 396, "fast_engine.py → libengine.dylib", size=11, fill=INK, weight="700", mono=True))
+    B.append(txt(48, 416, "C ABI · ctypes · one-time bitset precompute", size=9.5, fill=MUTED))
+    B.append(txt(48, 434, "score = OR in-network masks + popcount", size=9.5, fill=MUTED, mono=True))
+    B.append(txt(48, 452, "candidate / swap / set-aside: delta in µs — no rebuild", size=9.5, fill=MUTED))
+    B.append(pill(48, 470, 300, "~32× faster than BallTree", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
+    B.append(rect(604, 348, 548, 168, fill=NAVY_LIGHT, stroke=NAVY_STROKE, rx=12))
+    B.append(bar(604, 348, 548, 5, NAVY))
+    B.append(txt(624, 376, "BALLTREE ORACLE (--engine balltree)", size=10.5, fill=NAVY, weight="800", ls="1"))
+    B.append(txt(624, 396, "scoring.py + ranking.py → sklearn", size=11, fill=INK, weight="700", mono=True))
+    B.append(txt(624, 416, "per-specialty BallTree → query_radius", size=9.5, fill=MUTED))
+    B.append(txt(624, 434, "CandidateRanker: prefilter + weighted rank", size=9.5, fill=MUTED))
+    B.append(txt(624, 452, "ThreadPoolExecutor (n_jobs > 1)", size=9.5, fill=MUTED))
+    B.append(pill(624, 470, 300, "parity oracle — 0.0005 pt", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
+    B.append(arrow(590, 516, 590, 546))
+    # search loop
+    B.append(rect(28, 550, 1124, 108, fill="#ffffff", stroke=LINE, rx=12))
+    B.append(bar(28, 550, 1124, 5, "#16243d"))
+    B.append(txt(48, 574, "SEARCH LOOP · search.py", size=11, fill=NAVY, weight="800", ls="1.5"))
+    B.append(txt(48, 594, "NetworkOptimizer — same loop for both backends", size=12, fill=INK, weight="700"))
+    B.append(pill(48, 612, 300, "PHASE 1 — greedy additions", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
+    B.append(txt(48, 652, "best Δ candidate each round · patience + convergence stop", size=9.5, fill=MUTED))
+    B.append(pill(410, 612, 300, "PHASE 2 — swap refinement", "#b45309", "#b45309", "#ffffff", fs=8.5, h=22))
+    B.append(txt(410, 652, "in×out pairs · first-improvement | steepest · swap_only", size=9.5, fill=MUTED))
+    B.append(pill(772, 612, 356, "same objective on both backends", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
+    B.append(txt(772, 652, "score = mean per-cell coverage % × 100 (access)", size=9.5, fill=MUTED))
+    B.append(arrow(590, 658, 590, 690))
+    # surfaces
+    B.append(rect(28, 694, 548, 110, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
+    B.append(bar(28, 694, 548, 5, TEAL))
+    B.append(txt(48, 718, "CLI · main.py", size=13, fill=INK, weight="800"))
+    B.append(txt(48, 738, "python -m network_optimizer (or run-optimizer)", size=9.5, fill=MUTED, mono=True))
+    B.append(txt(48, 758, "JSON output · per-invocation", size=9.5, fill=MUTED))
+    B.append(txt(48, 776, "no server — one-shot run", size=9, fill=MUTED, opacity=0.8))
+    B.append(rect(604, 694, 548, 110, fill="#faf7f2", stroke="#eadfc8", rx=12))
+    B.append(bar(604, 694, 548, 5, "#d97706"))
+    B.append(txt(624, 718, "WEB UI · web_app.py", size=13, fill=INK, weight="800"))
+    B.append(txt(624, 738, "stdlib HTTP + vanilla JS · single-page", size=9.5, fill=MUTED))
+    B.append(txt(624, 758, "interactive set-aside re-optimization loop", size=9.5, fill=MUTED))
+    B.append(txt(624, 776, "GET / · /api/state · POST add / remove / set_aside / optimize …", size=8.5, fill=MUTED, mono=True))
+    return f'<svg viewBox="0 0 1180 818" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Master architecture">{defs()}<rect width="1180" height="818" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+# ── diagram 2: data pipeline ──────────────────────────────────────────────────
+def d_pipeline():
+    B = []
+    # left rail: raw files
+    B.append(txt(28, 108, "RAW FILES", size=9, fill=MUTED, weight="800", ls="1.5"))
+    raw_files = [("pool.csv", "~1,601 rows"), ("members.csv", "~1,000 rows"), ("thresholds.json", "3 counties × 11 specialties"), ("weights.json", "optional objective")]
+    for i, (name, d) in enumerate(raw_files):
+        y = 124 + i * 64
+        B.append(rect(28, y, 190, 54, fill="#ffffff", stroke=LINE, rx=9))
+        B.append(txt(42, y + 22, name, size=11.5, fill=INK, weight="700", mono=True))
+        B.append(txt(42, y + 40, d, size=8.5, fill=MUTED))
+    # canonicalization rail: funnel
+    steps = [
+        ("1. LOAD", "pandas read_csv / read_json · dtypes coercion", 0),
+        ("2. RENAME", "raw headers → canonical (POOL_COLUMN_RENAMES / MEMBER_COLUMN_RENAMES)", 1),
+        ("3. NORMALIZE", "scaled-int coords ÷ 1_000_000 · Western-hemisphere lon flip (all-positive → negate) · strip + lowercase · nan → NA", 2),
+        ("4. VALIDATE", "required columns present; coordinates finite and in bounds; members inside the service area", 3),
+        ("5. CANONICALIZE", "county index · specialty index · entity index — integer ids", 4),
+    ]
+    x0 = 260
+    y = 92
+    for i, (t, desc, _) in enumerate(steps):
+        B.append(rect(x0, y, 880, 46, fill="#ffffff", stroke=LINE, rx=9))
+        B.append(rect(x0, y + 8, 6, 30, fill=TEAL, stroke="none", rx=3))
+        B.append(txt(x0 + 20, y + 19, t, size=10.5, fill=NAVY, weight="800", ls="0.8"))
+        B.append(txt(x0 + 20, y + 36, desc, size=9.5, fill=MUTED))
+        y += 58
+    # hand-off arrow to engine
+    B.append(arrow(700, 410, 700, 440))
+    B.append(rect(28, 448, 880, 60, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
+    B.append(txt(48, 472, "ONE canonicalization pass — done once at startup", size=10.5, fill=TEAL, weight="800", ls="0.5"))
+    B.append(txt(48, 490, "arrays handed to engine_build() / search.py — no re-parse on every re-optimize", size=10, fill=MUTED))
+    # note
+    B.append(pill(28, 524, 250, "ALL strings lowercase", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
+    B.append(txt(300, 540, "entity names, specialties, county names — stable keys everywhere downstream", size=9.5, fill=MUTED))
+    return f'<svg viewBox="0 0 1180 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Data pipeline">{defs()}<rect width="1180" height="584" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+# ── diagram 3a: distance engine — build time ─────────────────────────────────
+def d_engine_build():
+    B = []
+    B.append(txt(28, 96, "ONE-TIME AT STARTUP — the whole point of the native engine", size=9, fill=TEAL, weight="800", ls="1.2"))
+    steps = [
+        ("1", "GROUP", "providers grouped by entity — 150 entities × ~11 providers each"),
+        ("2", "CELLS", "each cell = (county × specialty) with its radius in radians — 33 cells (3 counties × 11 specialties)"),
+        ("3", "SPECIALTY CHECK", "entity's specialty set vs cell's specialty — skip mismatched cells"),
+        ("4", "HAVERSINE", "for each provider in the entity: haversine distance to every member of the cell's county"),
+        ("5", "BITSET SET", "if distance ≤ cell radius → set that member's bit in the entity's mask"),
+    ]
+    x = 28
+    for i, (num, t, desc) in enumerate(steps):
+        y = 108 + i * 74
+        B.append(circle_num(x, y, num))
+        B.append(rect(x + 44, y - 18, 1030, 58, fill="#ffffff", stroke=LINE, rx=9))
+        B.append(txt(x + 60, y + 2, t, size=12, fill=NAVY, weight="800", ls="0.8"))
+        B.append(txt(x + 60, y + 22, desc, size=10.5, fill=MUTED))
+        if i < 4:
+            B.append(arrow(x + 16, y + 26, x + 16, y + 56, sw=2))
+    # result band
+    B.append(rect(28, 500, 1130, 76, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
+    B.append(bar(28, 500, 1130, 5, TEAL))
+    B.append(txt(48, 528, "THE OUTPUT — entity_cell_mask[entity][cell]", size=12, fill=TEAL, weight="800"))
+    B.append(txt(48, 550, "150 entities × 33 cells × 16 words (1,000 members ÷ 64) ≈ 85 KB of bitsets — built once, never rebuilt", size=10, fill=INK))
+    B.append(txt(48, 567, "a member bit set for a cell ⇔ some provider of the entity covers that member within the threshold radius", size=9, fill=MUTED))
+    return f'<svg viewBox="0 0 1180 610" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Engine build time">{defs()}<rect width="1180" height="610" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+def circle_num(x, y, num):
+    return (
+        f'<circle cx="{x+16}" cy="{y+8}" r="16" fill="#16243d" stroke="#16243d" stroke-width="1.5"/>'
+        f'<text x="{x+16}" y="{y+13}" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">{num}</text>'
+    )
+
+# ── diagram 3b: distance engine — query time ─────────────────────────────────
+def d_engine_query():
+    B = []
+    B.append(txt(28, 96, "EVERY SCORING CALL — microseconds instead of a BallTree rebuild", size=9, fill=TEAL, weight="800", ls="1.2"))
+    B.append(rect(28, 108, 540, 96, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(48, 132, "score()", size=14, fill=NAVY, weight="800", mono=True))
+    B.append(txt(48, 152, "current network state — in-network entity flags", size=10, fill=MUTED))
+    B.append(txt(48, 172, "no rebuild — just the flags", size=9, fill=MUTED, opacity=0.8))
+    B.append(arrow(568, 156, 620, 156))
+    B.append(rect(624, 108, 528, 96, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(644, 132, "cell loop — 33 cells", size=14, fill=NAVY, weight="800"))
+    B.append(txt(644, 152, "for each cell: OR masks of in-network entities", size=10, fill=MUTED))
+    B.append(txt(644, 170, "covered = popcount(OR)   ·   acc = covered ÷ members-in-cell-county", size=10, fill=MUTED, mono=True))
+    B.append(txt(28, 232, "★", size=16, fill=TEAL, weight="800"))
+    B.append(txt(56, 234, "the mask already only sets bits for the cell's county — OR + popcount is the entire computation", size=10.5, fill=INK))
+    B.append(arrow(282, 216, 282, 248, sw=2))
+    B.append(rect(28, 250, 1124, 70, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
+    B.append(bar(28, 250, 1124, 5, TEAL))
+    B.append(txt(48, 278, "score = mean over all cells of acc", size=14, fill=TEAL, weight="800", mono=True))
+    B.append(txt(48, 300, "33 cells × covered ÷ total → mean × 100  ·  ≈ 0.6 s per full optimize run", size=10, fill=MUTED))
+    # candidate / swap band
+    B.append(rect(28, 340, 540, 132, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(48, 364, "score_candidate(entity)", size=14, fill=NAVY, weight="800", mono=True))
+    B.append(txt(48, 384, "same cell loop, with the candidate's mask OR'd in", size=10, fill=MUTED))
+    B.append(txt(48, 402, "ignored if entity is already in network or set aside", size=10, fill=MUTED))
+    B.append(txt(48, 424, "delta = candidate_score − current score", size=11, fill=TEAL, weight="700", mono=True))
+    B.append(rect(604, 340, 548, 132, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(624, 364, "score_candidate / swaps", size=14, fill=NAVY, weight="800", mono=True))
+    B.append(txt(624, 384, "swap = remove insider mask → OR outsider → score → restore", size=10, fill=MUTED))
+    B.append(txt(624, 402, "add = OR candidate · remove = clear bit · clear = all flags off", size=10, fill=MUTED))
+    B.append(txt(624, 424, "set_aside = flag flip — excluded everywhere, no rebuild", size=10, fill=AMBER, weight="700"))
+    # bottom
+    B.append(rect(28, 494, 1124, 52, fill="#ffffff", stroke=LINE, rx=9))
+    B.append(txt(48, 517, "score_candidate is the primitive behind every optimizer round", size=11, fill=INK, weight="700"))
+    B.append(txt(48, 535, "the whole web UI's 'Optimize' button, and every row's Add, is one bitset query", size=9.5, fill=MUTED))
+    return f'<svg viewBox="0 0 1180 566" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Engine query time">{defs()}<rect width="1180" height="566" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+# ── diagram 4: balltree oracle ────────────────────────────────────────────────
+def d_balltree():
+    B = []
+    B.append(txt(28, 96, "THE REFERENCE PATH — same semantics, different substrate", size=9, fill=NAVY, weight="800", ls="1.2"))
+    B.append(rect(28, 108, 540, 130, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(bar(28, 108, 540, 5, "#1e2a4a"))
+    B.append(txt(48, 134, "compute_coverage()", size=13, fill=NAVY, weight="800", mono=True))
+    B.append(txt(48, 154, "per-specialty BallTree (1 per specialty in the network)", size=10, fill=MUTED))
+    B.append(txt(48, 172, "per (county, specialty): query_radius(county members, radius_rad)", size=10, fill=MUTED, mono=True))
+    B.append(txt(48, 190, "coverage % per cell — the oracle's unit of measurement", size=9, fill=MUTED, opacity=0.85))
+    B.append(arrow(568, 172, 620, 172))
+    B.append(rect(624, 108, 528, 130, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(bar(624, 108, 528, 5, "#1e2a4a"))
+    B.append(txt(644, 134, "CandidateRanker", size=13, fill=NAVY, weight="800", mono=True))
+    B.append(txt(644, 154, "uncovered member set → BallTree", size=10, fill=MUTED))
+    B.append(txt(644, 172, "prefilter: specialty gap ∧ geographic reach", size=10, fill=MUTED, mono=True))
+    B.append(txt(644, 190, "weighted contribution rank (coverage + column metrics)", size=9, fill=MUTED, opacity=0.85))
+    B.append(arrow(280, 242, 280, 274, sw=2))
+    B.append(rect(28, 280, 1124, 150, fill=NAVY_LIGHT, stroke=NAVY_STROKE, rx=12))
+    B.append(txt(48, 308, "THE PREFILTER — lossless, kills 80–90% of candidates", size=11.5, fill=NAVY, weight="800", ls="0.5"))
+    B.append(txt(48, 332, "condition 1 — Specialty gap: entity has a specialty in a sub-100% (county, specialty) pair", size=10.5, fill=INK))
+    B.append(txt(48, 356, "condition 2 — Geographic reach: a provider within threshold distance of an uncovered member", size=10.5, fill=INK))
+    B.append(pill(48, 376, 340, "no re-filtering on every round — one precompute per round", "#16243d", "#16243d", "#ffffff", fs=8, h=22))
+    B.append(txt(48, 416+9, "ThreadPoolExecutor over candidates when n_jobs > 1 (native path is always sequential)", size=9.5, fill=MUTED))
+    # bottom
+    B.append(rect(28, 448, 540, 56, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(48, 472, "why it exists", size=11.5, fill=NAVY, weight="800"))
+    B.append(txt(48, 490, "parity oracle — native path proven against it (0.0005 pt)", size=9.5, fill=MUTED))
+    B.append(rect(604, 448, 548, 56, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(624, 472, "the cost", size=11.5, fill=AMBER, weight="800"))
+    B.append(txt(624, 490, "5.4s phase 1 · ~36s with swaps · 0.79s per coverage", size=9.5, fill=MUTED))
+    return f'<svg viewBox="0 0 1180 528" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BallTree oracle">{defs()}<rect width="1180" height="528" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+# ── diagram 5: search loop ─────────────────────────────────────────────────────
+def d_search():
+    B = []
+    # phase 1 column
+    B.append(txt(28, 96, "PHASE 1 — greedy additions", size=12, fill=TEAL, weight="800", ls="1"))
+    p1_steps = [
+        ("round", "generate candidates", "native: outside entities, delta > 0, sorted by delta desc  ·  balltree: prefiltered"),
+        ("", "score each candidate", "native: engine_score_candidate − current  ·  balltree: weighted objective"),
+        ("", "pick the best", "steepest = argmax  ·  first-improvement = first that improves"),
+        ("", "stop checks", "convergence: relative improvement < threshold → stop  ·  no improvement → patience++ → stop at limit"),
+        ("", "commit", "add entity to network → new score → next round"),
+    ]
+    y = 112
+    top_y = y
+    for i, (t, desc, det) in enumerate(p1_steps):
+        B.append(rect(28, y, 545, 58, fill="#ffffff", stroke=LINE, rx=9))
+        B.append(txt(44, y + 15, t if t else "STEP " + str(i+1), size=9, fill=TEAL, weight="800", ls="1"))
+        B.append(txt(44, y + 31, desc, size=11, fill=INK, weight="700"))
+        B.append(txt(44, y + 48, det, size=8.5, fill=MUTED))
+        if i < 4:
+            B.append(arrow(62, y + 58, 62, y + 75, sw=1.7))
+        y += 76
+    # back-arrow loop note
+    B.append(txt(28, y + 2, "loop until max_rounds / patience / convergence", size=9, fill=MUTED, opacity=0.85, mono=True))
+    # phase 2 column
+    B.append(txt(640, 96, "PHASE 2 — swap refinement", size=12, fill=AMBER, weight="800", ls="1"))
+    B.append(rect(640, 108, 512, 66, fill="#ffffff", stroke=LINE, rx=9))
+    B.append(txt(656, 132, "in × out pairs", size=12, fill=INK, weight="700"))
+    B.append(txt(656, 150, "every network entity × every candidate — same stop rules, commit = remove insider + add outsider", size=9.5, fill=MUTED))
+    B.append(arrow(896, 174, 896, 196, sw=1.6))
+    B.append(rect(640, 200, 512, 192, fill="#ffffff", stroke=LINE, rx=9))
+    B.append(txt(656, 224, "same loop, different commit", size=12, fill=INK, weight="700"))
+    B.append(txt(656, 244, "swap = replace a network entity that underperforms", size=10, fill=MUTED))
+    B.append(txt(656, 262, "with a better outsider — network size stays fixed", size=10, fill=MUTED))
+    B.append(pill(656, 282, 240, "enable_swaps (default off)", "#b45309", "#b45309", "#ffffff", fs=8.5, h=22))
+    B.append(pill(908, 282, 240, "swap_only mode", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
+    B.append(txt(656, 330, "first improvement or steepest — same as phase 1", size=9.5, fill=MUTED))
+    B.append(txt(656, 354, "commit = remove insider mask → OR outsider → score → record delta", size=9.5, fill=MUTED, mono=True))
+    B.append(txt(656, 374, "→ the swap is recorded as a plan row (removed → added)", size=8.5, fill=AMBER, weight="700"))
+    # bottom band: weighted objective
+    B.append(rect(28, 508, 1124, 112, fill="#ffffff", stroke=LINE, rx=12))
+    B.append(bar(28, 508, 1124, 5, NAVY))
+    B.append(txt(48, 538, "THE OBJECTIVE", size=10, fill=NAVY, weight="800", ls="1.5"))
+    B.append(txt(48, 562, "score = access weight × mean cell coverage", size=12, fill=INK, weight="700", mono=True))
+    B.append(txt(48, 582, "+ Σ column-weight × normalized column metric (0–100 via pool min/max)", size=12, fill=INK, weight="700", mono=True))
+    B.append(txt(48, 606, "weights: access = 1 − Σ weights  ·  access-only when no weights configured", size=9.5, fill=MUTED))
+    return f'<svg viewBox="0 0 1180 648" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Search loop">{defs()}<rect width="1180" height="648" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+# ── diagram 6: web loop ───────────────────────────────────────────────────────
+def d_webui():
+    B = []
+    B.append(txt(28, 96, "THE INTERACTIVE LOOP — why the native engine exists", size=9, fill=AMBER, weight="800", ls="1.2"))
+    # step 1
+    B.append(rect(28, 108, 268, 66, fill="#16243d", stroke="#16243d", rx=10))
+    B.append(txt(44, 134, "click Optimize", size=15, fill="#ffffff", weight="800"))
+    B.append(txt(44, 156, "POST /api/optimize", size=9.5, fill="#b8c3d8", mono=True))
+    B.append(arrow(296, 141, 344, 141, color="#55606e", sw=2))
+    # step 2
+    B.append(rect(348, 108, 400, 66, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(364, 134, "optimizer runs — preview only", size=11.5, fill=NAVY, weight="700"))
+    B.append(txt(364, 152, "engine is reverted after the run", size=10, fill=MUTED))
+    B.append(txt(364, 167, "(clear + re-add pre-run network) — network unchanged", size=9, fill=MUTED, opacity=0.85, mono=True))
+    B.append(arrow(752, 141, 800, 141, color="#55606e", sw=2))
+    # step 3
+    B.append(rect(804, 108, 348, 66, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(820, 134, "plan renders", size=14, fill=NAVY, weight="800"))
+    B.append(txt(820, 152, "ordered recommendations", size=10, fill=MUTED))
+    B.append(txt(820, 167, "Δ added · running totals · chain to final score", size=8.5, fill=TEAL, weight="700", mono=True))
+    # loop back
+    B.append(arrow(604, 174, 604, 208, color="#55606e", sw=2, dash="5 4"))
+    B.append(txt(628, 202, "user acts — plan stays visible and re-renders", size=10, fill=MUTED, mono=True))
+    # action grid
+    B.append(txt(28, 236, "THE SIX ACTIONS", size=9, fill=MUTED, weight="800", ls="1.5"))
+    acts = [
+        ("Add", "plan row or pool row — commits entity into the network", TEAL, "#0e7a6f"),
+        ("Set aside", "remove + exclude — the down-vote that re-drives re-optimization", AMBER, "#b45309"),
+        ("Remove", "roster row — hard drop from the network", NAVY, "#16243d"),
+        ("Clear", "empty the network — start from scratch", MUTED, "#55606e"),
+        ("Undo set-asides", "restore every aside — network comes back untouched", MUTED, "#55606e"),
+        ("Add back", "aside row — restore + add the entity to the network", TEAL, "#0e7a6f"),
+    ]
+    for i, (t, d, color, cvar) in enumerate(acts):
+        x = 28 + (i % 3) * 380
+        y = 250 + (i // 3) * 82
+        B.append(rect(x, y, 360, 70, fill="#ffffff", stroke=LINE, rx=9))
+        B.append(rect(x, y + 17, 5, 36, fill=color, stroke="none", rx=2))
+        B.append(txt(x + 18, y + 30, t, size=11.5, fill=INK, weight="800"))
+        B.append(txt(x + 18, y + 50, d, size=8.5, fill=MUTED))
+    # bottom band
+    B.append(rect(28, 428, 1124, 104, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
+    B.append(bar(28, 428, 1124, 5, TEAL))
+    B.append(txt(48, 456, "WHY IT IS FAST", size=10, fill=TEAL, weight="800", ls="1.2"))
+    B.append(txt(48, 478, "a set-aside is a flag flip + an OR — the engine never rebuilds a BallTree", size=12, fill=INK, weight="700"))
+    B.append(txt(48, 502, "the whole re-optimize lands in ~0.6–4 s, so the user can push the edge and see the effect immediately", size=10.5, fill=MUTED))
+    B.append(txt(48, 518, "the roster stays in the network; the plan is a preview; the network and score only change when the user commits", size=9, fill=MUTED, opacity=0.8))
+    return f'<svg viewBox="0 0 1180 546" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Web UI interactive loop">{defs()}<rect width="1180" height="546" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+# ── diagram 7: CLI ────────────────────────────────────────────────────────────
+def d_cli():
+    B = []
+    B.append(rect(28, 108, 250, 60, fill="#16243d", stroke="#16243d", rx=10))
+    B.append(txt(44, 132, "args", size=11, fill="#b8c3d8", weight="800", ls="1"))
+    B.append(txt(44, 152, "--pool --members --thresholds", size=10, fill="#ffffff", mono=True))
+    B.append(arrow(284, 138, 344, 138, color="#55606e", sw=2))
+    B.append(rect(348, 108, 260, 60, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(364, 134, "load_all()", size=13, fill=NAVY, weight="800", mono=True))
+    B.append(txt(364, 152, "pool · members · thresholds · weights", size=9.5, fill=MUTED))
+    B.append(arrow(612, 138, 672, 138, color="#55606e", sw=2))
+    B.append(rect(676, 108, 280, 60, fill="#ffffff", stroke=LINE, rx=10))
+    B.append(txt(692, 134, "engine selection", size=13, fill=NAVY, weight="800"))
+    B.append(txt(692, 152, "native (default) | balltree (parity oracle)", size=9.5, fill=MUTED))
+    B.append(arrow(960, 138, 1004, 138, color="#55606e", sw=2))
+    B.append(rect(1008, 108, 148, 60, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
+    B.append(txt(1022, 134, "optimize", size=14, fill=TEAL, weight="800"))
+    B.append(txt(1022, 152, "phase 1 → 2", size=9.5, fill=MUTED))
+    B.append(arrow(554, 174, 554, 208, color="#55606e", sw=2))
+    B.append(rect(28, 214, 1124, 96, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
+    B.append(txt(48, 242, "THE RESULT", size=10, fill=NAVY, weight="800", ls="1.2"))
+    B.append(txt(48, 266, "score · access · phases · additions · swaps · network entities", size=12, fill=INK, weight="700"))
+    B.append(txt(48, 290, "→ JSON (--output) or stdout log — reusable, CI-friendly, diffable", size=10, fill=MUTED))
+    # args table
+    B.append(rect(28, 330, 1124, 40, fill="#ffffff", stroke=LINE, rx=9))
+    B.append(txt(48, 356, "--quick", size=10.5, fill=TEAL, weight="800", mono=True))
+    B.append(txt(176, 356, "10 rounds · no swaps · verbosity 1 — the fast smoke test", size=10, fill=MUTED))
+    B.append(txt(660, 356, "--enable-swaps · --swap-only · --search-mode steepest", size=10.5, fill=AMBER, weight="800", mono=True))
+    B.append(rect(28, 382, 1124, 40, fill="#ffffff", stroke=LINE, rx=9))
+    B.append(txt(48, 408, "--weights", size=10.5, fill=TEAL, weight="800", mono=True))
+    B.append(txt(176, 408, "combine access with column metrics (0–100 normalized)", size=10, fill=MUTED))
+    B.append(txt(660, 408, "--min/--max-entity-size", size=10.5, fill=AMBER, weight="800", mono=True))
+    B.append(rect(28, 434, 1124, 40, fill="#ffffff", stroke=LINE, rx=9))
+    B.append(txt(48, 460, "--time-budget", size=10.5, fill=TEAL, weight="800", mono=True))
+    B.append(txt(176, 460, "wall-clock cutoff per phase — stop cleanly, keep the plan", size=10, fill=MUTED))
+    B.append(txt(660, 460, "--web · --web-host · --web-port", size=10.5, fill=AMBER, weight="800", mono=True))
+    return f'<svg viewBox="0 0 1180 496" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CLI flow">{defs()}<rect width="1180" height="496" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+# ── diagram 8: GPU track ──────────────────────────────────────────────────────
+def d_gpu():
+    B = []
+    B.append(txt(28, 96, "A SEPARATE R&D TRACK — not on the Office 5090", size=9, fill=AMBER, weight="800", ls="1.2"))
+    # three nodes
+    B.append(rect(28, 108, 340, 150, fill="#ffffff", stroke=LINE, rx=12))
+    B.append(bar(28, 108, 340, 5, TEAL))
+    B.append(txt(48, 134, "MacBook — HOST", size=11, fill=TEAL, weight="800", ls="1"))
+    B.append(txt(48, 156, "this app · native C++ engine", size=11.5, fill=INK, weight="700"))
+    B.append(txt(48, 176, "macOS 15.8.1 · Apple Silicon", size=9.5, fill=MUTED))
+    B.append(txt(48, 194, "web UI served on LAN/Tailscale", size=9.5, fill=MUTED))
+    B.append(txt(48, 214, "dev + demo platform", size=9, fill=MUTED, opacity=0.85))
+    B.append(rect(408, 108, 340, 150, fill="#ffffff", stroke=LINE, rx=12))
+    B.append(bar(408, 108, 340, 5, "#1e2a4a"))
+    B.append(txt(428, 134, "RTX 5090 — MODEL INFERENCE", size=11, fill=NAVY, weight="800", ls="1"))
+    B.append(txt(428, 156, "Office PC · 32 GB · 9800X3D", size=11.5, fill=INK, weight="700"))
+    B.append(txt(428, 176, "used for the model — never for GPU scoring", size=9.5, fill=MUTED))
+    B.append(txt(428, 194, "no CUDA kernels on this machine", size=9.5, fill=MUTED))
+    B.append(txt(428, 214, "the native engine is a CPU bitset engine", size=9, fill=MUTED, opacity=0.85))
+    B.append(rect(788, 108, 340, 150, fill="#ffffff", stroke=AMBER_STROKE, rx=12))
+    B.append(bar(788, 108, 340, 5, AMBER))
+    B.append(txt(808, 134, "RTX 4080 Super — BASEMENT PC", size=11, fill=AMBER, weight="800", ls="1"))
+    B.append(txt(808, 156, "native Windows · sm_89", size=11.5, fill=INK, weight="700"))
+    B.append(txt(808, 176, "custom CUDA scoring kernel", size=9.5, fill=MUTED))
+    B.append(txt(808, 194, "16 GB VRAM · 9800X3D · no WSL", size=9.5, fill=MUTED))
+    B.append(txt(808, 214, "the phase-1 scoring kernel port lives here", size=9, fill=MUTED, opacity=0.85))
+    # arrows between top nodes
+    B.append(arrow(368, 176, 408, 176, color="#55606e", sw=2))
+    B.append(arrow(748, 176, 788, 176, color="#55606e", sw=2))
+    # phases
+    B.append(txt(28, 292, "THE ROADMAP", size=9, fill=MUTED, weight="800", ls="1.5"))
+    phases = [
+        ("Phase 0", "bring-up", "VS 2022 · CUDA 12.8+", "· CMake + Ninja", "#55606e", "#f4f6f9"),
+        ("Phase 1", "CPU ref + kernel", "PyTorch baseline +", "bitset kernel, C ABI", TEAL, TEAL_LIGHT),
+        ("Phase 2", "benchmark", "Naive CPU vs PyTorch", "vs custom CUDA · sm_89", AMBER, AMBER_LIGHT),
+        ("Phase 3", "three-node demo", "MacBook host · 5090", "inference · 4080 Super", NAVY, NAVY_LIGHT),
+    ]
+    for i, (ph, t, d, d2, color, fill) in enumerate(phases):
+        x = 28 + i * 284
+        B.append(rect(x, 308, 272, 122, fill=fill, stroke=LINE, rx=10))
+        B.append(bar(x, 308, 272, 5, color))
+        B.append(txt(x + 14, 330, ph, size=11, fill=color, weight="800", ls="1"))
+        B.append(txt(x + 14, 352, t, size=12.5, fill=INK, weight="700"))
+        B.append(txt(x + 14, 374, d, size=9.5, fill=MUTED))
+        B.append(txt(x + 14, 390, d2, size=9.5, fill=MUTED))
+    return f'<svg viewBox="0 0 1180 458" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="GPU track">{defs()}<rect width="1180" height="458" fill="#fafaf8"/>{"".join(B)}</svg>'
+
+CSS = """
+  :root { color-scheme: light; --bg:#fafaf8; --card:#ffffff; --line:#e5e5e0; --ink:#1a2438;
+          --muted:#55606e; --navy:#16243d; --teal:#0e7a6f; --amber:#b45309; --amber2:#d97706; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         font-size:15px; line-height:1.6; }
+  .topbar { position:sticky; top:0; z-index:50; background:rgba(22,36,61,.96);
+            backdrop-filter:blur(10px); border-bottom:1px solid rgba(255,255,255,.08); }
+  .topbar-inner { max-width:1220px; margin:0 auto; display:flex; align-items:center; gap:18px;
+                  padding:0 20px; height:52px; }
+  .brand { color:#fff; font-weight:800; letter-spacing:-.2px; text-decoration:none; font-size:14.5px; white-space:nowrap; }
+  .brand small { color:#8d99ae; font-weight:600; margin-left:6px; font-size:11.5px; }
+  .nav { display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; flex:1; }
+  .nav::-webkit-scrollbar { display:none; }
+  .nav a { color:#c3cbda; text-decoration:none; font-size:11.5px; font-weight:600; padding:6px 10px;
+           border-radius:6px; white-space:nowrap; transition:.15s; letter-spacing:.2px; }
+  .nav a:hover { color:#fff; background:rgba(255,255,255,.08); }
+  .nav a.active { color:#fff; background:#0e7a6f; }
+  .app-link { color:#fff; text-decoration:none; font-size:11.5px; font-weight:700; background:#0e7a6f;
+              padding:7px 12px; border-radius:6px; white-space:nowrap; }
+  .wrap { max-width:1220px; margin:0 auto; padding:0 20px; }
+  .hero { background:linear-gradient(160deg, #16243d 0%, #1e3355 58%, #0e7a6f 175%);
+          color:#fff; padding:64px 0 52px; margin-bottom:0; }
+  .hero-kicker { color:#7dd3c8; font-size:11px; letter-spacing:2.5px; font-weight:800; text-transform:uppercase; }
+  h1 { font-size:clamp(34px, 6vw, 52px); line-height:1.08; letter-spacing:-1.2px; margin:14px 0 18px; font-weight:800; max-width:900px; }
+  .hero p.sub { font-size:17.5px; color:#c6d2e4; max-width:760px; line-height:1.55; }
+  .hero-stats { display:flex; flex-wrap:wrap; gap:10px; margin-top:30px; }
+  .hero-stat { background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.14); border-radius:10px;
+               padding:10px 14px; min-width:130px; }
+  .hero-stat b { display:block; font-size:19px; letter-spacing:-.3px; }
+  .hero-stat span { font-size:10.5px; color:#a9b6cc; text-transform:uppercase; letter-spacing:1.1px; font-weight:700; }
+  section.doc { padding:52px 0 10px; scroll-margin-top:70px; }
+  .kicker { color:var(--teal); font-size:11px; letter-spacing:2px; font-weight:800; text-transform:uppercase;
+            display:flex; align-items:center; gap:10px; }
+  .kicker::before { content:""; width:26px; height:2px; background:var(--teal); display:inline-block; border-radius:2px; }
+  h2 { font-size:29px; letter-spacing:-.6px; margin:10px 0 6px; font-weight:800; line-height:1.15; }
+  .lede { color:var(--muted); font-size:15.5px; max-width:940px; margin:0 0 20px; line-height:1.6; }
+  .lede b { color:var(--ink); }
+  .diagram { background:#fff; border:1px solid var(--line); border-radius:16px; overflow:hidden;
+             box-shadow:0 1px 2px rgba(22,36,61,.05), 0 8px 28px rgba(22,36,61,.06); margin:18px 0 26px; }
+  .diagram svg { display:block; width:100%; height:auto; }
+  .note { background:#fffdf6; border:1px solid #ead9b0; border-radius:12px; padding:16px 20px; margin:22px 0; }
+  .note .n-kicker { color:#8a5a17; font-size:10.5px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; }
+  .note p { margin:6px 0 0; color:#4d4427; font-size:14px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:18px 0; }
+  .cols.three { grid-template-columns:repeat(3, 1fr); }
+  .tile { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px 20px; }
+  .tile h3 { margin:0 0 6px; font-size:14.5px; letter-spacing:-.2px; }
+  .tile p { margin:0; color:var(--muted); font-size:12.5px; line-height:1.5; }
+  .tile .tag { display:inline-block; font-family:ui-monospace, Menlo, monospace; font-size:10.5px; color:var(--teal);
+               background:#eef7f6; border:1px solid #b9d8d2; border-radius:5px; padding:1px 7px; margin-bottom:8px; }
+  ul.tight { margin:0; padding-left:20px; color:var(--muted); font-size:14px; line-height:1.65; }
+  ul.tight li { margin-bottom:6px; }
+  .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+  code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; background:#eef0f5; padding:1px 6px;
+         border-radius:5px; font-size:12.5px; border:1px solid #e2e6ee; }
+  .cmdline { display:block; background:#0f1c2e; color:#d8e2f2; border-radius:10px; padding:14px 18px;
+             font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px; overflow-x:auto;
+             margin:14px 0; white-space:pre; scrollbar-width:thin; }
+  .cmdline .c { color:#7d8aa0; }
+  .steps { counter-reset:step; list-style:none; padding:0; margin:0; }
+  .steps li { position:relative; padding:0 0 22px 66px; border-left:2px solid var(--line); margin-left:14px; }
+  .steps li:last-child { border-left-color:transparent; padding-bottom:6px; }
+  .steps li::before { counter-increment:step; content:counter(step); position:absolute; left:-15px; top:0;
+              width:28px; height:28px; border-radius:50%; background:#16243d; color:#fff; font-weight:800;
+              font-size:13px; display:grid; place-items:center; border:2px solid #fafaf8; }
+  .steps li strong { display:block; font-size:15.5px; letter-spacing:-.2px; margin-bottom:2px; }
+  .steps li p { margin:0; color:var(--muted); font-size:13px; line-height:1.55; }
+  table.spec { width:100%; border-collapse:collapse; font-size:12.5px; background:#fff; border:1px solid var(--line);
+               border-radius:12px; overflow:hidden; margin:14px 0 22px; }
+  table.spec th { text-align:left; background:#f6f7fb; color:#44516b; font-size:10.5px; text-transform:uppercase;
+                  letter-spacing:1px; padding:9px 12px; border-bottom:1px solid var(--line); }
+  table.spec td { padding:9px 12px; border-bottom:1px solid #f0f0ec; color:#2b3542; vertical-align:top; }
+  table.spec tr:last-child td { border-bottom:none; }
+  table.spec td:first-child { font-family:ui-monospace, Menlo, monospace; font-weight:700; color:#16243d; white-space:nowrap; }
+  .perf-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; margin:18px 0 22px; }
+  .perf-grid .p { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
+  .perf-grid .n { font-size:25px; font-weight:800; letter-spacing:-.6px; }
+  .perf-grid .n small { font-size:13px; font-weight:700; color:var(--muted); }
+  .perf-grid .l { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:1.2px; margin-top:6px; font-weight:700; }
+  footer { background:#16243d; color:#8d99ae; text-align:center; padding:34px 20px; font-size:12.5px; margin-top:46px; }
+  footer b { color:#fff; }
+  @media (max-width:1100px) { .nav { display:none; } }
+  @media (max-width:900px) { .cols, .cols.three, .perf-grid { grid-template-columns:1fr 1fr; } }
+  @media (max-width:640px) { .cols, .cols.three, .perf-grid { grid-template-columns:1fr; } .topbar-inner { gap:10px; } .nav { display:none; } }
+  .footer-chips { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .chip { border:1px solid rgba(255,255,255,.18); border-radius:999px; padding:4px 12px; font-size:10.5px; color:#c3cbda; }
+  .chip.teal { border-color:#2a9b8c; color:#7dd3c8; }
+  .chip.amber { border-color:#e0a05c; color:#f3c58a; }
+"""
+
+BODY = """<body>
+<header class="topbar"><div class="topbar-inner">
+  <a class="brand" href="/">Network Optimizer<small>· how it works</small></a>
+  <nav class="nav" id="nav">
+    <a href="#big-picture">Big picture</a>
+    <a href="#pipeline">Pipeline</a>
+    <a href="#engine">Distance engine</a>
+    <a href="#balltree">BallTree</a>
+    <a href="#search">Search loop</a>
+    <a href="#webui">Web UI</a>
+    <a href="#cli">CLI</a>
+    <a href="#gpu">GPU track</a>
+    <a href="#journey">Journey</a>
+    <a href="#performance">Performance</a>
+  </nav>
+  <a class="app-link" href="/">Live app →</a>
+</div></header>
+
+<main class="wrap">
+
+<section class="hero" style="margin:0 -20px 30px -20px; padding:64px 20px 52px; border-radius:0 0 18px 18px;">
+  <div class="hero-kicker">How it works</div>
+  <h1>The Network Optimizer, in detail</h1>
+  <p class="sub">A provider-network optimizer for a SE-Michigan market. This page walks through every
+  element — the data pipeline, the distance engine, the search loop, the web UI — in flowchart form,
+  so the whole system can be understood at a glance and read at full depth.</p>
+  <div class="hero-stats">
+    <div class="hero-stat"><b>1,601</b><span>providers</span></div>
+    <div class="hero-stat"><b>1,000</b><span>members</span></div>
+    <div class="hero-stat"><b>33</b><span>cells (county × specialty)</span></div>
+    <div class="hero-stat"><b>150</b><span>entities</span></div>
+    <div class="hero-stat"><b>0.17s</b><span>phase 1 (native)</span></div>
+    <div class="hero-stat"><b>99.88%</b><span>projected score</span></div>
+  </div>
+</section>
+
+<section id="big-picture" class="doc">
+  <div class="kicker">The big picture</div>
+  <h2>Five layers, one journey</h2>
+  <p class="lede">A member walks into a plan, and the optimizer answers with the roster that covers the
+  most members within the access thresholds. The journey never repeats: <b>load → normalize → score →
+  search → surface</b>. Everything below exists to make that journey fast.</p>
+  @@MASTER@@
+  <div class="note">
+    <div class="n-kicker">Why a native engine</div>
+    <p>The interactive web UI calls the engine <b>dozens of times per round</b> — one score per candidate,
+    one score per swap, one re-score after every set-aside. At that rate, a sklearn BallTree rebuild
+    per candidate is the bottleneck that kills interactivity. The native engine precomputes the one
+    expensive quantity (coverage bitsets) once, and every re-score is an OR + a popcount.</p>
+  </div>
+</section>
+
+<section id="pipeline" class="doc">
+  <div class="kicker">1 · Data pipeline</div>
+  <h2>From ugly CSVs to engine-ready arrays</h2>
+  <p class="lede"><code>load_all()</code> is the only data path. Raw files get renamed, numerically
+  coerced, normalized and validated — <b>once at startup</b>. The engine and the search loop never see
+  raw data; they see canonical integer arrays.</p>
+  @@PIPELINE@@
+  <div class="cols three">
+    <div class="tile"><span class="tag">pool.csv</span><h3>Providers</h3>
+      <p>One row per provider: id · entity · specialty · lat · lon · state · county · effectiveness · efficiency.
+      1,601 rows across 150 entities.</p></div>
+    <div class="tile"><span class="tag">members.csv</span><h3>Members</h3>
+      <p>One row per member: id · state · county · lat · lon. 1,000 synthetic members in 3 counties.</p></div>
+    <div class="tile"><span class="tag">thresholds.json</span><h3>Access rules</h3>
+      <p><code>state → county → specialty → radius (miles)</code>. The access thresholds — e.g. family practice = 10 mi,
+      neurology = 25 mi. Members outside these service areas are filtered out before anything else runs.</p></div>
+  </div>
+</section>
+"""
+
+BODY += """
+<section id="engine" class="doc">
+  <div class="kicker">2 · The distance engine</div>
+  <h2>Bitset coverage — the heart of the app</h2>
+  <p class="lede">The native engine replaces "compute distance to every member" with a <b>one-time bitset
+  precompute</b> plus a <b>microsecond query</b>. The entire performance story of this repo lives here.</p>
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Build time — once at startup</h3>
+  <p class="lede" style="font-size:14px; margin-bottom:14px;">For every cell (county × specialty) and every entity, the engine decides
+  which members the entity covers — and writes the answer down as a bitset.</p>
+  @@ENGINE_BUILD@@
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Query time — every scoring call</h3>
+  <p class="lede" style="font-size:14px; margin-bottom:14px;">Scoring means OR-ing the in-network bitsets together per cell and
+  counting covered bits. Candidate scoring is the same loop with the candidate's mask OR'd in — that is
+  the only arithmetic behind a greedy step.</p>
+  @@ENGINE_QUERY@@
+
+  <div class="cols three">
+    <div class="tile"><span class="tag">build</span><h3>~0.4 s</h3>
+      <p>150 entities × 33 cells × ~11 providers × ~1,000 members of county — one haversine sweep, done once.</p></div>
+    <div class="tile"><span class="tag">query</span><h3>~µs per candidate</h3>
+      <p>OR of ≤N masks + one popcount per cell. No allocations, no tree building, no queries.</p></div>
+    <div class="tile"><span class="tag">memory</span><h3>~85 KB</h3>
+      <p>150 entities × 33 cells × 16 words (1,000 members ÷ 64) × 8 bytes — comfortably cache-resident.</p></div>
+  </div>
+
+  <div class="note">
+    <div class="n-kicker">Set aside is a flag flip</div>
+    <p>Set-aside and remove never touch the bitsets. A set-aside entity is removed from the network and
+    excluded from candidate scoring — a boolean, not a rebuild. That is what makes the whole interactive
+    loop instant.</p>
+  </div>
+</section>
+
+<section id="balltree" class="doc">
+  <div class="kicker">3 · The BallTree oracle</div>
+  <h2>The reference path that proves the engine</h2>
+  <p class="lede"><code>--engine balltree</code> keeps the original sklearn path alive — same objective,
+  same search loop — and serves as the <b>parity oracle</b> for the native engine.</p>
+  @@BALLTREE@@
+  <div class="cols two">
+    <div class="tile"><span class="tag">compute_coverage</span><h3>Coverage the slow way</h3>
+      <p>Per-specialty BallTree of network providers; per (county, specialty) it queries only that county's members
+      (<code>query_radius</code>). O(M log P) instead of O(M × P).</p></div>
+    <div class="tile"><span class="tag">CandidateRanker</span><h3>Lossless prefilter</h3>
+      <p>Two conditions — specialty gap and geographic reach — drop 80–90% of entities before scoring, and never
+      drop a candidate that could actually improve the score.</p></div>
+  </div>
+  <div class="note">
+    <div class="n-kicker">Parity rule</div>
+    <p>The native engine matches the oracle to <b>0.0005 percentage points</b> of absolute score — same haversine math,
+    floating-point noise only. Proven every CI run by <code>tests/test_native_parity.py</code>.</p>
+  </div>
+</section>
+"""
+
+BODY += """
+<section id="search" class="doc">
+  <div class="kicker">4 · The search loop</div>
+  <h2>Two phases, one objective</h2>
+  <p class="lede"><code>NetworkOptimizer</code> is a two-phase local search. Phase 1 <b>builds</b> the
+  network greedily; phase 2 <b>refines</b> it by swapping. Both phases stop on the same three rules —
+  max rounds, a convergence threshold, and patience.</p>
+  @@SEARCH@@
+  <div class="cols three">
+    <div class="tile"><span class="tag">phase 1 · construct</span><h3>Greedy additions</h3>
+      <p>Every round: rank outside entities by delta → score the best → commit. Stops at patience (default 5) or when the
+      best improvement is under the convergence threshold.</p></div>
+    <div class="tile"><span class="tag">phase 2 · refine</span><h3>Swap refinement</h3>
+      <p>Network-size stays fixed: trade a network entity for an outsider. <code>enable_swaps</code> is off by default;
+      <code>swap_only</code> runs phase 2 alone.</p></div>
+    <div class="tile"><span class="tag">search mode</span><h3>First-improvement vs steepest</h3>
+      <p>First-improvement (default) commits the first improving candidate; steepest evaluates the whole ranked list and
+      commits the best. Same loop, same stop rules — different per-round search depth.</p></div>
+  </div>
+  <div class="note">
+    <div class="n-kicker">The weighted objective</div>
+    <p>Score = <b>access weight × mean cell coverage</b> + Σ column weight × normalized metric (0–100 via pool min/max).
+    The access weight is implicit: <code>1 − Σ weights</code>. With no weights, the score is pure access — mean per-cell
+    coverage × 100.</p>
+  </div>
+</section>
+
+<section id="webui" class="doc">
+  <div class="kicker">5 · The web UI</div>
+  <h2>The interactive re-optimization loop</h2>
+  <p class="lede">The web UI is the reason the native engine exists. It is a stdlib HTTP server + a vanilla JS
+  single-page app — no framework, no build step — served on LAN/Tailscale for iPad.</p>
+  @@WEBUI@@
+
+  <div class="cols three">
+    <div class="tile"><span class="tag">non-destructive</span><h3>Optimize is a preview</h3>
+      <p>After each run the engine is reverted to the pre-run network (clear + re-add started entities) — the network and score
+      never move until the user commits with the buttons.</p></div>
+    <div class="tile"><span class="tag">plan</span><h3>Ordered recommendations</h3>
+      <p>The plan is a live roster projected forward: per-row Δ added + a running total chained to the projected final score,
+      continuous numbering across additions and swaps.</p></div>
+    <div class="tile"><span class="tag">state</span><h3>One in-process state</h3>
+      <p>The server holds the engine and a single <code>threading.Lock</code>. Every action → state re-renders; every action
+      → the plan re-optimizes automatically.</p></div>
+  </div>
+
+  <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">API surface</h3>
+  <ul class="tight" style="columns: 2; gap: 24px; margin-top: 8px;">
+    <li><code>GET /</code> — the app</li>
+    <li><code>GET /api/state</code> — network, score, aside, plan-ready payload + log</li>
+    <li><code>POST /api/add</code> — commit an entity</li>
+    <li><code>POST /api/remove</code> — drop an entity</li>
+    <li><code>POST /api/set_aside</code> — down-vote / restore</li>
+    <li><code>POST /api/clear</code> — empty the network</li>
+    <li><code>POST /api/reset_aside</code> — undo all set-asides</li>
+    <li><code>POST /api/optimize</code> — run the optimizer as a preview</li>
+  </ul>
+</section>
+"""
+
+BODY += """
+<section id="cli" class="doc">
+  <div class="kicker">6 · The CLI</div>
+  <h2>One-shot runs, same engine</h2>
+  <p class="lede">The CLI is the reusable half of the app — same engine, same search loop, one snapshot of the result. It is what
+  you reach for in batch runs and CI.</p>
+  @@CLI@@
+  <div class="cols three">
+    <div class="tile"><span class="tag">main.py</span><h3>argparse → run</h3>
+      <p><code>--pool --members --thresholds</code> are required; everything else is optional polish.</p></div>
+    <div class="tile"><span class="tag">--engine</span><h3>Default native</h3>
+      <p><code>native</code> (default) or <code>balltree</code>. The web UI always requires the native engine.</p></div>
+    <div class="tile"><span class="tag">--quick</span><h3>Smoke test</h3>
+      <p>10 rounds, no swaps — seconds of compute, a sane sanity check after any engine or data change.</p></div>
+  </div>
+</section>
+
+<section id="gpu" class="doc">
+  <div class="kicker">7 · The GPU track</div>
+  <h2>The R&amp;D pillar behind this repo</h2>
+  <p class="lede">The repo is two pillars merged into one: the <b>application</b> (this page) and the
+  <b>GPU provider-access engine</b> — a three-node R&amp;D track whose phase-1 kernel (bitset scoring, C ABI) is the very
+  engine that powers this app today.</p>
+  @@GPU@@
+  <div class="note">
+    <div class="n-kicker">No GPU code on the 5090</div>
+    <p>The Office PC's RTX 5090 is for model inference only — the native engine is a CPU bitset engine and stays that way.
+    The CUDA port lives on the Basement PC's RTX 4080 Super, <b>native Windows</b>, <code>-arch=sm_89</code>, no WSL.</p>
+  </div>
+</section>
+
+<section id="journey" class="doc">
+  <div class="kicker">8 · A journey</div>
+  <h2>One session, end to end</h2>
+  <ol class="steps">
+    <li><strong>Load the market</strong><p>The web UI starts: <code>load_all()</code> normalizes the CSVs, builds county/specialty/entity
+      indices, and <code>engine_build()</code> sweeps every provider × every cell — one haversine pass, ~0.4 s.</p></li>
+    <li><strong>Optimize — the preview</strong><p>The user clicks Optimize. The optimizer runs <b>non-destructively</b>: the network is the same as
+      before; the plan is a projected future. ~0.6 s for phase 1.</p></li>
+    <li><strong>Read the plan</strong><p>The ordered list shows each entity, its Δ, and the running total — chained to the projected score
+      (e.g. 99.88%). The roster stays at its current score.</p></li>
+    <li><strong>Set aside something</strong><p>The plan recommends an entity the user disagrees with — a set-aside down-votes it. A flag flip in
+      the engine; <b>the plan re-optimizes</b>, chained to the new projection.</p></li>
+    <li><strong>Add what survives</strong><p>The user commits the entities they like row by row — the roster grows, the score rises, the plan
+      shrinks.</p></li>
+    <li><strong>Undo later</strong><p>The user reconsiders an entity: the Set Asides section lists it with an <b>Add back</b> button — restore + add.
+      Everything else is reversible: clear, undo set-asides, remove.</p></li>
+  </ol>
+</section>
+"""
+
+BODY += """
+<section id="performance" class="doc">
+  <div class="kicker">9 · Performance</div>
+  <h2>Numbers, not adjectives</h2>
+  <div class="perf-grid">
+    <div class="p"><div class="n">0.17<small>s</small></div><div class="l">Phase 1 · native</div></div>
+    <div class="p"><div class="n">3.8<small>s</small></div><div class="l">Phase 1 + 2 · native</div></div>
+    <div class="p"><div class="n">~32×</div><div class="l">native vs balltree, phase 1</div></div>
+    <div class="p"><div class="n">0.0005<small>pt</small></div><div class="l">native vs balltree parity</div></div>
+    <div class="p"><div class="n">5.4<small>s</small></div><div class="l">Phase 1 · balltree</div></div>
+    <div class="p"><div class="n">~36<small>s</small></div><div class="l">Phase 1+2 · balltree</div></div>
+    <div class="p"><div class="n">0.6<small>s</small></div><div class="l">Typical web-UI optimize</div></div>
+    <div class="p"><div class="n">0.79<small>s</small></div><div class="l">Per full-pool coverage (BallTree)</div></div>
+    <div class="p"><div class="n">~0.4<small>s</small></div><div class="l">Native engine build</div></div>
+  </div>
+  <div class="note">
+    <div class="n-kicker">The one perf trap that matters</div>
+    <p>The native path skips DataFrame construction entirely when no weights are configured — the weighted objective is the
+    one place the Python side does real work per round. That single change took a full CLI run from ~12.8 s to ~3.8 s.</p>
+  </div>
+</section>
+
+<section id="layout" class="doc">
+  <div class="kicker">10 · Repo layout</div>
+  <h2>Where everything lives</h2>
+  <pre class="cmdline">network_optimization/
+├── src/network_optimizer/      <span class="c"># the app</span>
+│   ├── main.py                 <span class="c"># CLI entry — args, engine selection</span>
+│   ├── search.py               <span class="c"># two-phase local search + score tracking</span>
+│   ├── scoring.py              <span class="c"># coverage + access (BallTree oracle)</span>
+│   ├── ranking.py              <span class="c"># lossless prefilter + weighted ranker</span>
+│   ├── fast_engine.py          <span class="c"># ctypes bridge → libengine (native)</span>
+│   ├── data.py                 <span class="c"># load_all, normalize, validate, canonicalize</span>
+│   ├── web_app.py              <span class="c"># stdlib HTTP server + single-page UI</span>
+│   └── explainer.html          <span class="c"># this page (generated)</span>
+├── engine/native/              <span class="c"># the distance engine</span>
+│   ├── engine.h / engine.cpp   <span class="c"># C ABI + bitset precompute</span>
+│   └── CMakeLists.txt          <span class="c"># cmake build → libengine.dylib / .so / .dll</span>
+├── engine/phase1/              <span class="c"># GPU track — CPU reference (C++)</span>
+├── gpu/                        <span class="c"># three-node R&amp;D track (docs, plans, benchmarks)</span>
+├── data/                       <span class="c"># synthetic + real datasets (real data is gitignored)</span>
+├── tests/                      <span class="c"># parity + native engine tests</span>
+├── tools/                      <span class="c"># this docs build script</span>
+├── docs/                       <span class="c"># architecture diagram + audit</span>
+└── notebooks/                  <span class="c"># exploration (dev + test)</span></pre>
+</section>
+
+</main>
+<footer>
+  <b>Network Optimizer</b> — one repo, two pillars: the application and the GPU engine R&amp;D track.
+  <div class="footer-chips">
+    <span class="chip teal">native C++ engine · bitset scoring</span>
+    <span class="chip amber">GPU track · sm_89 · native Windows</span>
+    <span class="chip">synthetic SE-Michigan market</span>
+  </div>
+</footer>
+<script>
+(function () {
+  const bars = document.querySelectorAll('.nav a');
+  const sections = [...document.querySelectorAll('section.doc[id]')];
+  const links = [...bars];
+  const byId = new Map(sections.map(s => [s.id, s]));
+  const navFor = (id) => links.find(a => a.getAttribute('href') === '#' + id);
+  function activate(id) {
+    links.forEach(a => a.classList.remove('active'));
+    const a = navFor(id); if (a) a.classList.add('active');
+  }
+  const obs = new IntersectionObserver((entries) => {
+    const cur = entries.filter(e => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+    if (cur) activate(cur.target.id);
+  }, { rootMargin: '-45% 0px -50% 0px' });
+  sections.forEach(s => obs.observe(s));
+})();
+</script>
+</body>
+</html>
+"""
+
+def main():
+    html = BODY
+    html = html.replace("@@MASTER@@", d_master())
+    html = html.replace("@@PIPELINE@@", d_pipeline())
+    html = html.replace("@@ENGINE_BUILD@@", d_engine_build())
+    html = html.replace("@@ENGINE_QUERY@@", d_engine_query())
+    html = html.replace("@@BALLTREE@@", d_balltree())
+    html = html.replace("@@SEARCH@@", d_search())
+    html = html.replace("@@WEBUI@@", d_webui())
+    html = html.replace("@@CLI@@", d_cli())
+    html = html.replace("@@GPU@@", d_gpu())
+    html = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>How the Network Optimizer Works</title>\n<meta name=\"description\" content=\"A detailed, flowchart-style walkthrough of the Network Optimizer — data pipeline, distance engine, search loop, web UI.\">\n<style>" + CSS + "</style>\n</head>\n" + html + "\n"
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(html)
+    print(f"wrote {OUT} ({len(html)} chars)")
+
+if __name__ == "__main__":
+    main()

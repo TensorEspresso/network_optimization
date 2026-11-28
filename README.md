@@ -11,6 +11,8 @@ This repository is the merged product of two projects:
 
 The app's native engine is the C++ half of that track: bitset-based delta scoring, the same one-time-precompute + delta-evaluation strategy the GPU kernel will use, proven on macOS before the Basement PC CUDA port.
 
+**New here? Read the interactive explainer** — a full flowchart-style walkthrough of the data pipeline, the distance engine, the search loop, and the web UI, served alongside the app: `http://<host>:8765/docs` (after `--web`) or `src/network_optimizer/explainer.html`. Regenerate it with `python tools/build_explainer.py`.
+
 ## Approach
 
 Two-phase local search with two scoring engines behind the same API:

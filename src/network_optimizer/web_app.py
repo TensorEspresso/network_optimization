@@ -15,6 +15,7 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlparse
 
 import pandas as pd
@@ -37,6 +38,8 @@ HTML = """<!DOCTYPE html>
          margin: 0; padding: 24px; background: #fafaf8; color: #1a1a1a; }
   h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.2px; }
   .sub { color: #666; font-size: 13px; margin-bottom: 20px; }
+  .docs-link { color: #0e7a6f; font-weight: 700; text-decoration: none; }
+  .docs-link:hover { text-decoration: underline; }
   .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
   .card { background: #fff; border: 1px solid #e5e5e0; border-radius: 10px; padding: 14px; }
   .card .n { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; }
@@ -92,7 +95,7 @@ HTML = """<!DOCTYPE html>
 </head>
 <body>
   <h1>Network Optimizer</h1>
-  <div class="sub">Native C++ engine · synthetic SE-Michigan market · interactive set-aside</div>
+  <div class="sub">Native C++ engine · synthetic SE-Michigan market · interactive set-aside &nbsp;·&nbsp; <a class="docs-link" href="/docs">How it works →</a></div>
 
   <div class="cards" id="cards"></div>
 
@@ -490,6 +493,15 @@ class _State:
         }
 
 
+def _load_explainer() -> str | None:
+    """Read the generated docs page from the package directory."""
+    path = Path(__file__).resolve().parent / "explainer.html"
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
 class OptimizerHandler(BaseHTTPRequestHandler):
     server_version = "NetworkOptimizer/1.0"
     protocol_version = "HTTP/1.1"
@@ -539,6 +551,13 @@ class OptimizerHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path.rstrip("/")
         if path == "" or path == "/":
             self._send_html(200, HTML)
+            return
+        if path == "/docs":
+            html = _load_explainer()
+            if html is None:
+                self._send_json(404, {"error": "explainer.html not found", "hint": "regenerate: python tools/build_explainer.py"})
+                return
+            self._send_html(200, html)
             return
         if path == "/api/state":
             with self.lock:
