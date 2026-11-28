@@ -1,0 +1,1602 @@
+id,entity,specialty,lat,lon,state,county,effectiveness,efficiency
+0,entity_000_macomb_family_practice,family practice,42.59710110816979,-82.96684198686033,mi,macomb,5,1
+1,entity_000_macomb_family_practice,family practice,42.52069884231621,-83.0230055324629,mi,macomb,1,2
+2,entity_000_macomb_family_practice,family practice,42.53878724757349,-82.94869240630965,mi,macomb,5,2
+3,entity_000_macomb_family_practice,family practice,42.51493743846363,-83.09212841957506,mi,macomb,4,2
+4,entity_000_macomb_family_practice,family practice,42.4930730083262,-83.00349648747287,mi,macomb,1,2
+5,entity_000_macomb_family_practice,family practice,42.51680984597918,-83.05936475153192,mi,macomb,2,2
+6,entity_000_macomb_family_practice,family practice,42.57507766771566,-83.02819455192555,mi,macomb,1,4
+7,entity_000_macomb_family_practice,family practice,42.611015253047185,-82.96079731936032,mi,macomb,5,3
+8,entity_000_macomb_family_practice,family practice,42.55981998282596,-83.09188908787905,mi,macomb,5,1
+9,entity_001_oakland_family_practice,family practice,42.485509343136435,-83.29763612051578,mi,oakland,1,1
+10,entity_001_oakland_family_practice,family practice,42.397577940148025,-83.32059796183614,mi,oakland,1,2
+11,entity_001_oakland_family_practice,family practice,42.475819864232356,-83.28390326149876,mi,oakland,4,3
+12,entity_001_oakland_family_practice,family practice,42.467579977913054,-83.20755882585783,mi,oakland,3,1
+13,entity_001_oakland_family_practice,family practice,42.41943022014922,-83.26692437996954,mi,oakland,2,2
+14,entity_001_oakland_family_practice,family practice,42.404587633063656,-83.23820861308089,mi,oakland,5,2
+15,entity_001_oakland_family_practice,family practice,42.40472510528544,-83.33571346033456,mi,oakland,1,2
+16,entity_001_oakland_family_practice,family practice,42.48256239469694,-83.32889506558125,mi,oakland,4,3
+17,entity_001_oakland_family_practice,family practice,42.54425079648037,-83.20287254482807,mi,oakland,5,3
+18,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.42505649938082,-83.15464866712634,mi,wayne,5,5
+19,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.40266092956272,-83.11002669894013,mi,wayne,5,4
+20,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.29660181628929,-83.04486615686581,mi,wayne,2,5
+21,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.32407559434728,-83.1726701053763,mi,wayne,1,2
+22,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.346269753410176,-83.23970696872227,mi,wayne,4,5
+23,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.45313037946186,-83.15703723877184,mi,wayne,4,5
+24,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.40739717402694,-83.11262154938413,mi,wayne,1,1
+25,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.38214766328236,-83.23251198880925,mi,wayne,3,3
+26,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.44877983857537,-83.14164540195632,mi,wayne,4,1
+27,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.50582545919484,-83.20531308138416,mi,wayne,3,5
+28,entity_002_wayne_orthopedic_surgery,orthopedic surgery,42.41243079565091,-83.23544589886184,mi,wayne,1,3
+29,entity_003_macomb_general_practice,general practice,42.52357827766412,-82.97011515242923,mi,macomb,5,1
+30,entity_003_macomb_general_practice,general practice,42.560692975511095,-82.98257433379372,mi,macomb,1,3
+31,entity_003_macomb_general_practice,general practice,42.676048832448146,-83.0140128107898,mi,macomb,3,2
+32,entity_003_macomb_general_practice,general practice,42.703608638909046,-82.9123401832894,mi,macomb,1,1
+33,entity_003_macomb_general_practice,general practice,42.5973280487051,-83.04025974831065,mi,macomb,5,2
+34,entity_003_macomb_general_practice,general practice,42.64705236339593,-82.90785049334859,mi,macomb,5,2
+35,entity_003_macomb_general_practice,general practice,42.59817951947674,-82.84783624529994,mi,macomb,4,2
+36,entity_003_macomb_general_practice,general practice,42.68342667130367,-82.98508653790306,mi,macomb,2,3
+37,entity_004_oakland_endocrinology,endocrinology,42.23391487648323,-83.01618238132902,mi,oakland,1,3
+38,entity_004_oakland_endocrinology,endocrinology,42.33289495308656,-83.01913756673628,mi,oakland,5,2
+39,entity_004_oakland_endocrinology,endocrinology,42.348273555308566,-83.02396699370104,mi,oakland,1,2
+40,entity_004_oakland_endocrinology,endocrinology,42.28143382010768,-83.02231833863586,mi,oakland,3,1
+41,entity_004_oakland_endocrinology,endocrinology,42.229679305896596,-83.03109809668533,mi,oakland,4,2
+42,entity_004_oakland_endocrinology,endocrinology,42.192183859151974,-83.04706982681888,mi,oakland,5,5
+43,entity_004_oakland_endocrinology,endocrinology,42.18358861118276,-83.01253849934875,mi,oakland,4,2
+44,entity_004_oakland_endocrinology,endocrinology,42.33075128177139,-82.98654243396007,mi,oakland,3,4
+45,entity_004_oakland_endocrinology,endocrinology,42.18524463789926,-82.97459389475877,mi,oakland,1,1
+46,entity_004_oakland_endocrinology,endocrinology,42.34484206960314,-82.9975106112958,mi,oakland,1,2
+47,entity_004_oakland_endocrinology,endocrinology,42.29215923361255,-82.96965016073244,mi,oakland,2,4
+48,entity_004_oakland_endocrinology,endocrinology,42.29253318165047,-82.97657993179286,mi,oakland,1,4
+49,entity_004_oakland_endocrinology,endocrinology,42.30501174748365,-83.1194712041149,mi,oakland,1,1
+50,entity_004_oakland_endocrinology,endocrinology,42.23394478181446,-83.07845110390001,mi,oakland,1,1
+51,entity_004_oakland_endocrinology,endocrinology,42.35687330031014,-83.07087936406475,mi,oakland,2,4
+52,entity_005_oakland_general_practice,general practice,42.47899338046586,-83.17693212814582,mi,oakland,4,3
+53,entity_005_oakland_general_practice,general practice,42.31808080160914,-83.11919829844967,mi,oakland,5,4
+54,entity_005_oakland_general_practice,general practice,42.45287359664035,-83.1429388352721,mi,oakland,1,5
+55,entity_005_oakland_general_practice,general practice,42.427662107097184,-83.19526806518091,mi,oakland,3,1
+56,entity_005_oakland_general_practice,general practice,42.48335888376097,-83.15997101077276,mi,oakland,5,2
+57,entity_005_oakland_general_practice,general practice,42.485024208979524,-83.15677831186782,mi,oakland,2,1
+58,entity_005_oakland_general_practice,general practice,42.36723889187493,-83.21976798097354,mi,oakland,2,4
+59,entity_005_oakland_general_practice,general practice,42.50592695636071,-83.10570333890287,mi,oakland,2,5
+60,entity_005_oakland_general_practice,general practice,42.37165206385305,-83.21649492933017,mi,oakland,4,5
+61,entity_005_oakland_general_practice,general practice,42.38925211396909,-83.19498186033559,mi,oakland,3,2
+62,entity_005_oakland_general_practice,general practice,42.40826354573212,-83.21562335818939,mi,oakland,3,4
+63,entity_006_wayne_orthopedic_surgery,orthopedic surgery,42.150885115517134,-83.05382500024412,mi,wayne,5,5
+64,entity_006_wayne_orthopedic_surgery,orthopedic surgery,42.164092901373,-83.05161553997547,mi,wayne,2,5
+65,entity_006_wayne_orthopedic_surgery,orthopedic surgery,42.133500252048925,-82.93532864531548,mi,wayne,1,2
+66,entity_006_wayne_orthopedic_surgery,orthopedic surgery,42.12460222044087,-83.02972038578564,mi,wayne,5,3
+67,entity_006_wayne_orthopedic_surgery,orthopedic surgery,42.031816457204044,-83.14645556114213,mi,wayne,5,1
+68,entity_006_wayne_orthopedic_surgery,orthopedic surgery,42.113213484581635,-83.10644695706087,mi,wayne,1,2
+69,entity_006_wayne_orthopedic_surgery,orthopedic surgery,42.135064725513686,-82.94657854248243,mi,wayne,5,2
+70,entity_006_wayne_orthopedic_surgery,orthopedic surgery,42.13505875750828,-82.98367416456638,mi,wayne,3,2
+71,entity_006_wayne_orthopedic_surgery,orthopedic surgery,42.107129684508564,-83.141580751657,mi,wayne,5,4
+72,entity_007_oakland_pulmonology,pulmonology,42.45954141494748,-83.09982998183895,mi,oakland,2,3
+73,entity_007_oakland_pulmonology,pulmonology,42.48872220215115,-83.0581099757109,mi,oakland,4,5
+74,entity_007_oakland_pulmonology,pulmonology,42.479984991287466,-83.10278432439009,mi,oakland,2,5
+75,entity_007_oakland_pulmonology,pulmonology,42.507019542959945,-83.09321199106115,mi,oakland,5,2
+76,entity_007_oakland_pulmonology,pulmonology,42.44702745162454,-83.09774400670958,mi,oakland,3,1
+77,entity_008_oakland_internal_medicine,internal medicine,42.25795520669824,-83.2522391241898,mi,oakland,5,2
+78,entity_008_oakland_internal_medicine,internal medicine,42.38556317984709,-83.23132081224695,mi,oakland,2,2
+79,entity_008_oakland_internal_medicine,internal medicine,42.36097063742668,-83.22238835820633,mi,oakland,3,4
+80,entity_008_oakland_internal_medicine,internal medicine,42.38493507602209,-83.30935020550129,mi,oakland,2,3
+81,entity_008_oakland_internal_medicine,internal medicine,42.39471402707215,-83.1493779109121,mi,oakland,4,1
+82,entity_008_oakland_internal_medicine,internal medicine,42.37510183460551,-83.2423195698254,mi,oakland,4,3
+83,entity_008_oakland_internal_medicine,internal medicine,42.322467153890116,-83.1310316415827,mi,oakland,2,2
+84,entity_008_oakland_internal_medicine,internal medicine,42.385131213645806,-83.20994024696321,mi,oakland,3,3
+85,entity_009_wayne_endocrinology,endocrinology,42.22404956607846,-83.11019926450612,mi,wayne,3,1
+86,entity_009_wayne_endocrinology,endocrinology,42.364651659192745,-82.93521927361819,mi,wayne,2,5
+87,entity_009_wayne_endocrinology,endocrinology,42.303519469382366,-83.03232625356408,mi,wayne,1,5
+88,entity_009_wayne_endocrinology,endocrinology,42.191310623507206,-82.99089490363465,mi,wayne,3,4
+89,entity_009_wayne_endocrinology,endocrinology,42.21832077623132,-83.06020254908005,mi,wayne,4,5
+90,entity_009_wayne_endocrinology,endocrinology,42.27086630522101,-83.00915419596218,mi,wayne,4,1
+91,entity_009_wayne_endocrinology,endocrinology,42.175411917079295,-83.03447888180771,mi,wayne,2,3
+92,entity_009_wayne_endocrinology,endocrinology,42.154580067299904,-82.9721507630355,mi,wayne,3,5
+93,entity_009_wayne_endocrinology,endocrinology,42.22738893778037,-82.93383152155504,mi,wayne,3,5
+94,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.37161920392158,-83.07399632364341,mi,oakland,4,2
+95,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.3035781995445,-83.13953507339228,mi,oakland,5,1
+96,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.32381880604542,-83.07905363863212,mi,oakland,5,5
+97,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.30370632150243,-83.15764645666395,mi,oakland,4,2
+98,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.246601398067426,-83.11768456755372,mi,oakland,2,1
+99,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.319669064600404,-83.03927839561646,mi,oakland,5,3
+100,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.43783296651423,-83.04322954706018,mi,oakland,2,3
+101,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.34051178573218,-83.07855339722774,mi,oakland,1,1
+102,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.33706435222481,-83.05470981144249,mi,oakland,1,4
+103,entity_010_oakland_orthopedic_surgery,orthopedic surgery,42.274682211098714,-83.07535972541058,mi,oakland,2,4
+104,entity_011_oakland_internal_medicine,internal medicine,42.38582409475884,-83.24273584325404,mi,oakland,1,4
+105,entity_011_oakland_internal_medicine,internal medicine,42.40286720070438,-83.06845063457126,mi,oakland,5,4
+106,entity_011_oakland_internal_medicine,internal medicine,42.42129158963947,-83.14526136459621,mi,oakland,1,4
+107,entity_011_oakland_internal_medicine,internal medicine,42.42270328607658,-83.11547037285915,mi,oakland,5,5
+108,entity_011_oakland_internal_medicine,internal medicine,42.284262944618085,-83.22609729652538,mi,oakland,4,5
+109,entity_011_oakland_internal_medicine,internal medicine,42.42720540528039,-83.25382509251043,mi,oakland,4,5
+110,entity_011_oakland_internal_medicine,internal medicine,42.35754757049543,-83.14719534837076,mi,oakland,4,4
+111,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.32950714780067,-83.00973377408067,mi,oakland,4,1
+112,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.35801062756024,-83.04890456753057,mi,oakland,3,3
+113,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.38234744476155,-83.02606810539021,mi,oakland,2,2
+114,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.344947758591395,-82.99399939861881,mi,oakland,2,1
+115,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.3277493027973,-82.99045869039396,mi,oakland,4,4
+116,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.453744688251795,-82.97724084271474,mi,oakland,4,5
+117,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.37567631913781,-83.01660832450914,mi,oakland,5,4
+118,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.247972465411934,-82.99606991872292,mi,oakland,3,4
+119,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.44124904263456,-83.11188759623474,mi,oakland,4,5
+120,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.36532915605099,-83.07614608346196,mi,oakland,5,2
+121,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.32649809165136,-83.01035698738954,mi,oakland,4,1
+122,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.30937272113321,-82.96551124446482,mi,oakland,4,2
+123,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.42675753352689,-83.10789100824302,mi,oakland,5,5
+124,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.41563890061421,-83.00486777895725,mi,oakland,5,1
+125,entity_012_oakland_gynecology,"gynecology, ob/gyn",42.41202071897307,-82.98667999545539,mi,oakland,4,2
+126,entity_013_wayne_internal_medicine,internal medicine,42.34242219867874,-83.07957533792657,mi,wayne,4,3
+127,entity_013_wayne_internal_medicine,internal medicine,42.367646775726435,-83.079413285195,mi,wayne,5,1
+128,entity_013_wayne_internal_medicine,internal medicine,42.38538757345768,-83.0309062939479,mi,wayne,1,1
+129,entity_013_wayne_internal_medicine,internal medicine,42.34223125281592,-83.15306541480415,mi,wayne,2,1
+130,entity_013_wayne_internal_medicine,internal medicine,42.31228466765285,-83.05637351100002,mi,wayne,4,1
+131,entity_013_wayne_internal_medicine,internal medicine,42.30671368200974,-83.04459521628559,mi,wayne,3,3
+132,entity_013_wayne_internal_medicine,internal medicine,42.372741439668644,-82.97143967882865,mi,wayne,1,2
+133,entity_013_wayne_internal_medicine,internal medicine,42.36231191296521,-83.03613758389896,mi,wayne,1,3
+134,entity_013_wayne_internal_medicine,internal medicine,42.24190514977657,-83.08095551378825,mi,wayne,4,4
+135,entity_013_wayne_internal_medicine,internal medicine,42.37000360107736,-83.04283190991819,mi,wayne,5,2
+136,entity_014_wayne_orthopedic_surgery,orthopedic surgery,42.48989556472282,-83.08853861030421,mi,wayne,1,3
+137,entity_014_wayne_orthopedic_surgery,orthopedic surgery,42.31380884257121,-83.20258237776078,mi,wayne,1,5
+138,entity_014_wayne_orthopedic_surgery,orthopedic surgery,42.381064291175356,-83.19392885472281,mi,wayne,4,4
+139,entity_014_wayne_orthopedic_surgery,orthopedic surgery,42.48613974127095,-83.10921145313226,mi,wayne,4,2
+140,entity_014_wayne_orthopedic_surgery,orthopedic surgery,42.31109754013527,-83.1554684687227,mi,wayne,3,5
+141,entity_014_wayne_orthopedic_surgery,orthopedic surgery,42.40807755186963,-83.24558915548953,mi,wayne,4,4
+142,entity_014_wayne_orthopedic_surgery,orthopedic surgery,42.311372846444115,-83.15563499731998,mi,wayne,3,3
+143,entity_014_wayne_orthopedic_surgery,orthopedic surgery,42.442064123706395,-83.26318862893982,mi,wayne,1,3
+144,entity_014_wayne_orthopedic_surgery,orthopedic surgery,42.413366931278944,-83.21285827154148,mi,wayne,4,5
+145,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.697899297216736,-83.00059671175774,mi,macomb,3,3
+146,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.671086104919894,-82.96583819238627,mi,macomb,3,5
+147,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.80492197353647,-83.02425356109423,mi,macomb,1,2
+148,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.67273762078174,-83.08888746217299,mi,macomb,2,4
+149,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.64821639478761,-83.07810826878705,mi,macomb,1,1
+150,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.669594876723764,-82.98305683071055,mi,macomb,2,3
+151,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.6588660388492,-83.0731455074192,mi,macomb,5,5
+152,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.58981870547787,-82.89172357587108,mi,macomb,5,3
+153,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.65073763763032,-82.9878913817382,mi,macomb,3,3
+154,entity_015_macomb_orthopedic_surgery,orthopedic surgery,42.69330993701994,-82.95267764367901,mi,macomb,3,1
+155,entity_016_macomb_general_practice,general practice,42.566001137546316,-82.87188404219953,mi,macomb,5,5
+156,entity_016_macomb_general_practice,general practice,42.5723227268226,-82.91516881904036,mi,macomb,2,3
+157,entity_016_macomb_general_practice,general practice,42.581494705262294,-82.90655985257696,mi,macomb,1,5
+158,entity_016_macomb_general_practice,general practice,42.587744439427134,-82.92679319103542,mi,macomb,1,5
+159,entity_016_macomb_general_practice,general practice,42.54563837601247,-82.82179227800535,mi,macomb,4,1
+160,entity_016_macomb_general_practice,general practice,42.622585742149035,-82.98454033285469,mi,macomb,4,4
+161,entity_016_macomb_general_practice,general practice,42.54734699742199,-82.92602832803132,mi,macomb,1,3
+162,entity_017_oakland_family_practice,family practice,42.353120462473115,-83.14372345764035,mi,oakland,2,5
+163,entity_017_oakland_family_practice,family practice,42.38455443253175,-83.13829350788872,mi,oakland,2,1
+164,entity_017_oakland_family_practice,family practice,42.31606719435579,-83.15017382174703,mi,oakland,5,5
+165,entity_017_oakland_family_practice,family practice,42.37377668661179,-83.07157102334673,mi,oakland,4,4
+166,entity_017_oakland_family_practice,family practice,42.344990545224555,-83.06795760615809,mi,oakland,4,3
+167,entity_017_oakland_family_practice,family practice,42.348514115189374,-83.13902988807399,mi,oakland,1,2
+168,entity_018_macomb_internal_medicine,internal medicine,42.55407457464791,-83.04043180238787,mi,macomb,4,4
+169,entity_018_macomb_internal_medicine,internal medicine,42.56076157667973,-83.0833657354959,mi,macomb,1,2
+170,entity_018_macomb_internal_medicine,internal medicine,42.57204049449643,-82.99147166022156,mi,macomb,4,1
+171,entity_018_macomb_internal_medicine,internal medicine,42.53820112402456,-83.13588640638143,mi,macomb,5,2
+172,entity_018_macomb_internal_medicine,internal medicine,42.52580703605204,-83.00264895222338,mi,macomb,2,3
+173,entity_018_macomb_internal_medicine,internal medicine,42.590619611729686,-83.04812824051707,mi,macomb,2,3
+174,entity_018_macomb_internal_medicine,internal medicine,42.504606226999066,-83.08349812887833,mi,macomb,3,4
+175,entity_018_macomb_internal_medicine,internal medicine,42.63593756660146,-82.97727725969042,mi,macomb,4,3
+176,entity_018_macomb_internal_medicine,internal medicine,42.52336230389464,-83.03124277062469,mi,macomb,1,5
+177,entity_018_macomb_internal_medicine,internal medicine,42.633230072906656,-83.01788868847244,mi,macomb,3,5
+178,entity_018_macomb_internal_medicine,internal medicine,42.581655871220114,-83.00918710892299,mi,macomb,5,5
+179,entity_018_macomb_internal_medicine,internal medicine,42.76930939218446,-83.09100253200387,mi,macomb,3,5
+180,entity_018_macomb_internal_medicine,internal medicine,42.66305104810735,-83.01005767229648,mi,macomb,4,5
+181,entity_018_macomb_internal_medicine,internal medicine,42.51713941185063,-83.12173457461729,mi,macomb,2,5
+182,entity_018_macomb_internal_medicine,internal medicine,42.497308326705344,-82.99510319401386,mi,macomb,1,4
+183,entity_019_oakland_internal_medicine,internal medicine,42.27703452796231,-83.22106641716167,mi,oakland,3,4
+184,entity_019_oakland_internal_medicine,internal medicine,42.33857841187501,-83.34673225269296,mi,oakland,4,1
+185,entity_019_oakland_internal_medicine,internal medicine,42.296578751986985,-83.24790557729106,mi,oakland,4,5
+186,entity_019_oakland_internal_medicine,internal medicine,42.31509267176774,-83.29064961301792,mi,oakland,5,4
+187,entity_019_oakland_internal_medicine,internal medicine,42.28644571432574,-83.27180063364013,mi,oakland,3,5
+188,entity_019_oakland_internal_medicine,internal medicine,42.31684004695558,-83.35852207077978,mi,oakland,1,2
+189,entity_019_oakland_internal_medicine,internal medicine,42.31116992248368,-83.2621651005633,mi,oakland,3,4
+190,entity_019_oakland_internal_medicine,internal medicine,42.35618530797169,-83.327701493363,mi,oakland,1,5
+191,entity_019_oakland_internal_medicine,internal medicine,42.33798525056768,-83.36341447414866,mi,oakland,3,5
+192,entity_019_oakland_internal_medicine,internal medicine,42.36501265449213,-83.28411752795773,mi,oakland,2,1
+193,entity_020_oakland_endocrinology,endocrinology,42.42395604868688,-83.29004937951342,mi,oakland,3,4
+194,entity_020_oakland_endocrinology,endocrinology,42.50747209996389,-83.35242526610527,mi,oakland,2,4
+195,entity_020_oakland_endocrinology,endocrinology,42.38972058769107,-83.24730174655146,mi,oakland,5,5
+196,entity_020_oakland_endocrinology,endocrinology,42.435745200220175,-83.25881376129915,mi,oakland,1,3
+197,entity_020_oakland_endocrinology,endocrinology,42.450313620861046,-83.32889427289987,mi,oakland,3,5
+198,entity_020_oakland_endocrinology,endocrinology,42.43599026304006,-83.22816850735916,mi,oakland,3,5
+199,entity_020_oakland_endocrinology,endocrinology,42.37200473287013,-83.26707951322139,mi,oakland,2,4
+200,entity_020_oakland_endocrinology,endocrinology,42.39171534624744,-83.24277469740515,mi,oakland,5,5
+201,entity_020_oakland_endocrinology,endocrinology,42.353071633837715,-83.15070881567485,mi,oakland,2,2
+202,entity_020_oakland_endocrinology,endocrinology,42.40355526170958,-83.24763093974012,mi,oakland,4,1
+203,entity_020_oakland_endocrinology,endocrinology,42.41286918811173,-83.18025349665918,mi,oakland,4,4
+204,entity_020_oakland_endocrinology,endocrinology,42.524801158620264,-83.23817981370998,mi,oakland,2,4
+205,entity_020_oakland_endocrinology,endocrinology,42.461720919014546,-83.23742592848615,mi,oakland,5,3
+206,entity_020_oakland_endocrinology,endocrinology,42.50592888709991,-83.3060774936145,mi,oakland,4,1
+207,entity_020_oakland_endocrinology,endocrinology,42.381858986526645,-83.24070030499111,mi,oakland,2,4
+208,entity_021_macomb_endocrinology,endocrinology,42.28223208068562,-82.95456494660583,mi,macomb,1,3
+209,entity_021_macomb_endocrinology,endocrinology,42.38218202620262,-83.09903967363358,mi,macomb,4,3
+210,entity_021_macomb_endocrinology,endocrinology,42.24974473456435,-83.09451370614885,mi,macomb,4,5
+211,entity_021_macomb_endocrinology,endocrinology,42.34114869672807,-83.01557671494291,mi,macomb,3,2
+212,entity_021_macomb_endocrinology,endocrinology,42.32171709133854,-83.07311964239545,mi,macomb,1,1
+213,entity_021_macomb_endocrinology,endocrinology,42.25062160634552,-82.99312177764921,mi,macomb,1,1
+214,entity_022_oakland_gynecology,"gynecology, ob/gyn",42.338385763309205,-83.03255424847498,mi,oakland,2,2
+215,entity_022_oakland_gynecology,"gynecology, ob/gyn",42.36760984684579,-83.0229444999467,mi,oakland,4,5
+216,entity_022_oakland_gynecology,"gynecology, ob/gyn",42.31257620778012,-83.13762249526634,mi,oakland,5,2
+217,entity_022_oakland_gynecology,"gynecology, ob/gyn",42.34446666756867,-83.0132294053349,mi,oakland,4,3
+218,entity_022_oakland_gynecology,"gynecology, ob/gyn",42.283086257617136,-83.17681456895944,mi,oakland,4,3
+219,entity_022_oakland_gynecology,"gynecology, ob/gyn",42.32362619536264,-83.11039254832073,mi,oakland,4,3
+220,entity_022_oakland_gynecology,"gynecology, ob/gyn",42.378539033526636,-83.08731999569483,mi,oakland,4,3
+221,entity_022_oakland_gynecology,"gynecology, ob/gyn",42.29564819127202,-83.07269104406213,mi,oakland,4,4
+222,entity_022_oakland_gynecology,"gynecology, ob/gyn",42.37491247159439,-83.05361810509262,mi,oakland,3,5
+223,entity_023_oakland_endocrinology,endocrinology,42.534125089817074,-83.12542138869806,mi,oakland,1,5
+224,entity_023_oakland_endocrinology,endocrinology,42.53631456719222,-83.22383293279573,mi,oakland,3,2
+225,entity_023_oakland_endocrinology,endocrinology,42.50273334704555,-83.15834219266786,mi,oakland,2,5
+226,entity_023_oakland_endocrinology,endocrinology,42.538852376117234,-83.045374223546,mi,oakland,2,1
+227,entity_023_oakland_endocrinology,endocrinology,42.59839852971889,-83.17042089458513,mi,oakland,3,4
+228,entity_023_oakland_endocrinology,endocrinology,42.5857798167407,-83.1193897661328,mi,oakland,2,1
+229,entity_023_oakland_endocrinology,endocrinology,42.57667798112386,-83.15322206047465,mi,oakland,4,2
+230,entity_023_oakland_endocrinology,endocrinology,42.56591814854287,-83.04560122303438,mi,oakland,3,5
+231,entity_023_oakland_endocrinology,endocrinology,42.49929943641011,-83.12975356794225,mi,oakland,2,3
+232,entity_024_oakland_endocrinology,endocrinology,42.48460193197606,-83.13776901489165,mi,oakland,2,2
+233,entity_024_oakland_endocrinology,endocrinology,42.43963763748377,-83.28453238603424,mi,oakland,4,5
+234,entity_024_oakland_endocrinology,endocrinology,42.32962645114977,-83.15669563270107,mi,oakland,1,3
+235,entity_024_oakland_endocrinology,endocrinology,42.334803199602725,-83.23528472042246,mi,oakland,3,5
+236,entity_024_oakland_endocrinology,endocrinology,42.336115433101014,-83.17424730909686,mi,oakland,3,1
+237,entity_024_oakland_endocrinology,endocrinology,42.36274080865179,-83.27302555943106,mi,oakland,5,5
+238,entity_024_oakland_endocrinology,endocrinology,42.3561237872755,-83.16219678470716,mi,oakland,1,4
+239,entity_024_oakland_endocrinology,endocrinology,42.42415179613611,-83.24560564091402,mi,oakland,4,1
+240,entity_024_oakland_endocrinology,endocrinology,42.46562571571274,-83.12968966388821,mi,oakland,3,4
+241,entity_025_wayne_family_practice,family practice,42.340400605382484,-83.106138734326,mi,wayne,5,4
+242,entity_025_wayne_family_practice,family practice,42.311194829804364,-83.07578091758153,mi,wayne,4,1
+243,entity_025_wayne_family_practice,family practice,42.414602609302015,-83.09357931130825,mi,wayne,3,1
+244,entity_025_wayne_family_practice,family practice,42.36706873065148,-83.06633890450323,mi,wayne,4,2
+245,entity_025_wayne_family_practice,family practice,42.39396550650153,-83.05181049798618,mi,wayne,3,5
+246,entity_025_wayne_family_practice,family practice,42.43854503211477,-83.07544039673171,mi,wayne,1,4
+247,entity_025_wayne_family_practice,family practice,42.3586353254985,-82.9041978523697,mi,wayne,4,1
+248,entity_025_wayne_family_practice,family practice,42.34256732338751,-83.09492069391094,mi,wayne,5,1
+249,entity_025_wayne_family_practice,family practice,42.42267998394639,-83.01970236158674,mi,wayne,2,5
+250,entity_025_wayne_family_practice,family practice,42.406030580691706,-82.9433807181613,mi,wayne,5,2
+251,entity_025_wayne_family_practice,family practice,42.30148665817636,-83.08107117285377,mi,wayne,2,3
+252,entity_025_wayne_family_practice,family practice,42.3933395395316,-83.12089851931553,mi,wayne,5,1
+253,entity_025_wayne_family_practice,family practice,42.3553681722364,-82.8920614786337,mi,wayne,2,5
+254,entity_026_oakland_gynecology,"gynecology, ob/gyn",42.46825472038475,-83.15726690030476,mi,oakland,2,5
+255,entity_026_oakland_gynecology,"gynecology, ob/gyn",42.3664722928371,-83.13782718936888,mi,oakland,1,2
+256,entity_026_oakland_gynecology,"gynecology, ob/gyn",42.37712740311147,-83.22652349690762,mi,oakland,1,4
+257,entity_026_oakland_gynecology,"gynecology, ob/gyn",42.3353806117319,-83.15036547369273,mi,oakland,5,1
+258,entity_026_oakland_gynecology,"gynecology, ob/gyn",42.34651531062605,-83.15499236535264,mi,oakland,5,1
+259,entity_026_oakland_gynecology,"gynecology, ob/gyn",42.36471451685885,-83.2737975090918,mi,oakland,5,3
+260,entity_027_oakland_cardiology,cardiology,42.412732501189105,-83.07182021478998,mi,oakland,4,4
+261,entity_027_oakland_cardiology,cardiology,42.49313550162715,-83.10678741397825,mi,oakland,5,2
+262,entity_027_oakland_cardiology,cardiology,42.51149513724144,-83.09984763905867,mi,oakland,5,5
+263,entity_027_oakland_cardiology,cardiology,42.463227302262794,-83.16351708715291,mi,oakland,5,5
+264,entity_027_oakland_cardiology,cardiology,42.458242098696445,-83.05893391643718,mi,oakland,4,1
+265,entity_028_macomb_family_practice,family practice,42.44380552145086,-83.20546353268578,mi,macomb,4,2
+266,entity_028_macomb_family_practice,family practice,42.36982901122947,-83.12294340248609,mi,macomb,4,4
+267,entity_028_macomb_family_practice,family practice,42.444614577809375,-83.21418651998478,mi,macomb,3,3
+268,entity_028_macomb_family_practice,family practice,42.42988533136458,-83.15081565825368,mi,macomb,4,1
+269,entity_028_macomb_family_practice,family practice,42.46789094292703,-83.15979881284974,mi,macomb,4,1
+270,entity_028_macomb_family_practice,family practice,42.44850327414429,-83.21950845590553,mi,macomb,2,5
+271,entity_028_macomb_family_practice,family practice,42.56661102744855,-83.12515730378136,mi,macomb,5,3
+272,entity_028_macomb_family_practice,family practice,42.42537177668104,-83.21632387817021,mi,macomb,4,1
+273,entity_028_macomb_family_practice,family practice,42.516538177819434,-83.18461253347424,mi,macomb,3,1
+274,entity_028_macomb_family_practice,family practice,42.41962399427205,-83.18751623953105,mi,macomb,4,2
+275,entity_028_macomb_family_practice,family practice,42.47678233733115,-83.20926957498672,mi,macomb,5,3
+276,entity_028_macomb_family_practice,family practice,42.4804722010732,-83.14455491362177,mi,macomb,2,4
+277,entity_028_macomb_family_practice,family practice,42.526404138295646,-83.28323122932238,mi,macomb,5,5
+278,entity_028_macomb_family_practice,family practice,42.421180306054794,-83.22807843828876,mi,macomb,5,3
+279,entity_028_macomb_family_practice,family practice,42.48943528293195,-83.16402594675854,mi,macomb,3,3
+280,entity_029_oakland_family_practice,family practice,42.36045492995312,-83.12768141088854,mi,oakland,1,1
+281,entity_029_oakland_family_practice,family practice,42.31511341830979,-83.2175626800817,mi,oakland,4,4
+282,entity_029_oakland_family_practice,family practice,42.28997901000689,-83.14233061237219,mi,oakland,3,5
+283,entity_029_oakland_family_practice,family practice,42.230690233725824,-83.24168597486704,mi,oakland,2,2
+284,entity_029_oakland_family_practice,family practice,42.31640877617831,-83.19874000067304,mi,oakland,1,3
+285,entity_029_oakland_family_practice,family practice,42.26676277555487,-83.16439551000212,mi,oakland,5,4
+286,entity_029_oakland_family_practice,family practice,42.286064733620734,-83.16488097458436,mi,oakland,5,1
+287,entity_030_oakland_general_practice,general practice,42.30090797377491,-83.25379161759794,mi,oakland,2,4
+288,entity_030_oakland_general_practice,general practice,42.359938721378676,-83.24819705679492,mi,oakland,2,3
+289,entity_030_oakland_general_practice,general practice,42.42363349075476,-83.27531982330513,mi,oakland,3,3
+290,entity_030_oakland_general_practice,general practice,42.34029873294074,-83.24106588279481,mi,oakland,4,2
+291,entity_030_oakland_general_practice,general practice,42.3856774705822,-83.20182355966222,mi,oakland,2,5
+292,entity_030_oakland_general_practice,general practice,42.273977245549666,-83.27333992527961,mi,oakland,3,1
+293,entity_030_oakland_general_practice,general practice,42.277547055738445,-83.19696217955041,mi,oakland,4,1
+294,entity_030_oakland_general_practice,general practice,42.32374299224636,-83.24152258901974,mi,oakland,3,5
+295,entity_030_oakland_general_practice,general practice,42.29727440342896,-83.2246789914556,mi,oakland,4,3
+296,entity_031_wayne_internal_medicine,internal medicine,42.33949823316265,-82.90967680416426,mi,wayne,3,1
+297,entity_031_wayne_internal_medicine,internal medicine,42.39178204760734,-82.91949234279612,mi,wayne,4,5
+298,entity_031_wayne_internal_medicine,internal medicine,42.39718369818624,-82.91680316788394,mi,wayne,3,3
+299,entity_031_wayne_internal_medicine,internal medicine,42.42902831878022,-82.84314032458373,mi,wayne,1,5
+300,entity_031_wayne_internal_medicine,internal medicine,42.37241089506779,-82.97432329300788,mi,wayne,2,3
+301,entity_031_wayne_internal_medicine,internal medicine,42.33882372565685,-82.82722677354157,mi,wayne,2,2
+302,entity_031_wayne_internal_medicine,internal medicine,42.444292998945095,-82.905507615293,mi,wayne,2,5
+303,entity_031_wayne_internal_medicine,internal medicine,42.46194133532936,-82.85951405409168,mi,wayne,1,2
+304,entity_031_wayne_internal_medicine,internal medicine,42.480633623732864,-82.94983585858958,mi,wayne,4,5
+305,entity_031_wayne_internal_medicine,internal medicine,42.41697502893939,-82.9831295754388,mi,wayne,5,5
+306,entity_032_oakland_dermatology,dermatology,42.28593637772288,-83.05750515122057,mi,oakland,3,5
+307,entity_032_oakland_dermatology,dermatology,42.411061567704074,-83.05064695564627,mi,oakland,3,4
+308,entity_032_oakland_dermatology,dermatology,42.33889581053706,-83.06611967598387,mi,oakland,3,1
+309,entity_032_oakland_dermatology,dermatology,42.27065162801077,-83.17978402635511,mi,oakland,1,5
+310,entity_032_oakland_dermatology,dermatology,42.31433320940686,-83.09866356434543,mi,oakland,5,5
+311,entity_032_oakland_dermatology,dermatology,42.43381193271833,-83.09445293978175,mi,oakland,1,4
+312,entity_032_oakland_dermatology,dermatology,42.409997776525344,-83.10642640356791,mi,oakland,2,3
+313,entity_032_oakland_dermatology,dermatology,42.308626566360886,-83.10736691148742,mi,oakland,1,4
+314,entity_032_oakland_dermatology,dermatology,42.44047004838345,-83.0063716796157,mi,oakland,3,1
+315,entity_032_oakland_dermatology,dermatology,42.32447165067138,-83.0720913463761,mi,oakland,2,4
+316,entity_032_oakland_dermatology,dermatology,42.41606568843846,-83.0746608447228,mi,oakland,5,2
+317,entity_032_oakland_dermatology,dermatology,42.28187552406643,-82.98683245951072,mi,oakland,4,4
+318,entity_032_oakland_dermatology,dermatology,42.36677325062559,-83.14568883296518,mi,oakland,1,3
+319,entity_032_oakland_dermatology,dermatology,42.3756298737208,-83.0622466250512,mi,oakland,4,3
+320,entity_032_oakland_dermatology,dermatology,42.354009204557144,-82.97355642322525,mi,oakland,5,2
+321,entity_033_oakland_family_practice,family practice,42.51263789020845,-83.10798750707791,mi,oakland,4,2
+322,entity_033_oakland_family_practice,family practice,42.33929676707858,-83.15868210642192,mi,oakland,3,5
+323,entity_033_oakland_family_practice,family practice,42.37352347148167,-83.03042284271528,mi,oakland,2,5
+324,entity_033_oakland_family_practice,family practice,42.498823967861874,-83.05110615181754,mi,oakland,5,3
+325,entity_033_oakland_family_practice,family practice,42.47949882147799,-83.08746817757087,mi,oakland,2,3
+326,entity_033_oakland_family_practice,family practice,42.491419573825596,-83.11101549552336,mi,oakland,2,2
+327,entity_033_oakland_family_practice,family practice,42.46035091790828,-83.05775554146129,mi,oakland,1,5
+328,entity_033_oakland_family_practice,family practice,42.44921846596496,-83.18650010489056,mi,oakland,5,1
+329,entity_033_oakland_family_practice,family practice,42.3830693855251,-83.17936305357658,mi,oakland,5,2
+330,entity_033_oakland_family_practice,family practice,42.4130966099839,-83.10898476711286,mi,oakland,2,5
+331,entity_033_oakland_family_practice,family practice,42.447707658681416,-83.1204147092266,mi,oakland,4,1
+332,entity_033_oakland_family_practice,family practice,42.37317359273452,-83.0524801336625,mi,oakland,2,4
+333,entity_033_oakland_family_practice,family practice,42.37263072963814,-83.14587348503123,mi,oakland,4,2
+334,entity_033_oakland_family_practice,family practice,42.39475258616065,-83.10150569427641,mi,oakland,4,2
+335,entity_033_oakland_family_practice,family practice,42.355013191165746,-83.00288106081983,mi,oakland,4,4
+336,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.22148024859421,-83.26781824743983,mi,oakland,2,3
+337,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.23898812853557,-83.16732969899364,mi,oakland,3,5
+338,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.25700965880307,-83.21738514296167,mi,oakland,5,1
+339,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.1662620651749,-83.1029512836671,mi,oakland,3,4
+340,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.208186418411685,-83.20158219775782,mi,oakland,4,1
+341,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.218248164418014,-83.19746412743166,mi,oakland,4,3
+342,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.23171158374898,-83.20766102835996,mi,oakland,4,5
+343,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.15010518780668,-83.1506018610507,mi,oakland,1,3
+344,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.19178368798999,-83.14251554636358,mi,oakland,1,3
+345,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.19180037627244,-83.21205043855703,mi,oakland,3,4
+346,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.17572078855119,-83.21153764029073,mi,oakland,4,4
+347,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.10342986045745,-83.25781855280654,mi,oakland,1,3
+348,entity_034_oakland_gynecology,"gynecology, ob/gyn",42.19089941334117,-83.15796221191722,mi,oakland,5,5
+349,entity_035_oakland_family_practice,family practice,42.39834345287949,-83.03815871152096,mi,oakland,5,4
+350,entity_035_oakland_family_practice,family practice,42.481034232254785,-83.0727448892835,mi,oakland,4,5
+351,entity_035_oakland_family_practice,family practice,42.324275320427425,-83.12521885402293,mi,oakland,5,2
+352,entity_035_oakland_family_practice,family practice,42.38501703481979,-83.15002305822222,mi,oakland,1,5
+353,entity_035_oakland_family_practice,family practice,42.35402153223092,-83.05742309499523,mi,oakland,2,1
+354,entity_035_oakland_family_practice,family practice,42.34638978348842,-83.11629322503919,mi,oakland,5,5
+355,entity_035_oakland_family_practice,family practice,42.244143220680506,-83.1162067593451,mi,oakland,5,1
+356,entity_035_oakland_family_practice,family practice,42.34964090702653,-83.0735439545344,mi,oakland,4,3
+357,entity_035_oakland_family_practice,family practice,42.39295639025626,-83.10029454325203,mi,oakland,1,3
+358,entity_036_wayne_psychiatry,psychiatry,42.4071439160217,-83.06268240867395,mi,wayne,3,5
+359,entity_036_wayne_psychiatry,psychiatry,42.368133417907366,-82.97502479942293,mi,wayne,4,4
+360,entity_036_wayne_psychiatry,psychiatry,42.34422391553724,-83.10321173247421,mi,wayne,1,4
+361,entity_036_wayne_psychiatry,psychiatry,42.43867062506675,-83.02822235593413,mi,wayne,2,1
+362,entity_036_wayne_psychiatry,psychiatry,42.38876444535741,-82.99647648290717,mi,wayne,4,5
+363,entity_036_wayne_psychiatry,psychiatry,42.392553709310164,-83.0336767277439,mi,wayne,2,3
+364,entity_036_wayne_psychiatry,psychiatry,42.351775503973215,-82.96777855783166,mi,wayne,3,3
+365,entity_036_wayne_psychiatry,psychiatry,42.44000386694472,-83.00218980405343,mi,wayne,4,4
+366,entity_036_wayne_psychiatry,psychiatry,42.44501546574075,-83.06633824960414,mi,wayne,2,4
+367,entity_036_wayne_psychiatry,psychiatry,42.388988017664474,-83.08065934341057,mi,wayne,5,3
+368,entity_036_wayne_psychiatry,psychiatry,42.43147369751931,-83.11240200005754,mi,wayne,1,4
+369,entity_036_wayne_psychiatry,psychiatry,42.33167539000809,-83.09173527773973,mi,wayne,5,3
+370,entity_036_wayne_psychiatry,psychiatry,42.39718334460404,-83.01753221949141,mi,wayne,3,3
+371,entity_036_wayne_psychiatry,psychiatry,42.33104975865143,-83.00944367794813,mi,wayne,2,4
+372,entity_036_wayne_psychiatry,psychiatry,42.39725964926293,-83.02413259284656,mi,wayne,3,5
+373,entity_037_oakland_internal_medicine,internal medicine,42.43282766609997,-83.03020165395861,mi,oakland,2,1
+374,entity_037_oakland_internal_medicine,internal medicine,42.5341997712231,-83.04478509665594,mi,oakland,4,1
+375,entity_037_oakland_internal_medicine,internal medicine,42.51727407662642,-83.07209170629469,mi,oakland,3,3
+376,entity_037_oakland_internal_medicine,internal medicine,42.44357256856578,-83.05478606449638,mi,oakland,5,2
+377,entity_037_oakland_internal_medicine,internal medicine,42.438977485312456,-83.20823363492227,mi,oakland,3,4
+378,entity_038_wayne_cardiology,cardiology,42.252607480519615,-82.9233676246048,mi,wayne,1,2
+379,entity_038_wayne_cardiology,cardiology,42.22593411034953,-83.04813193411378,mi,wayne,5,1
+380,entity_038_wayne_cardiology,cardiology,42.27252851543774,-83.00970898670086,mi,wayne,4,2
+381,entity_038_wayne_cardiology,cardiology,42.3163930271853,-83.04936548659545,mi,wayne,4,2
+382,entity_038_wayne_cardiology,cardiology,42.3456309961088,-82.98025169848363,mi,wayne,4,2
+383,entity_038_wayne_cardiology,cardiology,42.3190357467618,-83.08068986657979,mi,wayne,1,3
+384,entity_038_wayne_cardiology,cardiology,42.23659067723757,-83.11680582975741,mi,wayne,5,5
+385,entity_038_wayne_cardiology,cardiology,42.264804509698095,-83.007553341943,mi,wayne,2,2
+386,entity_038_wayne_cardiology,cardiology,42.291561717365624,-83.10581226362244,mi,wayne,1,2
+387,entity_038_wayne_cardiology,cardiology,42.28500010816777,-83.08390545169556,mi,wayne,4,1
+388,entity_038_wayne_cardiology,cardiology,42.2335793086503,-82.99845379576539,mi,wayne,4,5
+389,entity_038_wayne_cardiology,cardiology,42.34658670828311,-82.97283973120445,mi,wayne,1,3
+390,entity_038_wayne_cardiology,cardiology,42.211676397596186,-83.00099682571764,mi,wayne,4,5
+391,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.54751057787902,-83.09682601239936,mi,oakland,5,3
+392,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.64678296880803,-82.98636280183709,mi,oakland,5,5
+393,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.63570626439711,-82.93573121426192,mi,oakland,4,5
+394,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.596031827507176,-83.0631760349525,mi,oakland,1,5
+395,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.59890309406201,-83.02959925842772,mi,oakland,3,2
+396,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.51426046500475,-82.95626537315584,mi,oakland,3,1
+397,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.581466666505634,-82.98320059231261,mi,oakland,5,3
+398,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.611734436523605,-83.02413151445123,mi,oakland,5,1
+399,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.551352535399445,-83.05468482139558,mi,oakland,5,2
+400,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.614986250711276,-82.99261698362282,mi,oakland,5,3
+401,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.61709888640298,-83.10800525622969,mi,oakland,1,1
+402,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.65044836600339,-83.03401456463462,mi,oakland,5,3
+403,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.53206724490974,-83.12358844280438,mi,oakland,4,5
+404,entity_039_oakland_gynecology,"gynecology, ob/gyn",42.544031409049246,-83.09918762974873,mi,oakland,5,3
+405,entity_040_macomb_endocrinology,endocrinology,42.48899764356949,-82.88430164868538,mi,macomb,1,2
+406,entity_040_macomb_endocrinology,endocrinology,42.48122657755748,-82.89357171147395,mi,macomb,2,3
+407,entity_040_macomb_endocrinology,endocrinology,42.500744273240144,-82.94177401148465,mi,macomb,3,3
+408,entity_040_macomb_endocrinology,endocrinology,42.56082662579751,-82.91896508975425,mi,macomb,3,5
+409,entity_040_macomb_endocrinology,endocrinology,42.49408143222614,-82.93144561963551,mi,macomb,4,1
+410,entity_040_macomb_endocrinology,endocrinology,42.53053677938061,-82.87736949262565,mi,macomb,1,1
+411,entity_040_macomb_endocrinology,endocrinology,42.52236490717779,-82.86721695855249,mi,macomb,5,4
+412,entity_040_macomb_endocrinology,endocrinology,42.53575992201267,-82.81477254073378,mi,macomb,2,3
+413,entity_040_macomb_endocrinology,endocrinology,42.607755037701175,-82.94719448224032,mi,macomb,2,2
+414,entity_040_macomb_endocrinology,endocrinology,42.47454890590026,-82.91423033855747,mi,macomb,4,3
+415,entity_040_macomb_endocrinology,endocrinology,42.512953310116984,-82.91452669021484,mi,macomb,4,5
+416,entity_040_macomb_endocrinology,endocrinology,42.498895966816946,-82.90503329958784,mi,macomb,5,3
+417,entity_041_wayne_family_practice,family practice,42.17690269893799,-83.22476574546728,mi,wayne,1,1
+418,entity_041_wayne_family_practice,family practice,42.10222045189241,-83.14500547354811,mi,wayne,3,4
+419,entity_041_wayne_family_practice,family practice,42.16241601174952,-83.1507639439165,mi,wayne,5,5
+420,entity_041_wayne_family_practice,family practice,42.2177213360881,-83.12884036118848,mi,wayne,1,4
+421,entity_041_wayne_family_practice,family practice,42.111103903313555,-83.19078461541334,mi,wayne,3,5
+422,entity_041_wayne_family_practice,family practice,42.18544183648835,-83.21129286112821,mi,wayne,1,4
+423,entity_041_wayne_family_practice,family practice,42.09327376489701,-83.08333853676326,mi,wayne,5,3
+424,entity_041_wayne_family_practice,family practice,42.19713139188055,-83.22180957704208,mi,wayne,5,4
+425,entity_041_wayne_family_practice,family practice,42.18086700927849,-83.18851908400944,mi,wayne,2,3
+426,entity_041_wayne_family_practice,family practice,42.21622288050433,-83.24558752576954,mi,wayne,2,5
+427,entity_041_wayne_family_practice,family practice,42.21757358994033,-83.2055818846577,mi,wayne,5,3
+428,entity_041_wayne_family_practice,family practice,42.27592112219211,-83.05823900182222,mi,wayne,3,5
+429,entity_042_oakland_general_practice,general practice,42.2386265917742,-83.08785772097835,mi,oakland,3,3
+430,entity_042_oakland_general_practice,general practice,42.20254489875014,-83.29941101860894,mi,oakland,5,3
+431,entity_042_oakland_general_practice,general practice,42.290204508805814,-83.25229320124903,mi,oakland,1,5
+432,entity_042_oakland_general_practice,general practice,42.137950611825,-83.15458863625439,mi,oakland,5,5
+433,entity_042_oakland_general_practice,general practice,42.26921303484444,-83.15928295217557,mi,oakland,4,2
+434,entity_042_oakland_general_practice,general practice,42.18794179748934,-83.18747769394314,mi,oakland,4,2
+435,entity_042_oakland_general_practice,general practice,42.283135674693305,-83.20888395210731,mi,oakland,5,1
+436,entity_042_oakland_general_practice,general practice,42.28653511433713,-83.12511802354939,mi,oakland,4,2
+437,entity_042_oakland_general_practice,general practice,42.238089151622844,-83.15779843133355,mi,oakland,5,5
+438,entity_042_oakland_general_practice,general practice,42.35607085148762,-83.22398394107654,mi,oakland,1,2
+439,entity_042_oakland_general_practice,general practice,42.20322304457409,-83.18287056214739,mi,oakland,4,5
+440,entity_042_oakland_general_practice,general practice,42.17732997704193,-83.0877891114871,mi,oakland,4,5
+441,entity_042_oakland_general_practice,general practice,42.24129698194357,-83.13624275408027,mi,oakland,3,5
+442,entity_043_oakland_family_practice,family practice,42.51028689427252,-83.13478454062411,mi,oakland,3,2
+443,entity_043_oakland_family_practice,family practice,42.35654279892073,-83.13765349671507,mi,oakland,4,3
+444,entity_043_oakland_family_practice,family practice,42.26938374712627,-83.12705673073398,mi,oakland,3,3
+445,entity_043_oakland_family_practice,family practice,42.431949196921835,-83.0316787809993,mi,oakland,4,4
+446,entity_043_oakland_family_practice,family practice,42.42958507508763,-83.1967973230009,mi,oakland,2,3
+447,entity_043_oakland_family_practice,family practice,42.49812258673385,-83.05118372246888,mi,oakland,1,3
+448,entity_043_oakland_family_practice,family practice,42.44266390109962,-83.11731563384862,mi,oakland,4,2
+449,entity_043_oakland_family_practice,family practice,42.396237156244794,-83.0243628862248,mi,oakland,5,3
+450,entity_044_wayne_family_practice,family practice,42.35333759591456,-83.09430068522919,mi,wayne,2,1
+451,entity_044_wayne_family_practice,family practice,42.35992671315035,-83.0478730129424,mi,wayne,4,1
+452,entity_044_wayne_family_practice,family practice,42.312344503486926,-83.09892483519613,mi,wayne,5,2
+453,entity_044_wayne_family_practice,family practice,42.226258289690556,-83.00968185274537,mi,wayne,4,4
+454,entity_044_wayne_family_practice,family practice,42.27461109370455,-83.14233523780364,mi,wayne,3,3
+455,entity_044_wayne_family_practice,family practice,42.31988403848497,-83.0572031292224,mi,wayne,1,5
+456,entity_044_wayne_family_practice,family practice,42.33286981970741,-82.99282965662938,mi,wayne,1,2
+457,entity_044_wayne_family_practice,family practice,42.240813408883575,-83.02720095914958,mi,wayne,1,4
+458,entity_044_wayne_family_practice,family practice,42.33132340095465,-83.10543318570218,mi,wayne,3,1
+459,entity_044_wayne_family_practice,family practice,42.38840609186752,-83.07046495164843,mi,wayne,1,3
+460,entity_044_wayne_family_practice,family practice,42.29135160212167,-82.92744960584083,mi,wayne,5,5
+461,entity_044_wayne_family_practice,family practice,42.20572030120472,-83.06971838140373,mi,wayne,5,4
+462,entity_044_wayne_family_practice,family practice,42.310731591456076,-82.98421590581589,mi,wayne,3,2
+463,entity_044_wayne_family_practice,family practice,42.31518293314258,-83.14600856446263,mi,wayne,2,1
+464,entity_045_macomb_internal_medicine,internal medicine,42.45183134927926,-83.02774642835885,mi,macomb,4,4
+465,entity_045_macomb_internal_medicine,internal medicine,42.386202256727024,-83.11765727897098,mi,macomb,1,2
+466,entity_045_macomb_internal_medicine,internal medicine,42.463993477737276,-83.12215645613506,mi,macomb,2,1
+467,entity_045_macomb_internal_medicine,internal medicine,42.404922149563,-83.07905524530021,mi,macomb,3,3
+468,entity_045_macomb_internal_medicine,internal medicine,42.38172059947331,-83.03974082309631,mi,macomb,1,3
+469,entity_045_macomb_internal_medicine,internal medicine,42.3637021161306,-83.17878949621499,mi,macomb,1,1
+470,entity_045_macomb_internal_medicine,internal medicine,42.37860084317472,-83.10925230523857,mi,macomb,5,3
+471,entity_045_macomb_internal_medicine,internal medicine,42.38125998745282,-83.18199998857447,mi,macomb,3,3
+472,entity_045_macomb_internal_medicine,internal medicine,42.380969604226536,-83.13880971304185,mi,macomb,2,4
+473,entity_046_wayne_general_practice,general practice,42.3065757891789,-83.05505864285281,mi,wayne,2,2
+474,entity_046_wayne_general_practice,general practice,42.20622251948006,-83.07218302875243,mi,wayne,1,5
+475,entity_046_wayne_general_practice,general practice,42.16107836313692,-82.98561404485076,mi,wayne,1,5
+476,entity_046_wayne_general_practice,general practice,42.306287473491984,-82.95035061040298,mi,wayne,5,2
+477,entity_046_wayne_general_practice,general practice,42.20917731116098,-83.0237926003281,mi,wayne,3,5
+478,entity_046_wayne_general_practice,general practice,42.16422259772147,-82.98424257423409,mi,wayne,5,4
+479,entity_046_wayne_general_practice,general practice,42.28500888287319,-82.97891004923868,mi,wayne,1,4
+480,entity_046_wayne_general_practice,general practice,42.269749760845094,-82.97302714276879,mi,wayne,5,1
+481,entity_046_wayne_general_practice,general practice,42.165053511570726,-83.03821208477926,mi,wayne,3,1
+482,entity_046_wayne_general_practice,general practice,42.161664254958396,-82.95523177394058,mi,wayne,2,5
+483,entity_046_wayne_general_practice,general practice,42.281810835381876,-82.98797511740105,mi,wayne,1,5
+484,entity_046_wayne_general_practice,general practice,42.35143572127987,-83.01553632240127,mi,wayne,1,4
+485,entity_046_wayne_general_practice,general practice,42.2850006949233,-83.00107061810456,mi,wayne,2,4
+486,entity_046_wayne_general_practice,general practice,42.160510201649096,-82.93648461321106,mi,wayne,4,4
+487,entity_047_oakland_family_practice,family practice,42.436188049295,-83.19963806358896,mi,oakland,5,4
+488,entity_047_oakland_family_practice,family practice,42.340790182632624,-83.19484445104828,mi,oakland,2,1
+489,entity_047_oakland_family_practice,family practice,42.42551422566583,-83.3187520838933,mi,oakland,4,5
+490,entity_047_oakland_family_practice,family practice,42.376750597838914,-83.15789933616394,mi,oakland,2,2
+491,entity_047_oakland_family_practice,family practice,42.39198884983625,-83.17319638482104,mi,oakland,2,1
+492,entity_047_oakland_family_practice,family practice,42.49210009576642,-83.16553586094174,mi,oakland,5,1
+493,entity_047_oakland_family_practice,family practice,42.42123001926792,-83.16167465652532,mi,oakland,5,1
+494,entity_047_oakland_family_practice,family practice,42.34966417565726,-83.1556526278317,mi,oakland,1,2
+495,entity_047_oakland_family_practice,family practice,42.417123213016026,-83.23094122661703,mi,oakland,2,5
+496,entity_047_oakland_family_practice,family practice,42.44052168922431,-83.08258140317082,mi,oakland,1,2
+497,entity_047_oakland_family_practice,family practice,42.37882943166834,-83.18131694812513,mi,oakland,5,3
+498,entity_047_oakland_family_practice,family practice,42.344085527964296,-83.22055694780862,mi,oakland,3,2
+499,entity_047_oakland_family_practice,family practice,42.411251360179705,-83.15395857529917,mi,oakland,5,2
+500,entity_047_oakland_family_practice,family practice,42.3857961106022,-83.15957541053344,mi,oakland,5,5
+501,entity_047_oakland_family_practice,family practice,42.50028027291601,-83.25583755389319,mi,oakland,4,5
+502,entity_048_oakland_family_practice,family practice,42.51116803096914,-83.23552806014862,mi,oakland,4,4
+503,entity_048_oakland_family_practice,family practice,42.5301537199724,-83.15365007457387,mi,oakland,5,4
+504,entity_048_oakland_family_practice,family practice,42.503422497778374,-83.15715214446365,mi,oakland,2,4
+505,entity_048_oakland_family_practice,family practice,42.556672275992554,-83.22563714707753,mi,oakland,4,5
+506,entity_048_oakland_family_practice,family practice,42.452690040415554,-83.20211389735904,mi,oakland,3,2
+507,entity_048_oakland_family_practice,family practice,42.49158969231093,-83.17505749977585,mi,oakland,4,3
+508,entity_048_oakland_family_practice,family practice,42.568517504982296,-83.14875644211999,mi,oakland,2,1
+509,entity_048_oakland_family_practice,family practice,42.49273548121471,-83.11850000512916,mi,oakland,5,1
+510,entity_048_oakland_family_practice,family practice,42.524025683130894,-83.21585085995368,mi,oakland,5,5
+511,entity_048_oakland_family_practice,family practice,42.508438796478586,-83.15932932958698,mi,oakland,3,3
+512,entity_049_wayne_internal_medicine,internal medicine,42.41792671918999,-83.1095865432825,mi,wayne,2,5
+513,entity_049_wayne_internal_medicine,internal medicine,42.34644162693556,-83.15758813855287,mi,wayne,2,5
+514,entity_049_wayne_internal_medicine,internal medicine,42.34309585529235,-83.07270341180637,mi,wayne,4,5
+515,entity_049_wayne_internal_medicine,internal medicine,42.33531877677338,-83.14396883093113,mi,wayne,3,5
+516,entity_049_wayne_internal_medicine,internal medicine,42.40233559526573,-83.1470454717175,mi,wayne,4,3
+517,entity_049_wayne_internal_medicine,internal medicine,42.40215458217347,-83.13410338968245,mi,wayne,4,1
+518,entity_049_wayne_internal_medicine,internal medicine,42.328168683934244,-83.12297059930384,mi,wayne,2,1
+519,entity_049_wayne_internal_medicine,internal medicine,42.352934364369894,-82.99287476027175,mi,wayne,5,4
+520,entity_050_oakland_family_practice,family practice,42.404707418729686,-82.98369106259311,mi,oakland,3,3
+521,entity_050_oakland_family_practice,family practice,42.40786629766929,-83.10461444367503,mi,oakland,4,4
+522,entity_050_oakland_family_practice,family practice,42.44675573872186,-82.96939028269766,mi,oakland,2,2
+523,entity_050_oakland_family_practice,family practice,42.39227702266343,-83.10378865377206,mi,oakland,5,1
+524,entity_050_oakland_family_practice,family practice,42.308519082045414,-83.06123561001284,mi,oakland,1,1
+525,entity_050_oakland_family_practice,family practice,42.407649852151714,-83.09826266612977,mi,oakland,2,1
+526,entity_050_oakland_family_practice,family practice,42.401209233459376,-83.05344370013134,mi,oakland,5,4
+527,entity_050_oakland_family_practice,family practice,42.35453004932656,-82.99732175884328,mi,oakland,5,4
+528,entity_050_oakland_family_practice,family practice,42.398206021824684,-83.0544078524654,mi,oakland,5,5
+529,entity_050_oakland_family_practice,family practice,42.3952158099802,-83.04205592774503,mi,oakland,3,5
+530,entity_051_oakland_family_practice,family practice,42.2662346977934,-82.96891288488375,mi,oakland,5,2
+531,entity_051_oakland_family_practice,family practice,42.222093512440615,-83.00046568815857,mi,oakland,3,3
+532,entity_051_oakland_family_practice,family practice,42.212687256127516,-83.01990329677982,mi,oakland,3,4
+533,entity_051_oakland_family_practice,family practice,42.18205443356265,-83.0603777669054,mi,oakland,2,3
+534,entity_051_oakland_family_practice,family practice,42.179078769135415,-83.15870513897903,mi,oakland,1,1
+535,entity_051_oakland_family_practice,family practice,42.17785975245762,-83.04260989159133,mi,oakland,4,1
+536,entity_051_oakland_family_practice,family practice,42.167282412769445,-83.12887976852122,mi,oakland,1,4
+537,entity_051_oakland_family_practice,family practice,42.258715364339075,-83.12931317148393,mi,oakland,3,5
+538,entity_051_oakland_family_practice,family practice,42.35175539710686,-83.08904936361999,mi,oakland,5,1
+539,entity_051_oakland_family_practice,family practice,42.23179193561402,-82.9631601472981,mi,oakland,5,4
+540,entity_051_oakland_family_practice,family practice,42.20314241460966,-82.95732545041277,mi,oakland,3,5
+541,entity_051_oakland_family_practice,family practice,42.20623255873701,-83.07491336676168,mi,oakland,3,1
+542,entity_051_oakland_family_practice,family practice,42.282708627554385,-83.08583030074253,mi,oakland,4,1
+543,entity_051_oakland_family_practice,family practice,42.198521272310636,-83.0085302240001,mi,oakland,5,4
+544,entity_051_oakland_family_practice,family practice,42.19055184488002,-83.12580874074031,mi,oakland,4,2
+545,entity_052_macomb_psychiatry,psychiatry,42.55760520541853,-83.11274538936155,mi,macomb,1,3
+546,entity_052_macomb_psychiatry,psychiatry,42.473438378848584,-83.17601144841515,mi,macomb,5,4
+547,entity_052_macomb_psychiatry,psychiatry,42.571497107282056,-83.14230133336963,mi,macomb,3,4
+548,entity_052_macomb_psychiatry,psychiatry,42.48108630400128,-83.13091023840724,mi,macomb,4,4
+549,entity_052_macomb_psychiatry,psychiatry,42.553980949362284,-83.07262368470629,mi,macomb,4,1
+550,entity_052_macomb_psychiatry,psychiatry,42.53370470336563,-83.17511068083714,mi,macomb,2,1
+551,entity_052_macomb_psychiatry,psychiatry,42.55307528999762,-83.11941189747175,mi,macomb,2,4
+552,entity_052_macomb_psychiatry,psychiatry,42.518240854878705,-83.11199521345165,mi,macomb,1,3
+553,entity_052_macomb_psychiatry,psychiatry,42.44830889675635,-83.10487465102757,mi,macomb,1,2
+554,entity_052_macomb_psychiatry,psychiatry,42.573203310681734,-83.1059921897521,mi,macomb,5,5
+555,entity_052_macomb_psychiatry,psychiatry,42.50461942021356,-83.13550033167556,mi,macomb,1,3
+556,entity_052_macomb_psychiatry,psychiatry,42.464366846721,-83.15619789723878,mi,macomb,3,4
+557,entity_052_macomb_psychiatry,psychiatry,42.579418311986124,-83.1296741477822,mi,macomb,1,5
+558,entity_053_wayne_cardiology,cardiology,42.298036793354626,-83.10553473754538,mi,wayne,2,1
+559,entity_053_wayne_cardiology,cardiology,42.3226971938362,-83.10991989332932,mi,wayne,3,4
+560,entity_053_wayne_cardiology,cardiology,42.31237142818737,-83.19112378969055,mi,wayne,2,4
+561,entity_053_wayne_cardiology,cardiology,42.275305728875885,-83.16312105902496,mi,wayne,1,2
+562,entity_053_wayne_cardiology,cardiology,42.2616753600113,-83.02999369168494,mi,wayne,3,5
+563,entity_053_wayne_cardiology,cardiology,42.23020492161745,-83.07659109619601,mi,wayne,4,3
+564,entity_053_wayne_cardiology,cardiology,42.21830545639003,-83.10545998221562,mi,wayne,5,2
+565,entity_054_oakland_internal_medicine,internal medicine,42.30522069228417,-83.11726098983732,mi,oakland,4,5
+566,entity_054_oakland_internal_medicine,internal medicine,42.349262148067936,-83.1869320687339,mi,oakland,3,4
+567,entity_054_oakland_internal_medicine,internal medicine,42.263708418053795,-83.05644678608878,mi,oakland,2,5
+568,entity_054_oakland_internal_medicine,internal medicine,42.37188946198229,-83.14396160124265,mi,oakland,5,1
+569,entity_054_oakland_internal_medicine,internal medicine,42.393634423129534,-83.15961256041452,mi,oakland,2,4
+570,entity_054_oakland_internal_medicine,internal medicine,42.36824216810776,-83.23354534135034,mi,oakland,1,4
+571,entity_054_oakland_internal_medicine,internal medicine,42.32766456435156,-83.16765108892902,mi,oakland,3,2
+572,entity_054_oakland_internal_medicine,internal medicine,42.33991362566844,-83.11449312244326,mi,oakland,4,4
+573,entity_055_wayne_general_practice,general practice,42.12933112927151,-83.09413821787778,mi,wayne,4,5
+574,entity_055_wayne_general_practice,general practice,42.36967271354437,-83.05937145974487,mi,wayne,5,5
+575,entity_055_wayne_general_practice,general practice,42.22810358353975,-83.10554806125838,mi,wayne,2,3
+576,entity_055_wayne_general_practice,general practice,42.27627634524781,-83.02989754798034,mi,wayne,5,4
+577,entity_055_wayne_general_practice,general practice,42.28562940488393,-83.09875738426237,mi,wayne,4,1
+578,entity_055_wayne_general_practice,general practice,42.28032681409226,-83.08690359275631,mi,wayne,5,5
+579,entity_055_wayne_general_practice,general practice,42.170450376288834,-83.11664947957793,mi,wayne,2,4
+580,entity_055_wayne_general_practice,general practice,42.20250976296566,-83.04981888197815,mi,wayne,5,5
+581,entity_055_wayne_general_practice,general practice,42.34350984573363,-82.94797704897621,mi,wayne,4,1
+582,entity_055_wayne_general_practice,general practice,42.21003236657192,-82.9814898094546,mi,wayne,1,1
+583,entity_055_wayne_general_practice,general practice,42.28129410823782,-83.16005907229803,mi,wayne,3,3
+584,entity_055_wayne_general_practice,general practice,42.19338191603138,-83.01644528362502,mi,wayne,5,4
+585,entity_055_wayne_general_practice,general practice,42.22859610927058,-83.07098990045917,mi,wayne,4,3
+586,entity_055_wayne_general_practice,general practice,42.25551205825209,-83.08327276354143,mi,wayne,1,1
+587,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.443458273783286,-83.38553876083681,mi,oakland,5,2
+588,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.42137327991079,-83.27937548632669,mi,oakland,4,2
+589,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.46788901567934,-83.3927459114363,mi,oakland,2,4
+590,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.382266183560866,-83.27553384127975,mi,oakland,2,4
+591,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.40553372864351,-83.35257502391217,mi,oakland,2,2
+592,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.433238639754734,-83.24865153368731,mi,oakland,1,5
+593,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.528412424927204,-83.26492231698646,mi,oakland,2,3
+594,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.421644585819095,-83.27629294734805,mi,oakland,3,4
+595,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.37674968674539,-83.3377792355271,mi,oakland,5,4
+596,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.396170413774875,-83.36821632402527,mi,oakland,3,3
+597,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.48619767677717,-83.38260569664311,mi,oakland,3,5
+598,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.384053221187756,-83.36548705440627,mi,oakland,3,1
+599,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.44884451202587,-83.30053810218693,mi,oakland,3,2
+600,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.39513285311177,-83.3289479559781,mi,oakland,2,5
+601,entity_056_oakland_orthopedic_surgery,orthopedic surgery,42.42318408319905,-83.30401908106788,mi,oakland,5,2
+602,entity_057_macomb_family_practice,family practice,42.55840417438574,-83.00131146229127,mi,macomb,3,1
+603,entity_057_macomb_family_practice,family practice,42.541431285314744,-83.00316032011254,mi,macomb,4,5
+604,entity_057_macomb_family_practice,family practice,42.51581245169134,-83.0083378153757,mi,macomb,4,4
+605,entity_057_macomb_family_practice,family practice,42.560799418051346,-83.05881443022675,mi,macomb,2,1
+606,entity_057_macomb_family_practice,family practice,42.492505806189705,-83.04194588992979,mi,macomb,2,3
+607,entity_057_macomb_family_practice,family practice,42.609157314984394,-82.99906190575531,mi,macomb,3,2
+608,entity_057_macomb_family_practice,family practice,42.58661663207015,-83.0697124703237,mi,macomb,4,5
+609,entity_057_macomb_family_practice,family practice,42.5091688423103,-83.01076495014024,mi,macomb,3,5
+610,entity_057_macomb_family_practice,family practice,42.59546446547474,-83.04916767136737,mi,macomb,1,4
+611,entity_058_macomb_internal_medicine,internal medicine,42.65085130717697,-83.01166261286811,mi,macomb,1,4
+612,entity_058_macomb_internal_medicine,internal medicine,42.64248897264797,-82.87040280868563,mi,macomb,1,4
+613,entity_058_macomb_internal_medicine,internal medicine,42.66705413982884,-82.9883406144965,mi,macomb,2,2
+614,entity_058_macomb_internal_medicine,internal medicine,42.67527831022601,-83.03142256005782,mi,macomb,3,5
+615,entity_058_macomb_internal_medicine,internal medicine,42.6302595367253,-82.9919436070154,mi,macomb,2,2
+616,entity_058_macomb_internal_medicine,internal medicine,42.6856580036748,-83.05298693359036,mi,macomb,5,3
+617,entity_058_macomb_internal_medicine,internal medicine,42.58448069634939,-82.9832042843164,mi,macomb,2,3
+618,entity_058_macomb_internal_medicine,internal medicine,42.691740062917894,-82.97510177566402,mi,macomb,5,3
+619,entity_058_macomb_internal_medicine,internal medicine,42.707927644666334,-82.98733683661554,mi,macomb,1,2
+620,entity_058_macomb_internal_medicine,internal medicine,42.7358652644328,-82.98996909963805,mi,macomb,1,3
+621,entity_058_macomb_internal_medicine,internal medicine,42.66797121561998,-82.98894307294196,mi,macomb,2,2
+622,entity_059_wayne_psychiatry,psychiatry,42.26517044616523,-83.21549025751794,mi,wayne,3,4
+623,entity_059_wayne_psychiatry,psychiatry,42.31662803652269,-83.20583824484521,mi,wayne,1,4
+624,entity_059_wayne_psychiatry,psychiatry,42.290472121022546,-83.22378838190595,mi,wayne,3,4
+625,entity_059_wayne_psychiatry,psychiatry,42.37301864450954,-83.23352416980006,mi,wayne,1,1
+626,entity_059_wayne_psychiatry,psychiatry,42.32403515863537,-83.27481362030024,mi,wayne,3,1
+627,entity_059_wayne_psychiatry,psychiatry,42.34490694049208,-83.26812434518394,mi,wayne,4,2
+628,entity_059_wayne_psychiatry,psychiatry,42.28652595082279,-83.21836786752318,mi,wayne,3,3
+629,entity_059_wayne_psychiatry,psychiatry,42.30536168249865,-83.2275817151202,mi,wayne,4,3
+630,entity_060_macomb_gynecology,"gynecology, ob/gyn",42.61857984021448,-82.97152336732927,mi,macomb,2,4
+631,entity_060_macomb_gynecology,"gynecology, ob/gyn",42.49420600074874,-82.93615759235122,mi,macomb,4,2
+632,entity_060_macomb_gynecology,"gynecology, ob/gyn",42.75304431964219,-82.98095802279798,mi,macomb,3,2
+633,entity_060_macomb_gynecology,"gynecology, ob/gyn",42.71556954194076,-83.0505790149329,mi,macomb,1,3
+634,entity_060_macomb_gynecology,"gynecology, ob/gyn",42.643390470412484,-82.92977744355285,mi,macomb,2,1
+635,entity_061_oakland_cardiology,cardiology,42.38704775465757,-83.11544395057665,mi,oakland,1,2
+636,entity_061_oakland_cardiology,cardiology,42.30807063598242,-83.16855786584212,mi,oakland,4,1
+637,entity_061_oakland_cardiology,cardiology,42.40423407210673,-83.13262758835648,mi,oakland,1,4
+638,entity_061_oakland_cardiology,cardiology,42.3387857191527,-83.18845053714968,mi,oakland,2,4
+639,entity_061_oakland_cardiology,cardiology,42.43506841209276,-83.08675604950716,mi,oakland,1,3
+640,entity_061_oakland_cardiology,cardiology,42.33002458981028,-83.10377363082212,mi,oakland,4,2
+641,entity_061_oakland_cardiology,cardiology,42.31106755399226,-83.19335271523767,mi,oakland,1,5
+642,entity_061_oakland_cardiology,cardiology,42.29512727421259,-83.16153493847447,mi,oakland,2,4
+643,entity_062_oakland_psychiatry,psychiatry,42.347750626062385,-83.3657570135412,mi,oakland,2,1
+644,entity_062_oakland_psychiatry,psychiatry,42.40991182509805,-83.34635981737031,mi,oakland,1,5
+645,entity_062_oakland_psychiatry,psychiatry,42.3822147429464,-83.37591675938305,mi,oakland,4,3
+646,entity_062_oakland_psychiatry,psychiatry,42.39767527120781,-83.36622775315965,mi,oakland,1,2
+647,entity_062_oakland_psychiatry,psychiatry,42.324131488435135,-83.35203133341645,mi,oakland,5,3
+648,entity_062_oakland_psychiatry,psychiatry,42.401906103794225,-83.40505498067226,mi,oakland,3,2
+649,entity_062_oakland_psychiatry,psychiatry,42.32873404230269,-83.33638781723927,mi,oakland,4,3
+650,entity_062_oakland_psychiatry,psychiatry,42.334919670874704,-83.39928373571695,mi,oakland,2,4
+651,entity_062_oakland_psychiatry,psychiatry,42.360050176130386,-83.30534078353956,mi,oakland,5,1
+652,entity_062_oakland_psychiatry,psychiatry,42.252321498619715,-83.35412510791066,mi,oakland,3,3
+653,entity_062_oakland_psychiatry,psychiatry,42.45511059579671,-83.25652087985137,mi,oakland,5,4
+654,entity_062_oakland_psychiatry,psychiatry,42.337780167452756,-83.2730288315678,mi,oakland,4,1
+655,entity_062_oakland_psychiatry,psychiatry,42.40663981422033,-83.32778876032978,mi,oakland,3,2
+656,entity_062_oakland_psychiatry,psychiatry,42.405154623083355,-83.32537263750402,mi,oakland,4,5
+657,entity_062_oakland_psychiatry,psychiatry,42.370100283746424,-83.25285046434466,mi,oakland,4,4
+658,entity_063_macomb_internal_medicine,internal medicine,42.41482129765532,-83.04278173433946,mi,macomb,5,2
+659,entity_063_macomb_internal_medicine,internal medicine,42.45089657841352,-83.08987686397668,mi,macomb,3,4
+660,entity_063_macomb_internal_medicine,internal medicine,42.34955737501412,-83.12906863903423,mi,macomb,1,3
+661,entity_063_macomb_internal_medicine,internal medicine,42.39657607334597,-83.16194372269479,mi,macomb,2,1
+662,entity_063_macomb_internal_medicine,internal medicine,42.426159616647624,-82.97158079379065,mi,macomb,1,4
+663,entity_063_macomb_internal_medicine,internal medicine,42.40941090332386,-83.09611666077886,mi,macomb,2,1
+664,entity_063_macomb_internal_medicine,internal medicine,42.449295829138855,-83.08304813269987,mi,macomb,1,2
+665,entity_063_macomb_internal_medicine,internal medicine,42.3760915247539,-83.0841677736362,mi,macomb,5,3
+666,entity_063_macomb_internal_medicine,internal medicine,42.43520084587168,-83.06262172096588,mi,macomb,3,1
+667,entity_063_macomb_internal_medicine,internal medicine,42.42385546277812,-83.09730274054276,mi,macomb,4,3
+668,entity_063_macomb_internal_medicine,internal medicine,42.3835972093119,-83.09103960926386,mi,macomb,5,1
+669,entity_063_macomb_internal_medicine,internal medicine,42.36244535651297,-83.08376044802502,mi,macomb,1,4
+670,entity_063_macomb_internal_medicine,internal medicine,42.441382358439995,-83.10856523844494,mi,macomb,2,3
+671,entity_063_macomb_internal_medicine,internal medicine,42.437697637771535,-83.19006269926166,mi,macomb,1,2
+672,entity_063_macomb_internal_medicine,internal medicine,42.42200930029306,-83.088787469966,mi,macomb,1,2
+673,entity_064_wayne_general_practice,general practice,42.37906199984567,-83.1274489246096,mi,wayne,4,2
+674,entity_064_wayne_general_practice,general practice,42.34343999885779,-83.07745140868775,mi,wayne,3,3
+675,entity_064_wayne_general_practice,general practice,42.395975839175925,-83.18195658094376,mi,wayne,1,5
+676,entity_064_wayne_general_practice,general practice,42.3584380451433,-83.1387164352533,mi,wayne,2,5
+677,entity_064_wayne_general_practice,general practice,42.48932757161036,-83.1386012513631,mi,wayne,1,4
+678,entity_064_wayne_general_practice,general practice,42.42346398978546,-83.18840796953981,mi,wayne,3,3
+679,entity_064_wayne_general_practice,general practice,42.41335564835011,-83.09561049774854,mi,wayne,3,2
+680,entity_064_wayne_general_practice,general practice,42.34342417452317,-83.03951277739822,mi,wayne,5,2
+681,entity_064_wayne_general_practice,general practice,42.30084812889737,-83.10910130422035,mi,wayne,4,2
+682,entity_064_wayne_general_practice,general practice,42.35914424678462,-83.18664324954268,mi,wayne,2,2
+683,entity_064_wayne_general_practice,general practice,42.417384024884775,-83.12208229723817,mi,wayne,2,5
+684,entity_065_oakland_cardiology,cardiology,42.34064549996187,-83.2325066420909,mi,oakland,3,1
+685,entity_065_oakland_cardiology,cardiology,42.433811040857556,-83.01408262743293,mi,oakland,4,4
+686,entity_065_oakland_cardiology,cardiology,42.52424058398375,-83.18368915692332,mi,oakland,2,3
+687,entity_065_oakland_cardiology,cardiology,42.4881425126827,-83.08910672346956,mi,oakland,5,4
+688,entity_065_oakland_cardiology,cardiology,42.37945224222054,-83.19729789007671,mi,oakland,1,5
+689,entity_066_wayne_general_practice,general practice,42.28677817721008,-83.15063697588711,mi,wayne,2,2
+690,entity_066_wayne_general_practice,general practice,42.31017422404341,-83.03432740557601,mi,wayne,4,3
+691,entity_066_wayne_general_practice,general practice,42.31890722609564,-83.09230302376902,mi,wayne,1,2
+692,entity_066_wayne_general_practice,general practice,42.39167880380835,-83.06384268476715,mi,wayne,1,2
+693,entity_066_wayne_general_practice,general practice,42.3784610254235,-83.09488692038539,mi,wayne,3,4
+694,entity_066_wayne_general_practice,general practice,42.36960997314639,-83.09615441000176,mi,wayne,2,4
+695,entity_066_wayne_general_practice,general practice,42.321372663626995,-83.09192032296052,mi,wayne,1,1
+696,entity_066_wayne_general_practice,general practice,42.377167587298125,-83.06490940105,mi,wayne,5,1
+697,entity_066_wayne_general_practice,general practice,42.356910503153955,-83.03238543122546,mi,wayne,2,1
+698,entity_066_wayne_general_practice,general practice,42.30366983706786,-83.2560847737282,mi,wayne,4,5
+699,entity_066_wayne_general_practice,general practice,42.375582591780855,-83.11579770796796,mi,wayne,2,1
+700,entity_066_wayne_general_practice,general practice,42.4292040914877,-83.15766246616357,mi,wayne,5,5
+701,entity_066_wayne_general_practice,general practice,42.33547931195751,-83.07287612324477,mi,wayne,2,1
+702,entity_066_wayne_general_practice,general practice,42.42934673019327,-83.12148350668019,mi,wayne,2,2
+703,entity_066_wayne_general_practice,general practice,42.35162307032846,-83.08062891398464,mi,wayne,1,5
+704,entity_067_macomb_internal_medicine,internal medicine,42.60321730778299,-83.08713677242606,mi,macomb,2,1
+705,entity_067_macomb_internal_medicine,internal medicine,42.63672633315815,-83.10882422054901,mi,macomb,3,1
+706,entity_067_macomb_internal_medicine,internal medicine,42.612534167142215,-83.04127728574367,mi,macomb,2,5
+707,entity_067_macomb_internal_medicine,internal medicine,42.48563199217811,-83.02327829687272,mi,macomb,4,1
+708,entity_067_macomb_internal_medicine,internal medicine,42.51987475753879,-83.02057405647875,mi,macomb,3,2
+709,entity_067_macomb_internal_medicine,internal medicine,42.59255781155105,-83.07785658684554,mi,macomb,4,2
+710,entity_068_wayne_cardiology,cardiology,42.26995045598444,-82.99990030680341,mi,wayne,1,1
+711,entity_068_wayne_cardiology,cardiology,42.3187186589825,-83.0064253346212,mi,wayne,2,5
+712,entity_068_wayne_cardiology,cardiology,42.32462942235317,-82.87295471103705,mi,wayne,5,1
+713,entity_068_wayne_cardiology,cardiology,42.41083878956239,-83.03892413684312,mi,wayne,3,4
+714,entity_068_wayne_cardiology,cardiology,42.26843485843888,-83.04901392799196,mi,wayne,5,5
+715,entity_068_wayne_cardiology,cardiology,42.30650461444262,-82.99736421740627,mi,wayne,1,3
+716,entity_068_wayne_cardiology,cardiology,42.31377792935365,-83.04010657399562,mi,wayne,3,1
+717,entity_068_wayne_cardiology,cardiology,42.344119556060484,-83.08580908162192,mi,wayne,3,5
+718,entity_068_wayne_cardiology,cardiology,42.45884326740925,-83.03345331212311,mi,wayne,1,2
+719,entity_068_wayne_cardiology,cardiology,42.30202672630009,-83.06593602512659,mi,wayne,1,2
+720,entity_068_wayne_cardiology,cardiology,42.19718327953475,-83.0983137209372,mi,wayne,4,3
+721,entity_068_wayne_cardiology,cardiology,42.46562311529671,-83.09428537983663,mi,wayne,2,2
+722,entity_068_wayne_cardiology,cardiology,42.327463930152405,-82.98952940568303,mi,wayne,3,5
+723,entity_068_wayne_cardiology,cardiology,42.40020356217707,-83.01942930435048,mi,wayne,5,5
+724,entity_069_wayne_cardiology,cardiology,42.45901723519715,-83.23633735278504,mi,wayne,2,4
+725,entity_069_wayne_cardiology,cardiology,42.4141192093668,-83.22075932508639,mi,wayne,5,2
+726,entity_069_wayne_cardiology,cardiology,42.454164908700854,-83.21765642327887,mi,wayne,3,5
+727,entity_069_wayne_cardiology,cardiology,42.40553853295973,-83.19955532570825,mi,wayne,2,3
+728,entity_069_wayne_cardiology,cardiology,42.42391261777566,-83.21444303488211,mi,wayne,2,1
+729,entity_069_wayne_cardiology,cardiology,42.4541590846418,-83.3063578419047,mi,wayne,1,3
+730,entity_069_wayne_cardiology,cardiology,42.37684416960947,-83.2954503746045,mi,wayne,5,1
+731,entity_069_wayne_cardiology,cardiology,42.37476386553146,-83.18701358233578,mi,wayne,2,4
+732,entity_070_macomb_endocrinology,endocrinology,42.38144942825795,-82.98550556811747,mi,macomb,5,3
+733,entity_070_macomb_endocrinology,endocrinology,42.48971698082614,-82.87992288388071,mi,macomb,2,4
+734,entity_070_macomb_endocrinology,endocrinology,42.45186898964566,-82.87410465547971,mi,macomb,2,2
+735,entity_070_macomb_endocrinology,endocrinology,42.46239275623748,-83.06647532361625,mi,macomb,5,4
+736,entity_070_macomb_endocrinology,endocrinology,42.529336590431406,-83.01485051703352,mi,macomb,5,1
+737,entity_070_macomb_endocrinology,endocrinology,42.49667235825709,-82.90581637282563,mi,macomb,5,2
+738,entity_070_macomb_endocrinology,endocrinology,42.463573660478474,-82.9636866658406,mi,macomb,4,2
+739,entity_070_macomb_endocrinology,endocrinology,42.46873408087038,-82.9280911225496,mi,macomb,3,3
+740,entity_070_macomb_endocrinology,endocrinology,42.52989465720711,-82.855141586956,mi,macomb,1,3
+741,entity_070_macomb_endocrinology,endocrinology,42.441490931913904,-82.93273698599243,mi,macomb,2,1
+742,entity_070_macomb_endocrinology,endocrinology,42.42665593794629,-82.87466950495333,mi,macomb,1,1
+743,entity_070_macomb_endocrinology,endocrinology,42.41732815890632,-82.89231054616161,mi,macomb,2,4
+744,entity_070_macomb_endocrinology,endocrinology,42.42982122383828,-82.94353504208803,mi,macomb,5,4
+745,entity_070_macomb_endocrinology,endocrinology,42.52448052247306,-82.91165655290196,mi,macomb,5,2
+746,entity_070_macomb_endocrinology,endocrinology,42.48876531664697,-82.9289618665272,mi,macomb,1,3
+747,entity_071_wayne_internal_medicine,internal medicine,42.30810057605872,-83.02083130179759,mi,wayne,5,1
+748,entity_071_wayne_internal_medicine,internal medicine,42.289407325548964,-82.9544274335686,mi,wayne,4,1
+749,entity_071_wayne_internal_medicine,internal medicine,42.29950340183606,-83.04758785676493,mi,wayne,5,4
+750,entity_071_wayne_internal_medicine,internal medicine,42.378372115809334,-83.05876118778323,mi,wayne,2,2
+751,entity_071_wayne_internal_medicine,internal medicine,42.31213809789385,-83.04374650419997,mi,wayne,5,3
+752,entity_071_wayne_internal_medicine,internal medicine,42.343262762709905,-83.11359460203772,mi,wayne,1,1
+753,entity_072_oakland_cardiology,cardiology,42.39557604435947,-83.06942662691206,mi,oakland,5,4
+754,entity_072_oakland_cardiology,cardiology,42.43664781276527,-83.07692555351915,mi,oakland,2,3
+755,entity_072_oakland_cardiology,cardiology,42.48915080565692,-83.09591375316916,mi,oakland,1,3
+756,entity_072_oakland_cardiology,cardiology,42.44536249360829,-83.14284872854317,mi,oakland,3,1
+757,entity_072_oakland_cardiology,cardiology,42.401987949606195,-83.12629283976601,mi,oakland,3,4
+758,entity_072_oakland_cardiology,cardiology,42.3960602574638,-83.04803831512118,mi,oakland,3,4
+759,entity_072_oakland_cardiology,cardiology,42.39814523500687,-83.07997780668663,mi,oakland,3,5
+760,entity_072_oakland_cardiology,cardiology,42.51043585293505,-83.05623139880167,mi,oakland,1,1
+761,entity_072_oakland_cardiology,cardiology,42.38839709281695,-83.1668839234523,mi,oakland,4,5
+762,entity_072_oakland_cardiology,cardiology,42.43559517975763,-83.07021660877919,mi,oakland,4,5
+763,entity_072_oakland_cardiology,cardiology,42.379094594241565,-83.05748157752224,mi,oakland,4,5
+764,entity_072_oakland_cardiology,cardiology,42.474953692739675,-83.12627224021476,mi,oakland,1,4
+765,entity_073_macomb_family_practice,family practice,42.61584254657894,-83.20658354014809,mi,macomb,1,4
+766,entity_073_macomb_family_practice,family practice,42.71360972131532,-83.01649636821074,mi,macomb,2,2
+767,entity_073_macomb_family_practice,family practice,42.68326272934372,-83.10671578276082,mi,macomb,4,2
+768,entity_073_macomb_family_practice,family practice,42.71667176641106,-83.14529632583212,mi,macomb,5,3
+769,entity_073_macomb_family_practice,family practice,42.612245322445844,-83.07112535797881,mi,macomb,1,1
+770,entity_073_macomb_family_practice,family practice,42.608053624829374,-83.11155502234777,mi,macomb,3,3
+771,entity_073_macomb_family_practice,family practice,42.53569405628827,-83.15786129027737,mi,macomb,1,5
+772,entity_073_macomb_family_practice,family practice,42.572086135438234,-83.18970435141283,mi,macomb,1,4
+773,entity_073_macomb_family_practice,family practice,42.68456156910789,-83.09186890059208,mi,macomb,5,1
+774,entity_073_macomb_family_practice,family practice,42.70372574361029,-83.1733121680401,mi,macomb,1,3
+775,entity_073_macomb_family_practice,family practice,42.71574210146889,-83.22027669338306,mi,macomb,4,3
+776,entity_073_macomb_family_practice,family practice,42.603667637445085,-83.10543725392668,mi,macomb,5,4
+777,entity_073_macomb_family_practice,family practice,42.68546781938984,-83.13473039226237,mi,macomb,2,5
+778,entity_073_macomb_family_practice,family practice,42.58676712334138,-83.19261371148764,mi,macomb,1,4
+779,entity_074_oakland_orthopedic_surgery,orthopedic surgery,42.39325551358924,-83.33620613412657,mi,oakland,3,3
+780,entity_074_oakland_orthopedic_surgery,orthopedic surgery,42.374166448531895,-83.27300614363608,mi,oakland,1,2
+781,entity_074_oakland_orthopedic_surgery,orthopedic surgery,42.47501782512228,-83.2290112013577,mi,oakland,4,3
+782,entity_074_oakland_orthopedic_surgery,orthopedic surgery,42.378869238106525,-83.27857648015792,mi,oakland,1,2
+783,entity_074_oakland_orthopedic_surgery,orthopedic surgery,42.28191494185839,-83.29050637817646,mi,oakland,4,4
+784,entity_075_macomb_dermatology,dermatology,42.46086724539569,-83.00939133057733,mi,macomb,2,5
+785,entity_075_macomb_dermatology,dermatology,42.491941003801145,-83.07284277806065,mi,macomb,2,2
+786,entity_075_macomb_dermatology,dermatology,42.50282804527336,-83.09687383549979,mi,macomb,4,1
+787,entity_075_macomb_dermatology,dermatology,42.551099506090026,-83.10297229240426,mi,macomb,3,3
+788,entity_075_macomb_dermatology,dermatology,42.50956877309164,-83.11760244732343,mi,macomb,1,1
+789,entity_076_wayne_internal_medicine,internal medicine,42.06765890132494,-83.02236410606659,mi,wayne,3,2
+790,entity_076_wayne_internal_medicine,internal medicine,42.15040156380052,-83.06539536572424,mi,wayne,1,3
+791,entity_076_wayne_internal_medicine,internal medicine,42.14587756311982,-83.02969247148091,mi,wayne,5,2
+792,entity_076_wayne_internal_medicine,internal medicine,42.175157513545116,-83.08888274258331,mi,wayne,2,3
+793,entity_076_wayne_internal_medicine,internal medicine,42.09537428001364,-83.08132374977576,mi,wayne,1,4
+794,entity_076_wayne_internal_medicine,internal medicine,42.19147656401389,-83.0705314142521,mi,wayne,5,1
+795,entity_076_wayne_internal_medicine,internal medicine,42.14138901900715,-82.96489811259875,mi,wayne,3,3
+796,entity_076_wayne_internal_medicine,internal medicine,42.0870220354289,-83.01004370520444,mi,wayne,3,4
+797,entity_076_wayne_internal_medicine,internal medicine,42.1294531205224,-82.97637002588604,mi,wayne,5,5
+798,entity_076_wayne_internal_medicine,internal medicine,42.11161047008149,-83.01844238834924,mi,wayne,5,3
+799,entity_076_wayne_internal_medicine,internal medicine,42.06798551838239,-83.05770742642615,mi,wayne,3,3
+800,entity_076_wayne_internal_medicine,internal medicine,42.10719607577817,-83.08495881559625,mi,wayne,3,3
+801,entity_076_wayne_internal_medicine,internal medicine,42.06707188411685,-83.10927095057355,mi,wayne,3,3
+802,entity_076_wayne_internal_medicine,internal medicine,42.1529492692387,-82.97655394232729,mi,wayne,2,1
+803,entity_077_macomb_internal_medicine,internal medicine,42.379275884870005,-83.31921456779261,mi,macomb,3,4
+804,entity_077_macomb_internal_medicine,internal medicine,42.408655734218534,-83.129879073326,mi,macomb,5,5
+805,entity_077_macomb_internal_medicine,internal medicine,42.49457681351749,-83.21792078442398,mi,macomb,2,5
+806,entity_077_macomb_internal_medicine,internal medicine,42.439420414149524,-83.21936083810199,mi,macomb,3,5
+807,entity_077_macomb_internal_medicine,internal medicine,42.46663507358769,-83.14694842817207,mi,macomb,5,2
+808,entity_077_macomb_internal_medicine,internal medicine,42.46077950092406,-83.12167856565083,mi,macomb,3,5
+809,entity_077_macomb_internal_medicine,internal medicine,42.47868027944967,-83.20765615214822,mi,macomb,3,1
+810,entity_077_macomb_internal_medicine,internal medicine,42.48226831499282,-83.1409551142664,mi,macomb,3,4
+811,entity_077_macomb_internal_medicine,internal medicine,42.486735893001466,-83.21954389645396,mi,macomb,3,5
+812,entity_077_macomb_internal_medicine,internal medicine,42.44943136986171,-83.08207697665985,mi,macomb,4,1
+813,entity_078_macomb_cardiology,cardiology,42.580832429010925,-82.987659832795,mi,macomb,4,5
+814,entity_078_macomb_cardiology,cardiology,42.67637220713924,-82.97145176094749,mi,macomb,2,2
+815,entity_078_macomb_cardiology,cardiology,42.727108782062516,-82.98955962437668,mi,macomb,5,4
+816,entity_078_macomb_cardiology,cardiology,42.743268846897486,-82.90935810460883,mi,macomb,2,1
+817,entity_078_macomb_cardiology,cardiology,42.61096811556228,-82.98185436411292,mi,macomb,2,3
+818,entity_078_macomb_cardiology,cardiology,42.678133794087266,-82.99099399069617,mi,macomb,3,2
+819,entity_078_macomb_cardiology,cardiology,42.683494686004934,-83.01766831879613,mi,macomb,2,4
+820,entity_078_macomb_cardiology,cardiology,42.70044541017567,-83.07221549969343,mi,macomb,2,5
+821,entity_078_macomb_cardiology,cardiology,42.632921396507825,-82.96593001599665,mi,macomb,4,4
+822,entity_078_macomb_cardiology,cardiology,42.671055730091844,-82.97807878888005,mi,macomb,2,3
+823,entity_078_macomb_cardiology,cardiology,42.781701718948895,-83.01991365803896,mi,macomb,5,2
+824,entity_078_macomb_cardiology,cardiology,42.68587623299766,-82.98684769647876,mi,macomb,2,2
+825,entity_078_macomb_cardiology,cardiology,42.66539728759152,-83.03043785757207,mi,macomb,2,1
+826,entity_078_macomb_cardiology,cardiology,42.63177040112878,-82.94283046053505,mi,macomb,2,1
+827,entity_079_wayne_internal_medicine,internal medicine,42.176020451279506,-83.0815383706322,mi,wayne,2,3
+828,entity_079_wayne_internal_medicine,internal medicine,42.28674931020756,-83.07489749594147,mi,wayne,2,2
+829,entity_079_wayne_internal_medicine,internal medicine,42.33471068180976,-83.10934146866467,mi,wayne,4,1
+830,entity_079_wayne_internal_medicine,internal medicine,42.2396223236232,-82.99364088921524,mi,wayne,2,2
+831,entity_079_wayne_internal_medicine,internal medicine,42.22206163812178,-83.13989600897585,mi,wayne,2,1
+832,entity_079_wayne_internal_medicine,internal medicine,42.180238619341615,-83.01958569719949,mi,wayne,1,4
+833,entity_079_wayne_internal_medicine,internal medicine,42.256166991907065,-83.10040145512204,mi,wayne,5,5
+834,entity_079_wayne_internal_medicine,internal medicine,42.38305365065813,-83.02485662093072,mi,wayne,1,1
+835,entity_079_wayne_internal_medicine,internal medicine,42.25240260959788,-83.06608644717477,mi,wayne,4,4
+836,entity_080_wayne_general_practice,general practice,42.303152793302125,-83.15808730397175,mi,wayne,4,1
+837,entity_080_wayne_general_practice,general practice,42.285109687423784,-83.18561899694029,mi,wayne,5,2
+838,entity_080_wayne_general_practice,general practice,42.21247521128627,-83.09957258217513,mi,wayne,5,5
+839,entity_080_wayne_general_practice,general practice,42.32401081511988,-83.13521601949137,mi,wayne,1,4
+840,entity_080_wayne_general_practice,general practice,42.31642298532485,-83.12014395435558,mi,wayne,3,5
+841,entity_080_wayne_general_practice,general practice,42.352235271846816,-83.15971177765368,mi,wayne,4,3
+842,entity_080_wayne_general_practice,general practice,42.33948319147297,-83.09850911286439,mi,wayne,2,4
+843,entity_080_wayne_general_practice,general practice,42.30404276968663,-83.14856256119404,mi,wayne,1,1
+844,entity_080_wayne_general_practice,general practice,42.34378135101996,-83.21574465347976,mi,wayne,2,1
+845,entity_080_wayne_general_practice,general practice,42.30948181327845,-83.17121157860007,mi,wayne,1,3
+846,entity_080_wayne_general_practice,general practice,42.27180308558625,-83.19530333749931,mi,wayne,3,3
+847,entity_080_wayne_general_practice,general practice,42.283484874353135,-83.14669696344099,mi,wayne,2,1
+848,entity_081_oakland_internal_medicine,internal medicine,42.40937973238041,-82.98164665429299,mi,oakland,1,1
+849,entity_081_oakland_internal_medicine,internal medicine,42.38381008863173,-83.08814306197512,mi,oakland,2,3
+850,entity_081_oakland_internal_medicine,internal medicine,42.30614271072872,-82.98713505344051,mi,oakland,5,3
+851,entity_081_oakland_internal_medicine,internal medicine,42.35565107102773,-83.04427480994273,mi,oakland,3,2
+852,entity_081_oakland_internal_medicine,internal medicine,42.37786577607963,-82.99584626089009,mi,oakland,4,3
+853,entity_081_oakland_internal_medicine,internal medicine,42.3789379045901,-83.09468684755929,mi,oakland,4,4
+854,entity_081_oakland_internal_medicine,internal medicine,42.286698294808815,-83.10084731757811,mi,oakland,1,2
+855,entity_081_oakland_internal_medicine,internal medicine,42.33392851931443,-83.04540085255167,mi,oakland,2,1
+856,entity_081_oakland_internal_medicine,internal medicine,42.28194887020051,-82.99535184265521,mi,oakland,5,4
+857,entity_081_oakland_internal_medicine,internal medicine,42.36015304769316,-82.98462099941575,mi,oakland,3,5
+858,entity_081_oakland_internal_medicine,internal medicine,42.41439865805813,-83.01532716391786,mi,oakland,2,4
+859,entity_081_oakland_internal_medicine,internal medicine,42.36117668343875,-83.04074126765705,mi,oakland,4,4
+860,entity_081_oakland_internal_medicine,internal medicine,42.3770246911649,-83.01790974892073,mi,oakland,3,1
+861,entity_081_oakland_internal_medicine,internal medicine,42.31850208283604,-83.10122218630589,mi,oakland,5,5
+862,entity_081_oakland_internal_medicine,internal medicine,42.36001560366567,-82.90580358535027,mi,oakland,3,5
+863,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.62772906650493,-82.94759058756146,mi,macomb,4,2
+864,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.66124026323956,-83.04782548644279,mi,macomb,5,1
+865,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.74370431153062,-82.98511568522942,mi,macomb,5,4
+866,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.687574076799734,-83.07456504084114,mi,macomb,1,4
+867,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.60807135049617,-82.9531661625174,mi,macomb,3,1
+868,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.564147069873506,-82.99639864900738,mi,macomb,4,4
+869,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.635609398552916,-83.0121343463878,mi,macomb,4,5
+870,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.53397024765603,-82.96207849157479,mi,macomb,4,3
+871,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.67039429473347,-82.95384824707408,mi,macomb,1,1
+872,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.61622057819033,-82.98594517662826,mi,macomb,5,1
+873,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.66798035275948,-83.0723383463532,mi,macomb,5,3
+874,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.67687176766969,-83.0345835078517,mi,macomb,4,3
+875,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.616401906812534,-82.98100248860479,mi,macomb,2,4
+876,entity_082_macomb_orthopedic_surgery,orthopedic surgery,42.58525295955171,-82.91932888070409,mi,macomb,5,4
+877,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.63989616330485,-82.9263565649697,mi,macomb,3,5
+878,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.554755176915414,-82.98204640576103,mi,macomb,1,2
+879,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.53905992851573,-82.96691141783474,mi,macomb,4,1
+880,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.63093753727451,-82.93832412618535,mi,macomb,1,4
+881,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.65183951264317,-82.88021838478545,mi,macomb,2,3
+882,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.67214642923119,-82.93891932568258,mi,macomb,5,1
+883,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.63941600424231,-83.02551828829546,mi,macomb,5,5
+884,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.67079403536767,-82.92733588851371,mi,macomb,5,1
+885,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.58152977745718,-82.98880925108563,mi,macomb,5,4
+886,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.70932233582623,-83.01120402158922,mi,macomb,2,5
+887,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.6742369177485,-82.88981466674582,mi,macomb,1,4
+888,entity_083_macomb_orthopedic_surgery,orthopedic surgery,42.59436031382053,-83.02838681113697,mi,macomb,3,5
+889,entity_084_oakland_general_practice,general practice,42.48812013150513,-83.09107702153715,mi,oakland,3,4
+890,entity_084_oakland_general_practice,general practice,42.516335748597065,-83.24403810375347,mi,oakland,5,5
+891,entity_084_oakland_general_practice,general practice,42.48361169945409,-83.14426481337078,mi,oakland,3,5
+892,entity_084_oakland_general_practice,general practice,42.484608612772796,-83.2431490835826,mi,oakland,5,3
+893,entity_084_oakland_general_practice,general practice,42.46341852315645,-83.32225897559275,mi,oakland,2,2
+894,entity_084_oakland_general_practice,general practice,42.430174632646974,-83.22025338320525,mi,oakland,3,1
+895,entity_084_oakland_general_practice,general practice,42.51147978054985,-83.2824950854499,mi,oakland,5,5
+896,entity_084_oakland_general_practice,general practice,42.58076855320421,-83.24610362220466,mi,oakland,5,3
+897,entity_084_oakland_general_practice,general practice,42.544746056631595,-83.25483157494877,mi,oakland,1,5
+898,entity_084_oakland_general_practice,general practice,42.545539860773175,-83.18800555134446,mi,oakland,1,1
+899,entity_084_oakland_general_practice,general practice,42.532914576297564,-83.13918439326527,mi,oakland,2,3
+900,entity_084_oakland_general_practice,general practice,42.495697100418404,-83.24407791457388,mi,oakland,1,3
+901,entity_084_oakland_general_practice,general practice,42.524920406978005,-83.15854593165987,mi,oakland,3,4
+902,entity_084_oakland_general_practice,general practice,42.58761050311169,-83.15796107663772,mi,oakland,5,2
+903,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.55334522054267,-82.95956259397846,mi,macomb,1,4
+904,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.4456087859223,-82.8389659580525,mi,macomb,3,5
+905,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.61874188994839,-82.89294298995873,mi,macomb,2,5
+906,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.60831271688281,-82.9931283468832,mi,macomb,4,2
+907,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.6072290933097,-82.96152796164816,mi,macomb,3,5
+908,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.47580609371759,-82.93993731030292,mi,macomb,2,3
+909,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.40504661968711,-82.8750384239626,mi,macomb,1,2
+910,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.62015145009894,-82.93934151595418,mi,macomb,1,4
+911,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.58005064099114,-82.91008824332145,mi,macomb,3,2
+912,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.592256885863875,-82.83834106863073,mi,macomb,1,3
+913,entity_085_macomb_orthopedic_surgery,orthopedic surgery,42.42579557349067,-82.89558235558988,mi,macomb,1,2
+914,entity_086_oakland_cardiology,cardiology,42.23683968099442,-83.22438048121566,mi,oakland,3,1
+915,entity_086_oakland_cardiology,cardiology,42.311205275499994,-83.2709864088213,mi,oakland,2,2
+916,entity_086_oakland_cardiology,cardiology,42.21482555363617,-83.23958964600108,mi,oakland,2,4
+917,entity_086_oakland_cardiology,cardiology,42.25295535698407,-83.24183781659161,mi,oakland,3,2
+918,entity_086_oakland_cardiology,cardiology,42.356773151373424,-83.27759503616865,mi,oakland,3,3
+919,entity_086_oakland_cardiology,cardiology,42.26880007734888,-83.11029866679655,mi,oakland,5,5
+920,entity_086_oakland_cardiology,cardiology,42.23853642476507,-83.218151069317,mi,oakland,1,1
+921,entity_086_oakland_cardiology,cardiology,42.2754425072318,-83.27566882008327,mi,oakland,5,5
+922,entity_086_oakland_cardiology,cardiology,42.302478180795895,-83.21399557235871,mi,oakland,3,4
+923,entity_086_oakland_cardiology,cardiology,42.405933025728125,-83.28893965608003,mi,oakland,4,3
+924,entity_086_oakland_cardiology,cardiology,42.262450961998525,-83.23844715342285,mi,oakland,5,3
+925,entity_086_oakland_cardiology,cardiology,42.2425515580432,-83.23360165402902,mi,oakland,4,1
+926,entity_086_oakland_cardiology,cardiology,42.281042552247996,-83.15871564315732,mi,oakland,3,5
+927,entity_086_oakland_cardiology,cardiology,42.321444119195604,-83.21714080219127,mi,oakland,5,5
+928,entity_086_oakland_cardiology,cardiology,42.32030576643979,-83.22740195662648,mi,oakland,2,4
+929,entity_087_wayne_family_practice,family practice,42.20668676715845,-83.27985428254313,mi,wayne,4,3
+930,entity_087_wayne_family_practice,family practice,42.22620365911621,-83.24636933373189,mi,wayne,2,3
+931,entity_087_wayne_family_practice,family practice,42.14615318178326,-83.27431175943784,mi,wayne,2,3
+932,entity_087_wayne_family_practice,family practice,42.16145137984639,-83.22093795665619,mi,wayne,4,4
+933,entity_087_wayne_family_practice,family practice,42.18712219265502,-83.20555637999897,mi,wayne,1,5
+934,entity_087_wayne_family_practice,family practice,42.28700818744779,-83.24801063918139,mi,wayne,1,5
+935,entity_087_wayne_family_practice,family practice,42.30040341706114,-83.22357652065936,mi,wayne,3,5
+936,entity_087_wayne_family_practice,family practice,42.27633467597998,-83.19658756144378,mi,wayne,3,5
+937,entity_087_wayne_family_practice,family practice,42.280110841115146,-83.20694366669102,mi,wayne,4,4
+938,entity_087_wayne_family_practice,family practice,42.14912956394047,-83.20595060303738,mi,wayne,4,2
+939,entity_087_wayne_family_practice,family practice,42.180771390343615,-83.25661993946119,mi,wayne,4,5
+940,entity_088_oakland_endocrinology,endocrinology,42.43841298986524,-83.01219558794828,mi,oakland,3,1
+941,entity_088_oakland_endocrinology,endocrinology,42.28025352622238,-83.01150490724677,mi,oakland,1,1
+942,entity_088_oakland_endocrinology,endocrinology,42.40766660643555,-82.98837698602448,mi,oakland,5,5
+943,entity_088_oakland_endocrinology,endocrinology,42.38060478636922,-83.0044452326737,mi,oakland,3,2
+944,entity_088_oakland_endocrinology,endocrinology,42.27885215142455,-82.95291919963984,mi,oakland,5,2
+945,entity_088_oakland_endocrinology,endocrinology,42.359067286148345,-82.96057310402671,mi,oakland,3,2
+946,entity_088_oakland_endocrinology,endocrinology,42.396361924759574,-82.94133598529957,mi,oakland,5,1
+947,entity_089_macomb_general_practice,general practice,42.63686781992461,-82.97387737142901,mi,macomb,5,4
+948,entity_089_macomb_general_practice,general practice,42.6818504794773,-83.02112837900683,mi,macomb,2,1
+949,entity_089_macomb_general_practice,general practice,42.63284562974632,-82.98847729594708,mi,macomb,2,3
+950,entity_089_macomb_general_practice,general practice,42.5925769071415,-83.00307954055683,mi,macomb,3,5
+951,entity_089_macomb_general_practice,general practice,42.67423730073613,-82.95414402590012,mi,macomb,3,4
+952,entity_089_macomb_general_practice,general practice,42.6582159414914,-82.96923492177959,mi,macomb,2,4
+953,entity_089_macomb_general_practice,general practice,42.62913648980728,-82.9605033447532,mi,macomb,3,4
+954,entity_089_macomb_general_practice,general practice,42.59115542666953,-82.9961344689722,mi,macomb,3,4
+955,entity_089_macomb_general_practice,general practice,42.6075461835979,-83.01695443334083,mi,macomb,5,1
+956,entity_089_macomb_general_practice,general practice,42.69095169362025,-83.08995442585754,mi,macomb,2,5
+957,entity_089_macomb_general_practice,general practice,42.66386735311913,-82.93028133691608,mi,macomb,1,1
+958,entity_089_macomb_general_practice,general practice,42.71281410859697,-83.06807636289082,mi,macomb,1,5
+959,entity_089_macomb_general_practice,general practice,42.561697387333446,-83.04776657641288,mi,macomb,2,1
+960,entity_090_macomb_internal_medicine,internal medicine,42.37025492094152,-83.00935492667418,mi,macomb,5,3
+961,entity_090_macomb_internal_medicine,internal medicine,42.433203840173576,-82.99194163166837,mi,macomb,1,4
+962,entity_090_macomb_internal_medicine,internal medicine,42.38911281420617,-83.03038988758242,mi,macomb,2,5
+963,entity_090_macomb_internal_medicine,internal medicine,42.360081086652876,-83.1129302652718,mi,macomb,2,4
+964,entity_090_macomb_internal_medicine,internal medicine,42.42879835774394,-82.98149422917369,mi,macomb,5,2
+965,entity_090_macomb_internal_medicine,internal medicine,42.388820891554886,-83.09314815422009,mi,macomb,3,1
+966,entity_090_macomb_internal_medicine,internal medicine,42.405155377850754,-82.97917922676235,mi,macomb,1,3
+967,entity_090_macomb_internal_medicine,internal medicine,42.38381256651115,-83.02507975987811,mi,macomb,2,5
+968,entity_090_macomb_internal_medicine,internal medicine,42.43350432020065,-83.06183277816763,mi,macomb,4,4
+969,entity_090_macomb_internal_medicine,internal medicine,42.404395675678984,-83.04556355853036,mi,macomb,3,1
+970,entity_090_macomb_internal_medicine,internal medicine,42.37650272772895,-83.0940484060859,mi,macomb,3,3
+971,entity_090_macomb_internal_medicine,internal medicine,42.3366942031193,-83.06670847812667,mi,macomb,4,4
+972,entity_090_macomb_internal_medicine,internal medicine,42.345666690345716,-82.98139379924925,mi,macomb,1,5
+973,entity_091_oakland_internal_medicine,internal medicine,42.35468504733577,-83.2003308891809,mi,oakland,4,5
+974,entity_091_oakland_internal_medicine,internal medicine,42.41904216152136,-83.15338030181888,mi,oakland,4,2
+975,entity_091_oakland_internal_medicine,internal medicine,42.323291310138494,-83.09802817071692,mi,oakland,3,2
+976,entity_091_oakland_internal_medicine,internal medicine,42.33291593029223,-83.13396791642154,mi,oakland,5,1
+977,entity_091_oakland_internal_medicine,internal medicine,42.28833355398597,-83.20154545697686,mi,oakland,3,1
+978,entity_091_oakland_internal_medicine,internal medicine,42.25905740934533,-83.15105033617242,mi,oakland,2,5
+979,entity_091_oakland_internal_medicine,internal medicine,42.36584579671404,-83.07734915868845,mi,oakland,1,2
+980,entity_091_oakland_internal_medicine,internal medicine,42.378643223701424,-83.14018599917476,mi,oakland,2,2
+981,entity_092_macomb_general_practice,general practice,42.6124015564693,-83.04975528226021,mi,macomb,4,5
+982,entity_092_macomb_general_practice,general practice,42.62904344082138,-83.0352073705035,mi,macomb,3,1
+983,entity_092_macomb_general_practice,general practice,42.573357380397155,-82.95473323709396,mi,macomb,4,4
+984,entity_092_macomb_general_practice,general practice,42.604207013536254,-82.93883116434445,mi,macomb,5,2
+985,entity_092_macomb_general_practice,general practice,42.58476574963388,-83.11057230816719,mi,macomb,2,5
+986,entity_092_macomb_general_practice,general practice,42.538053938666835,-83.05457175865648,mi,macomb,3,4
+987,entity_092_macomb_general_practice,general practice,42.543611806219474,-83.03229048525347,mi,macomb,4,4
+988,entity_092_macomb_general_practice,general practice,42.565290370523606,-83.01477785627843,mi,macomb,5,5
+989,entity_092_macomb_general_practice,general practice,42.52161982926633,-83.1072661260341,mi,macomb,5,1
+990,entity_092_macomb_general_practice,general practice,42.606545975453955,-82.92485335717019,mi,macomb,5,1
+991,entity_092_macomb_general_practice,general practice,42.60340805913947,-83.06429985246942,mi,macomb,1,1
+992,entity_092_macomb_general_practice,general practice,42.532868923016764,-83.01858334544673,mi,macomb,5,5
+993,entity_092_macomb_general_practice,general practice,42.60902243226717,-83.1157285127786,mi,macomb,4,5
+994,entity_092_macomb_general_practice,general practice,42.46959394068284,-82.9728037680634,mi,macomb,5,4
+995,entity_093_wayne_pulmonology,pulmonology,42.27158797266453,-83.21962431280156,mi,wayne,5,1
+996,entity_093_wayne_pulmonology,pulmonology,42.3070827753135,-83.15868476683731,mi,wayne,2,1
+997,entity_093_wayne_pulmonology,pulmonology,42.320051231121184,-83.07588968685326,mi,wayne,4,3
+998,entity_093_wayne_pulmonology,pulmonology,42.37065765649366,-83.10309584488819,mi,wayne,1,5
+999,entity_093_wayne_pulmonology,pulmonology,42.28132935503954,-83.18452589565943,mi,wayne,4,2
+1000,entity_093_wayne_pulmonology,pulmonology,42.324676102541616,-83.21625829100068,mi,wayne,3,1
+1001,entity_093_wayne_pulmonology,pulmonology,42.38217609806049,-83.11598335836607,mi,wayne,3,3
+1002,entity_093_wayne_pulmonology,pulmonology,42.37344280169181,-83.21745191333345,mi,wayne,3,5
+1003,entity_093_wayne_pulmonology,pulmonology,42.32920166353519,-83.10140758299761,mi,wayne,2,4
+1004,entity_093_wayne_pulmonology,pulmonology,42.28081968844072,-83.19651106275377,mi,wayne,2,3
+1005,entity_093_wayne_pulmonology,pulmonology,42.28770268160057,-83.1968391660342,mi,wayne,3,5
+1006,entity_093_wayne_pulmonology,pulmonology,42.29759936433445,-83.11113848435667,mi,wayne,2,1
+1007,entity_094_macomb_internal_medicine,internal medicine,42.62721463343399,-83.09135875752325,mi,macomb,5,1
+1008,entity_094_macomb_internal_medicine,internal medicine,42.67576431562227,-82.89439743946305,mi,macomb,1,1
+1009,entity_094_macomb_internal_medicine,internal medicine,42.632113737092,-83.05443531294902,mi,macomb,5,4
+1010,entity_094_macomb_internal_medicine,internal medicine,42.640254998743565,-82.98328397056332,mi,macomb,3,1
+1011,entity_094_macomb_internal_medicine,internal medicine,42.54485277429463,-83.05462931183814,mi,macomb,4,5
+1012,entity_094_macomb_internal_medicine,internal medicine,42.58418541086797,-83.03797877823168,mi,macomb,5,1
+1013,entity_094_macomb_internal_medicine,internal medicine,42.69431903892599,-83.0348169315275,mi,macomb,4,4
+1014,entity_095_wayne_family_practice,family practice,42.439448202848034,-83.05843634003539,mi,wayne,5,5
+1015,entity_095_wayne_family_practice,family practice,42.38767475392593,-83.2062523979338,mi,wayne,1,3
+1016,entity_095_wayne_family_practice,family practice,42.409748285430375,-83.13954816744373,mi,wayne,2,1
+1017,entity_095_wayne_family_practice,family practice,42.49661676582977,-83.14248309170969,mi,wayne,3,4
+1018,entity_095_wayne_family_practice,family practice,42.38196385074736,-83.12203119884644,mi,wayne,1,1
+1019,entity_095_wayne_family_practice,family practice,42.464848867613355,-83.17145271064285,mi,wayne,5,5
+1020,entity_095_wayne_family_practice,family practice,42.33536192958059,-83.03585404712973,mi,wayne,3,2
+1021,entity_095_wayne_family_practice,family practice,42.38385449712488,-83.16112313071393,mi,wayne,4,5
+1022,entity_095_wayne_family_practice,family practice,42.44067145259254,-83.1398376267027,mi,wayne,5,1
+1023,entity_095_wayne_family_practice,family practice,42.35449527899616,-83.16204097841272,mi,wayne,3,1
+1024,entity_095_wayne_family_practice,family practice,42.450582235199434,-83.25917150498103,mi,wayne,5,5
+1025,entity_095_wayne_family_practice,family practice,42.409619368609405,-83.08667117097897,mi,wayne,4,5
+1026,entity_095_wayne_family_practice,family practice,42.37253158185742,-83.13691081801903,mi,wayne,3,4
+1027,entity_095_wayne_family_practice,family practice,42.36529009149797,-83.23755681618323,mi,wayne,1,4
+1028,entity_095_wayne_family_practice,family practice,42.423596153524464,-83.12826552294895,mi,wayne,2,2
+1029,entity_096_oakland_internal_medicine,internal medicine,42.39752518802262,-83.18400644183063,mi,oakland,1,4
+1030,entity_096_oakland_internal_medicine,internal medicine,42.3360910743388,-83.23345778013605,mi,oakland,1,5
+1031,entity_096_oakland_internal_medicine,internal medicine,42.430564107262065,-83.17492823583898,mi,oakland,3,2
+1032,entity_096_oakland_internal_medicine,internal medicine,42.41005309561714,-83.17555568197919,mi,oakland,2,4
+1033,entity_096_oakland_internal_medicine,internal medicine,42.375917483396265,-83.18762313315817,mi,oakland,2,3
+1034,entity_096_oakland_internal_medicine,internal medicine,42.38790599399677,-83.11873058980257,mi,oakland,2,5
+1035,entity_096_oakland_internal_medicine,internal medicine,42.325190959023445,-83.0828611861662,mi,oakland,1,1
+1036,entity_096_oakland_internal_medicine,internal medicine,42.34571369088567,-83.21707321986737,mi,oakland,5,1
+1037,entity_096_oakland_internal_medicine,internal medicine,42.384457607738945,-83.21334721110739,mi,oakland,1,4
+1038,entity_096_oakland_internal_medicine,internal medicine,42.348841804039566,-83.11965165408701,mi,oakland,5,3
+1039,entity_097_oakland_family_practice,family practice,42.36449726546918,-83.10205324842015,mi,oakland,4,4
+1040,entity_097_oakland_family_practice,family practice,42.391234314071134,-83.09908597807832,mi,oakland,3,4
+1041,entity_097_oakland_family_practice,family practice,42.43457286025572,-83.1608173454739,mi,oakland,4,1
+1042,entity_097_oakland_family_practice,family practice,42.361547099955914,-83.14692653667608,mi,oakland,1,1
+1043,entity_097_oakland_family_practice,family practice,42.35686368269972,-83.13771701616298,mi,oakland,1,3
+1044,entity_097_oakland_family_practice,family practice,42.31510143120276,-83.01831351499602,mi,oakland,2,5
+1045,entity_097_oakland_family_practice,family practice,42.37608760019555,-83.054835976043,mi,oakland,5,3
+1046,entity_097_oakland_family_practice,family practice,42.340164510625655,-83.0504692029023,mi,oakland,2,4
+1047,entity_097_oakland_family_practice,family practice,42.36457655152016,-83.1402833847261,mi,oakland,4,3
+1048,entity_097_oakland_family_practice,family practice,42.31728997790884,-83.07449474748087,mi,oakland,5,2
+1049,entity_097_oakland_family_practice,family practice,42.410630036519954,-83.16778641841917,mi,oakland,2,5
+1050,entity_097_oakland_family_practice,family practice,42.33469377847141,-83.07409636035848,mi,oakland,2,2
+1051,entity_097_oakland_family_practice,family practice,42.37238660112246,-83.09314208454714,mi,oakland,4,4
+1052,entity_098_wayne_endocrinology,endocrinology,42.204279489157585,-83.15482139370283,mi,wayne,5,5
+1053,entity_098_wayne_endocrinology,endocrinology,42.21679030894976,-83.10688395591286,mi,wayne,2,1
+1054,entity_098_wayne_endocrinology,endocrinology,42.2032261273545,-83.07622041192482,mi,wayne,1,4
+1055,entity_098_wayne_endocrinology,endocrinology,42.19366325873275,-83.15238356996602,mi,wayne,3,5
+1056,entity_098_wayne_endocrinology,endocrinology,42.10973482293634,-83.14583138338732,mi,wayne,3,1
+1057,entity_098_wayne_endocrinology,endocrinology,42.155445404763285,-83.08914456968527,mi,wayne,5,2
+1058,entity_098_wayne_endocrinology,endocrinology,42.13082560128362,-83.14726038755897,mi,wayne,5,2
+1059,entity_098_wayne_endocrinology,endocrinology,42.2355594877731,-83.1189137336878,mi,wayne,3,5
+1060,entity_098_wayne_endocrinology,endocrinology,42.11356847756616,-83.10721446696286,mi,wayne,1,4
+1061,entity_098_wayne_endocrinology,endocrinology,42.152801354498116,-83.1501860765711,mi,wayne,2,2
+1062,entity_098_wayne_endocrinology,endocrinology,42.12208342134537,-83.20239980087437,mi,wayne,4,5
+1063,entity_098_wayne_endocrinology,endocrinology,42.1074559479274,-83.15591621790693,mi,wayne,1,1
+1064,entity_098_wayne_endocrinology,endocrinology,42.213881491315746,-83.08299789261277,mi,wayne,3,3
+1065,entity_098_wayne_endocrinology,endocrinology,42.17820343501135,-83.17971393666656,mi,wayne,4,3
+1066,entity_098_wayne_endocrinology,endocrinology,42.2613079742729,-83.17013589145407,mi,wayne,3,5
+1067,entity_099_macomb_endocrinology,endocrinology,42.633789253033015,-82.89785599166937,mi,macomb,3,1
+1068,entity_099_macomb_endocrinology,endocrinology,42.620273553369074,-82.87495815643717,mi,macomb,1,1
+1069,entity_099_macomb_endocrinology,endocrinology,42.660143641397056,-82.94561254402134,mi,macomb,1,1
+1070,entity_099_macomb_endocrinology,endocrinology,42.61593077077546,-82.9841133752414,mi,macomb,1,1
+1071,entity_099_macomb_endocrinology,endocrinology,42.60567044510866,-82.89475951879494,mi,macomb,4,3
+1072,entity_099_macomb_endocrinology,endocrinology,42.618519789272504,-82.84261641213747,mi,macomb,4,2
+1073,entity_099_macomb_endocrinology,endocrinology,42.67274201466106,-82.85359188770043,mi,macomb,1,1
+1074,entity_099_macomb_endocrinology,endocrinology,42.55665945572538,-83.00865263519545,mi,macomb,3,4
+1075,entity_099_macomb_endocrinology,endocrinology,42.508910515577,-82.90301030534387,mi,macomb,3,5
+1076,entity_099_macomb_endocrinology,endocrinology,42.483670323403,-82.87884053999663,mi,macomb,5,2
+1077,entity_099_macomb_endocrinology,endocrinology,42.56147375396615,-82.95354775227956,mi,macomb,5,4
+1078,entity_100_macomb_cardiology,cardiology,42.41537373764269,-83.01354052997166,mi,macomb,4,3
+1079,entity_100_macomb_cardiology,cardiology,42.477157488533464,-82.96228366119101,mi,macomb,3,1
+1080,entity_100_macomb_cardiology,cardiology,42.594857909685885,-82.99119627750788,mi,macomb,2,3
+1081,entity_100_macomb_cardiology,cardiology,42.48878139215753,-82.93100896299183,mi,macomb,4,4
+1082,entity_100_macomb_cardiology,cardiology,42.4768184012309,-82.9101535219323,mi,macomb,3,5
+1083,entity_100_macomb_cardiology,cardiology,42.50365756437351,-82.98527310424383,mi,macomb,3,2
+1084,entity_100_macomb_cardiology,cardiology,42.448440189744474,-82.95748558895963,mi,macomb,4,2
+1085,entity_100_macomb_cardiology,cardiology,42.54531670700088,-82.92135529540984,mi,macomb,4,4
+1086,entity_100_macomb_cardiology,cardiology,42.50668084559445,-82.97128244779984,mi,macomb,2,5
+1087,entity_100_macomb_cardiology,cardiology,42.51295698553341,-83.10050633738445,mi,macomb,3,3
+1088,entity_100_macomb_cardiology,cardiology,42.466253693850874,-83.04074003663786,mi,macomb,3,4
+1089,entity_100_macomb_cardiology,cardiology,42.510100386269684,-82.97382956190907,mi,macomb,2,3
+1090,entity_100_macomb_cardiology,cardiology,42.545339268720696,-82.9560210613261,mi,macomb,4,3
+1091,entity_101_macomb_cardiology,cardiology,42.52064884417244,-83.02049108954363,mi,macomb,1,3
+1092,entity_101_macomb_cardiology,cardiology,42.50072729990007,-82.93982107113412,mi,macomb,1,2
+1093,entity_101_macomb_cardiology,cardiology,42.51752750011201,-83.01386672171346,mi,macomb,2,3
+1094,entity_101_macomb_cardiology,cardiology,42.433289145077836,-82.97632737537693,mi,macomb,4,3
+1095,entity_101_macomb_cardiology,cardiology,42.42402784917553,-82.99846508604946,mi,macomb,3,1
+1096,entity_101_macomb_cardiology,cardiology,42.57850372527528,-83.12090547244166,mi,macomb,1,3
+1097,entity_101_macomb_cardiology,cardiology,42.513349870630215,-83.0374842662834,mi,macomb,4,2
+1098,entity_101_macomb_cardiology,cardiology,42.54435995434668,-82.92877672809294,mi,macomb,4,1
+1099,entity_102_wayne_endocrinology,endocrinology,42.16208834789947,-82.79474802436559,mi,wayne,2,4
+1100,entity_102_wayne_endocrinology,endocrinology,42.15716534973011,-82.978231566473,mi,wayne,2,4
+1101,entity_102_wayne_endocrinology,endocrinology,42.061443127062134,-82.8743221253126,mi,wayne,3,2
+1102,entity_102_wayne_endocrinology,endocrinology,42.149105470047644,-82.96676270175217,mi,wayne,5,5
+1103,entity_102_wayne_endocrinology,endocrinology,42.200437721455,-82.91634223719242,mi,wayne,3,2
+1104,entity_102_wayne_endocrinology,endocrinology,42.1487523938923,-82.94354095367113,mi,wayne,2,1
+1105,entity_102_wayne_endocrinology,endocrinology,42.16390990965828,-82.90296205751277,mi,wayne,1,2
+1106,entity_102_wayne_endocrinology,endocrinology,42.17745985543589,-83.01983788408457,mi,wayne,4,2
+1107,entity_103_wayne_endocrinology,endocrinology,42.30132762829296,-83.21623510771832,mi,wayne,1,2
+1108,entity_103_wayne_endocrinology,endocrinology,42.35296513757102,-83.17053884495539,mi,wayne,5,3
+1109,entity_103_wayne_endocrinology,endocrinology,42.49544263190221,-83.26053748429928,mi,wayne,1,1
+1110,entity_103_wayne_endocrinology,endocrinology,42.32317636207328,-83.16606693005681,mi,wayne,5,1
+1111,entity_103_wayne_endocrinology,endocrinology,42.366566137325826,-83.16298637520316,mi,wayne,5,3
+1112,entity_103_wayne_endocrinology,endocrinology,42.35933831610736,-83.23935108601225,mi,wayne,2,1
+1113,entity_103_wayne_endocrinology,endocrinology,42.323428927714836,-83.23254908221205,mi,wayne,2,3
+1114,entity_103_wayne_endocrinology,endocrinology,42.38730382532771,-83.22311408308667,mi,wayne,4,5
+1115,entity_103_wayne_endocrinology,endocrinology,42.31954405409133,-83.11461037536507,mi,wayne,2,5
+1116,entity_103_wayne_endocrinology,endocrinology,42.35888912866703,-83.14625035107491,mi,wayne,4,3
+1117,entity_103_wayne_endocrinology,endocrinology,42.3864913872719,-83.23877796376075,mi,wayne,5,2
+1118,entity_103_wayne_endocrinology,endocrinology,42.36731470021179,-83.17668025561038,mi,wayne,3,3
+1119,entity_103_wayne_endocrinology,endocrinology,42.28782506607326,-83.20306940261833,mi,wayne,5,4
+1120,entity_103_wayne_endocrinology,endocrinology,42.33035356502859,-83.29186751217615,mi,wayne,5,3
+1121,entity_104_macomb_internal_medicine,internal medicine,42.42942817724404,-83.10390292284447,mi,macomb,4,5
+1122,entity_104_macomb_internal_medicine,internal medicine,42.49887157719038,-83.10986043571036,mi,macomb,4,3
+1123,entity_104_macomb_internal_medicine,internal medicine,42.522533199047935,-83.10454938835976,mi,macomb,1,1
+1124,entity_104_macomb_internal_medicine,internal medicine,42.48920462494675,-83.1661517296281,mi,macomb,1,2
+1125,entity_104_macomb_internal_medicine,internal medicine,42.50126606439249,-83.12315652619235,mi,macomb,1,5
+1126,entity_104_macomb_internal_medicine,internal medicine,42.44456440819851,-83.18203814686487,mi,macomb,4,5
+1127,entity_105_macomb_psychiatry,psychiatry,42.58220496166345,-83.0508002506491,mi,macomb,2,4
+1128,entity_105_macomb_psychiatry,psychiatry,42.66888896094392,-83.08392079252037,mi,macomb,4,1
+1129,entity_105_macomb_psychiatry,psychiatry,42.530890837004804,-82.97960599644507,mi,macomb,4,3
+1130,entity_105_macomb_psychiatry,psychiatry,42.58858996040291,-83.05951463693522,mi,macomb,5,3
+1131,entity_105_macomb_psychiatry,psychiatry,42.50377700633397,-83.05761147327249,mi,macomb,3,1
+1132,entity_105_macomb_psychiatry,psychiatry,42.703362993608906,-83.08621972982435,mi,macomb,1,1
+1133,entity_105_macomb_psychiatry,psychiatry,42.57426502526521,-83.10368773357241,mi,macomb,2,2
+1134,entity_105_macomb_psychiatry,psychiatry,42.546526811419845,-83.04904531313888,mi,macomb,2,5
+1135,entity_105_macomb_psychiatry,psychiatry,42.58357129127923,-83.09463996684951,mi,macomb,1,5
+1136,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.373015777979845,-83.19435557456308,mi,oakland,5,3
+1137,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.32244972119438,-83.18505049288275,mi,oakland,5,4
+1138,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.454965483074155,-83.17717180839212,mi,oakland,5,3
+1139,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.38529792699952,-83.17607529309467,mi,oakland,4,3
+1140,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.30637003209389,-83.17392858588741,mi,oakland,2,4
+1141,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.36760532352068,-83.24699391290802,mi,oakland,3,3
+1142,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.40925030703875,-83.14640426818742,mi,oakland,4,1
+1143,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.33520036047677,-83.27451830021039,mi,oakland,5,1
+1144,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.198857700790946,-83.1509051898285,mi,oakland,3,1
+1145,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.34534272254208,-83.09974621448184,mi,oakland,3,1
+1146,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.372510869018136,-83.25212230083517,mi,oakland,3,5
+1147,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.291500851182434,-83.13800837632263,mi,oakland,5,2
+1148,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.402430977157636,-83.10239708026101,mi,oakland,2,2
+1149,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.34648697105151,-83.02889937386426,mi,oakland,2,2
+1150,entity_106_oakland_orthopedic_surgery,orthopedic surgery,42.35470074817323,-83.09118435603132,mi,oakland,5,4
+1151,entity_107_macomb_pulmonology,pulmonology,42.55006619043208,-83.11730688256225,mi,macomb,5,1
+1152,entity_107_macomb_pulmonology,pulmonology,42.47162124106218,-83.22382144626408,mi,macomb,5,4
+1153,entity_107_macomb_pulmonology,pulmonology,42.521483931567644,-83.19198590048967,mi,macomb,3,3
+1154,entity_107_macomb_pulmonology,pulmonology,42.54540016742765,-83.23660106961185,mi,macomb,1,2
+1155,entity_107_macomb_pulmonology,pulmonology,42.50512264657006,-83.29730971736771,mi,macomb,1,4
+1156,entity_107_macomb_pulmonology,pulmonology,42.56400706322595,-83.17968143240738,mi,macomb,3,5
+1157,entity_108_macomb_family_practice,family practice,42.43557817125485,-83.25654675510961,mi,macomb,4,5
+1158,entity_108_macomb_family_practice,family practice,42.495787623860366,-83.11356755403315,mi,macomb,4,3
+1159,entity_108_macomb_family_practice,family practice,42.52154038243504,-83.13123808083093,mi,macomb,3,1
+1160,entity_108_macomb_family_practice,family practice,42.43338337736163,-83.09117555057071,mi,macomb,5,4
+1161,entity_108_macomb_family_practice,family practice,42.51115563337276,-83.05341319136328,mi,macomb,4,2
+1162,entity_108_macomb_family_practice,family practice,42.51945450303467,-83.16076798313877,mi,macomb,2,4
+1163,entity_108_macomb_family_practice,family practice,42.46362688430155,-83.06388864683126,mi,macomb,5,5
+1164,entity_108_macomb_family_practice,family practice,42.57606432433692,-83.10479183561112,mi,macomb,2,1
+1165,entity_108_macomb_family_practice,family practice,42.50972317691808,-83.0509291595007,mi,macomb,5,1
+1166,entity_108_macomb_family_practice,family practice,42.55440483256578,-83.07011631529066,mi,macomb,3,3
+1167,entity_108_macomb_family_practice,family practice,42.53191566318958,-83.0608923991671,mi,macomb,1,3
+1168,entity_108_macomb_family_practice,family practice,42.53766657709688,-83.06312924135713,mi,macomb,4,5
+1169,entity_108_macomb_family_practice,family practice,42.524354595927115,-83.09165336297058,mi,macomb,2,2
+1170,entity_109_macomb_internal_medicine,internal medicine,42.65887016661375,-83.07866408013284,mi,macomb,3,1
+1171,entity_109_macomb_internal_medicine,internal medicine,42.500441389154716,-82.96737786471716,mi,macomb,3,4
+1172,entity_109_macomb_internal_medicine,internal medicine,42.50621648406626,-83.03453186806645,mi,macomb,5,2
+1173,entity_109_macomb_internal_medicine,internal medicine,42.56780645197429,-82.98430173807543,mi,macomb,3,5
+1174,entity_109_macomb_internal_medicine,internal medicine,42.46994420930923,-83.03400418473976,mi,macomb,2,1
+1175,entity_109_macomb_internal_medicine,internal medicine,42.47272401888805,-82.96650514875695,mi,macomb,5,1
+1176,entity_110_oakland_family_practice,family practice,42.42020830906016,-82.97691424133124,mi,oakland,1,1
+1177,entity_110_oakland_family_practice,family practice,42.39722853814049,-83.00671788657552,mi,oakland,3,1
+1178,entity_110_oakland_family_practice,family practice,42.527453279603336,-83.0203156346062,mi,oakland,4,2
+1179,entity_110_oakland_family_practice,family practice,42.48678135097284,-83.03988184844897,mi,oakland,1,3
+1180,entity_110_oakland_family_practice,family practice,42.360556587581485,-83.02584811439671,mi,oakland,1,2
+1181,entity_110_oakland_family_practice,family practice,42.46885961125689,-82.90853063461245,mi,oakland,5,1
+1182,entity_110_oakland_family_practice,family practice,42.53717226217575,-83.00439976872283,mi,oakland,3,3
+1183,entity_110_oakland_family_practice,family practice,42.3452421258499,-83.0271149082092,mi,oakland,1,3
+1184,entity_110_oakland_family_practice,family practice,42.40886890857161,-83.07525645248175,mi,oakland,3,2
+1185,entity_111_macomb_internal_medicine,internal medicine,42.48529810930682,-83.23512165703018,mi,macomb,1,5
+1186,entity_111_macomb_internal_medicine,internal medicine,42.44833295167059,-83.18800111773288,mi,macomb,3,4
+1187,entity_111_macomb_internal_medicine,internal medicine,42.40256030818187,-83.19463774459815,mi,macomb,4,5
+1188,entity_111_macomb_internal_medicine,internal medicine,42.48113847758485,-83.19363144884547,mi,macomb,2,4
+1189,entity_111_macomb_internal_medicine,internal medicine,42.41613493907212,-83.14802850071602,mi,macomb,3,5
+1190,entity_112_oakland_general_practice,general practice,42.31501774362779,-83.13095775725749,mi,oakland,2,3
+1191,entity_112_oakland_general_practice,general practice,42.361427707128776,-83.20701029217516,mi,oakland,2,4
+1192,entity_112_oakland_general_practice,general practice,42.53806677112794,-83.11160336724897,mi,oakland,2,5
+1193,entity_112_oakland_general_practice,general practice,42.43963558927717,-83.12965209729569,mi,oakland,5,5
+1194,entity_112_oakland_general_practice,general practice,42.425529316784186,-83.11587249449946,mi,oakland,3,2
+1195,entity_112_oakland_general_practice,general practice,42.389506767028976,-83.19217285043361,mi,oakland,4,4
+1196,entity_112_oakland_general_practice,general practice,42.374512092780954,-83.02977997272536,mi,oakland,3,2
+1197,entity_113_wayne_family_practice,family practice,42.50189900859829,-83.10743797065719,mi,wayne,5,2
+1198,entity_113_wayne_family_practice,family practice,42.522713823593755,-83.08233126888008,mi,wayne,1,3
+1199,entity_113_wayne_family_practice,family practice,42.628870093071676,-83.0200557495556,mi,wayne,2,5
+1200,entity_113_wayne_family_practice,family practice,42.584447755445126,-83.10799675644543,mi,wayne,3,2
+1201,entity_113_wayne_family_practice,family practice,42.58730879231631,-83.1082897942421,mi,wayne,2,2
+1202,entity_113_wayne_family_practice,family practice,42.55697207435826,-83.04971670818422,mi,wayne,1,3
+1203,entity_113_wayne_family_practice,family practice,42.5862607774294,-83.07263184769835,mi,wayne,2,2
+1204,entity_114_wayne_family_practice,family practice,42.35924140539289,-83.1195148707829,mi,wayne,2,4
+1205,entity_114_wayne_family_practice,family practice,42.37223359305693,-83.16057968190455,mi,wayne,4,3
+1206,entity_114_wayne_family_practice,family practice,42.29122521669159,-83.09579815998866,mi,wayne,5,5
+1207,entity_114_wayne_family_practice,family practice,42.31454797734152,-83.18493464904275,mi,wayne,1,5
+1208,entity_114_wayne_family_practice,family practice,42.42703542547034,-83.13377223454022,mi,wayne,1,2
+1209,entity_114_wayne_family_practice,family practice,42.33448489985852,-83.17468807436833,mi,wayne,1,5
+1210,entity_114_wayne_family_practice,family practice,42.319630347352366,-83.11348716652633,mi,wayne,1,2
+1211,entity_114_wayne_family_practice,family practice,42.371425996545355,-83.1201053438414,mi,wayne,3,3
+1212,entity_114_wayne_family_practice,family practice,42.333461079502904,-83.15620594908943,mi,wayne,5,1
+1213,entity_114_wayne_family_practice,family practice,42.344466645193485,-83.26936493816044,mi,wayne,4,4
+1214,entity_114_wayne_family_practice,family practice,42.43398096395584,-83.13709326351504,mi,wayne,2,5
+1215,entity_114_wayne_family_practice,family practice,42.45567641790208,-83.19818423495128,mi,wayne,2,4
+1216,entity_115_oakland_internal_medicine,internal medicine,42.42837331268702,-83.08628101399,mi,oakland,4,1
+1217,entity_115_oakland_internal_medicine,internal medicine,42.436145833152864,-82.97691423844333,mi,oakland,2,1
+1218,entity_115_oakland_internal_medicine,internal medicine,42.501947459773234,-83.01119188919544,mi,oakland,3,1
+1219,entity_115_oakland_internal_medicine,internal medicine,42.387509147755615,-83.06095867175623,mi,oakland,5,5
+1220,entity_115_oakland_internal_medicine,internal medicine,42.4825551125733,-83.06876517474359,mi,oakland,4,1
+1221,entity_116_wayne_pulmonology,pulmonology,42.44673405931018,-83.19151587735712,mi,wayne,1,4
+1222,entity_116_wayne_pulmonology,pulmonology,42.40320216676672,-83.13970517359047,mi,wayne,4,3
+1223,entity_116_wayne_pulmonology,pulmonology,42.414556524091346,-83.23315153862502,mi,wayne,2,2
+1224,entity_116_wayne_pulmonology,pulmonology,42.51719783968592,-83.21341929331426,mi,wayne,1,4
+1225,entity_116_wayne_pulmonology,pulmonology,42.37332742781544,-83.21443333958894,mi,wayne,1,5
+1226,entity_116_wayne_pulmonology,pulmonology,42.45936637634663,-83.24007780901687,mi,wayne,5,4
+1227,entity_116_wayne_pulmonology,pulmonology,42.38034250924048,-83.19983341254284,mi,wayne,5,5
+1228,entity_116_wayne_pulmonology,pulmonology,42.53539236045981,-83.21103978452972,mi,wayne,3,5
+1229,entity_116_wayne_pulmonology,pulmonology,42.36810092798364,-83.2822758248049,mi,wayne,2,1
+1230,entity_116_wayne_pulmonology,pulmonology,42.43877495628078,-83.19987164429793,mi,wayne,3,1
+1231,entity_116_wayne_pulmonology,pulmonology,42.439921553676456,-83.2051455794702,mi,wayne,5,5
+1232,entity_116_wayne_pulmonology,pulmonology,42.39836572384895,-83.10799484860961,mi,wayne,1,1
+1233,entity_116_wayne_pulmonology,pulmonology,42.40491479748233,-83.19969349964867,mi,wayne,3,5
+1234,entity_116_wayne_pulmonology,pulmonology,42.39089252545669,-83.28104512965933,mi,wayne,5,5
+1235,entity_117_wayne_endocrinology,endocrinology,42.31332638235127,-83.12721264234554,mi,wayne,4,1
+1236,entity_117_wayne_endocrinology,endocrinology,42.31330671416779,-83.1794943220933,mi,wayne,1,3
+1237,entity_117_wayne_endocrinology,endocrinology,42.28312211133665,-83.07871116066269,mi,wayne,3,3
+1238,entity_117_wayne_endocrinology,endocrinology,42.24810229572817,-83.0936775515747,mi,wayne,2,5
+1239,entity_117_wayne_endocrinology,endocrinology,42.36898464337077,-83.06009548998462,mi,wayne,5,1
+1240,entity_117_wayne_endocrinology,endocrinology,42.23222258596259,-83.07553551820527,mi,wayne,3,4
+1241,entity_117_wayne_endocrinology,endocrinology,42.27439337632058,-83.1109209480042,mi,wayne,5,5
+1242,entity_117_wayne_endocrinology,endocrinology,42.35490947744042,-83.08482295265104,mi,wayne,2,5
+1243,entity_117_wayne_endocrinology,endocrinology,42.25227785006265,-83.10658249654884,mi,wayne,4,4
+1244,entity_117_wayne_endocrinology,endocrinology,42.345155360382314,-83.18026874016287,mi,wayne,2,3
+1245,entity_117_wayne_endocrinology,endocrinology,42.310991604818255,-83.08372781245558,mi,wayne,1,4
+1246,entity_117_wayne_endocrinology,endocrinology,42.29054267524822,-83.1011249937829,mi,wayne,2,5
+1247,entity_117_wayne_endocrinology,endocrinology,42.35989829244033,-83.0836913227795,mi,wayne,3,3
+1248,entity_117_wayne_endocrinology,endocrinology,42.24204360410058,-83.10975658333824,mi,wayne,1,2
+1249,entity_118_macomb_internal_medicine,internal medicine,42.49374691051824,-82.9661357709634,mi,macomb,3,3
+1250,entity_118_macomb_internal_medicine,internal medicine,42.44471743659302,-82.93167683740711,mi,macomb,1,2
+1251,entity_118_macomb_internal_medicine,internal medicine,42.528869935707775,-82.8821651164125,mi,macomb,4,4
+1252,entity_118_macomb_internal_medicine,internal medicine,42.51730251742382,-83.03996574808751,mi,macomb,4,2
+1253,entity_118_macomb_internal_medicine,internal medicine,42.42266783670364,-83.04671957039719,mi,macomb,5,3
+1254,entity_118_macomb_internal_medicine,internal medicine,42.407038810400216,-82.94966272471684,mi,macomb,1,5
+1255,entity_119_oakland_cardiology,cardiology,42.37006199566909,-82.98570241253726,mi,oakland,3,1
+1256,entity_119_oakland_cardiology,cardiology,42.39017612862208,-83.06685161186348,mi,oakland,1,3
+1257,entity_119_oakland_cardiology,cardiology,42.42014805803538,-83.0663631958799,mi,oakland,2,5
+1258,entity_119_oakland_cardiology,cardiology,42.32498106803471,-83.0790046689098,mi,oakland,1,3
+1259,entity_119_oakland_cardiology,cardiology,42.338293083422435,-83.10089961452276,mi,oakland,1,3
+1260,entity_119_oakland_cardiology,cardiology,42.30010191463177,-83.02895532869317,mi,oakland,2,3
+1261,entity_119_oakland_cardiology,cardiology,42.233218749915686,-83.02264143088628,mi,oakland,2,5
+1262,entity_119_oakland_cardiology,cardiology,42.342469552182045,-83.03606245724197,mi,oakland,1,2
+1263,entity_119_oakland_cardiology,cardiology,42.39667282226521,-83.08720168445014,mi,oakland,1,4
+1264,entity_119_oakland_cardiology,cardiology,42.374264407611655,-83.07541798006392,mi,oakland,3,4
+1265,entity_119_oakland_cardiology,cardiology,42.343641548545875,-83.11967457729916,mi,oakland,3,2
+1266,entity_119_oakland_cardiology,cardiology,42.35312237622643,-83.08172289017872,mi,oakland,5,2
+1267,entity_119_oakland_cardiology,cardiology,42.354137283602725,-83.04604553993673,mi,oakland,4,5
+1268,entity_119_oakland_cardiology,cardiology,42.38256723943082,-83.03044406070391,mi,oakland,1,5
+1269,entity_119_oakland_cardiology,cardiology,42.38155018992497,-83.09160763214963,mi,oakland,1,1
+1270,entity_120_macomb_gynecology,"gynecology, ob/gyn",42.64145155561365,-83.06729756370777,mi,macomb,2,2
+1271,entity_120_macomb_gynecology,"gynecology, ob/gyn",42.649478271188194,-82.98099540136043,mi,macomb,4,1
+1272,entity_120_macomb_gynecology,"gynecology, ob/gyn",42.65936355835252,-83.01203818269475,mi,macomb,1,1
+1273,entity_120_macomb_gynecology,"gynecology, ob/gyn",42.725366851765834,-83.05760226070954,mi,macomb,1,2
+1274,entity_120_macomb_gynecology,"gynecology, ob/gyn",42.60262592544392,-83.05768422465813,mi,macomb,3,2
+1275,entity_120_macomb_gynecology,"gynecology, ob/gyn",42.74811158145115,-83.07250906880017,mi,macomb,5,2
+1276,entity_120_macomb_gynecology,"gynecology, ob/gyn",42.68401890279,-83.00300224242217,mi,macomb,3,5
+1277,entity_120_macomb_gynecology,"gynecology, ob/gyn",42.638757796131266,-83.03186278286994,mi,macomb,4,1
+1278,entity_120_macomb_gynecology,"gynecology, ob/gyn",42.67659566741546,-83.03074667430292,mi,macomb,4,4
+1279,entity_121_wayne_psychiatry,psychiatry,42.19368673639727,-83.17334301645809,mi,wayne,3,2
+1280,entity_121_wayne_psychiatry,psychiatry,42.220654490734596,-83.26151556432038,mi,wayne,5,1
+1281,entity_121_wayne_psychiatry,psychiatry,42.32067959007016,-83.2028087493526,mi,wayne,4,5
+1282,entity_121_wayne_psychiatry,psychiatry,42.2997799331316,-83.12155867097977,mi,wayne,4,1
+1283,entity_121_wayne_psychiatry,psychiatry,42.16486763721526,-83.16806962247031,mi,wayne,4,4
+1284,entity_121_wayne_psychiatry,psychiatry,42.24195892255589,-83.15363433607816,mi,wayne,5,3
+1285,entity_121_wayne_psychiatry,psychiatry,42.280467610310914,-83.21495800423219,mi,wayne,3,3
+1286,entity_121_wayne_psychiatry,psychiatry,42.22600868060533,-83.18540320924411,mi,wayne,4,1
+1287,entity_121_wayne_psychiatry,psychiatry,42.20478184842009,-83.14429829942891,mi,wayne,2,3
+1288,entity_121_wayne_psychiatry,psychiatry,42.2455347325994,-83.25665500592432,mi,wayne,2,5
+1289,entity_121_wayne_psychiatry,psychiatry,42.31147906276637,-83.13341258005904,mi,wayne,1,3
+1290,entity_121_wayne_psychiatry,psychiatry,42.219876871868266,-83.19561652146132,mi,wayne,3,5
+1291,entity_121_wayne_psychiatry,psychiatry,42.17305583386058,-83.17276972916623,mi,wayne,2,5
+1292,entity_121_wayne_psychiatry,psychiatry,42.239040542939726,-83.15958603917804,mi,wayne,4,4
+1293,entity_122_wayne_internal_medicine,internal medicine,42.076832248891236,-83.02481904105812,mi,wayne,2,2
+1294,entity_122_wayne_internal_medicine,internal medicine,42.10806599253039,-83.02323909432319,mi,wayne,5,4
+1295,entity_122_wayne_internal_medicine,internal medicine,42.16926524885605,-82.96175504664286,mi,wayne,3,5
+1296,entity_122_wayne_internal_medicine,internal medicine,42.16295085313546,-82.9748105965104,mi,wayne,3,4
+1297,entity_122_wayne_internal_medicine,internal medicine,42.14030898943136,-82.9959007147623,mi,wayne,5,4
+1298,entity_122_wayne_internal_medicine,internal medicine,42.08494027423846,-82.94244860680824,mi,wayne,1,1
+1299,entity_122_wayne_internal_medicine,internal medicine,42.12410183532837,-82.97928049643208,mi,wayne,5,1
+1300,entity_122_wayne_internal_medicine,internal medicine,42.12184411652378,-83.07952229950014,mi,wayne,4,5
+1301,entity_122_wayne_internal_medicine,internal medicine,42.100749631920365,-82.93926246063951,mi,wayne,4,2
+1302,entity_122_wayne_internal_medicine,internal medicine,42.1467474218877,-82.90756632196536,mi,wayne,3,5
+1303,entity_122_wayne_internal_medicine,internal medicine,42.139323025599296,-83.07858706037472,mi,wayne,4,3
+1304,entity_122_wayne_internal_medicine,internal medicine,42.18455867402241,-83.01009345747205,mi,wayne,5,5
+1305,entity_122_wayne_internal_medicine,internal medicine,42.0970456851938,-82.99127183534297,mi,wayne,3,1
+1306,entity_122_wayne_internal_medicine,internal medicine,42.075613135749045,-82.95986260775034,mi,wayne,1,1
+1307,entity_123_macomb_cardiology,cardiology,42.63241542453566,-83.00821965192871,mi,macomb,5,4
+1308,entity_123_macomb_cardiology,cardiology,42.52458314625713,-83.07441130881226,mi,macomb,4,4
+1309,entity_123_macomb_cardiology,cardiology,42.548649129324026,-83.0049275136115,mi,macomb,2,4
+1310,entity_123_macomb_cardiology,cardiology,42.62114303575318,-82.9697527538945,mi,macomb,3,4
+1311,entity_123_macomb_cardiology,cardiology,42.67807744258724,-82.8760731825816,mi,macomb,2,2
+1312,entity_123_macomb_cardiology,cardiology,42.65237569577913,-83.0133030965973,mi,macomb,2,4
+1313,entity_123_macomb_cardiology,cardiology,42.50602735431428,-83.13226391938713,mi,macomb,2,1
+1314,entity_123_macomb_cardiology,cardiology,42.63919928448473,-82.94982293524887,mi,macomb,4,5
+1315,entity_123_macomb_cardiology,cardiology,42.64354757776287,-83.0481913458837,mi,macomb,4,5
+1316,entity_123_macomb_cardiology,cardiology,42.49799499780256,-82.97607302122768,mi,macomb,4,3
+1317,entity_124_wayne_family_practice,family practice,42.40639995175152,-83.1739557188876,mi,wayne,3,4
+1318,entity_124_wayne_family_practice,family practice,42.47451797414622,-83.12479090386272,mi,wayne,1,1
+1319,entity_124_wayne_family_practice,family practice,42.34477790723473,-83.12805161306042,mi,wayne,1,5
+1320,entity_124_wayne_family_practice,family practice,42.339778661223846,-83.08675058307306,mi,wayne,2,5
+1321,entity_124_wayne_family_practice,family practice,42.55851118056752,-83.11038860464633,mi,wayne,3,4
+1322,entity_124_wayne_family_practice,family practice,42.35531679294521,-83.10208602309665,mi,wayne,5,1
+1323,entity_124_wayne_family_practice,family practice,42.417954292235976,-83.02507693418914,mi,wayne,1,5
+1324,entity_124_wayne_family_practice,family practice,42.42872264782192,-83.1369379589167,mi,wayne,1,3
+1325,entity_124_wayne_family_practice,family practice,42.40865504923556,-83.0972236126877,mi,wayne,4,5
+1326,entity_124_wayne_family_practice,family practice,42.4701038656869,-83.13197005927961,mi,wayne,3,4
+1327,entity_124_wayne_family_practice,family practice,42.332726790031245,-82.9855178289616,mi,wayne,3,3
+1328,entity_124_wayne_family_practice,family practice,42.4540161361243,-83.02867833394691,mi,wayne,5,3
+1329,entity_124_wayne_family_practice,family practice,42.406554687297465,-83.15934178823152,mi,wayne,1,4
+1330,entity_124_wayne_family_practice,family practice,42.35832724462913,-83.12636473125104,mi,wayne,3,5
+1331,entity_125_wayne_internal_medicine,internal medicine,42.35238709241438,-83.11437066813303,mi,wayne,5,3
+1332,entity_125_wayne_internal_medicine,internal medicine,42.33828353353061,-83.03906546471825,mi,wayne,1,5
+1333,entity_125_wayne_internal_medicine,internal medicine,42.37489394046663,-83.01755727877718,mi,wayne,2,4
+1334,entity_125_wayne_internal_medicine,internal medicine,42.323139795058125,-83.05445075888906,mi,wayne,2,4
+1335,entity_125_wayne_internal_medicine,internal medicine,42.37014635316863,-83.02159664962912,mi,wayne,1,3
+1336,entity_125_wayne_internal_medicine,internal medicine,42.474510174046515,-83.0901872520908,mi,wayne,5,2
+1337,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.33126219759765,-83.18234755175581,mi,oakland,2,5
+1338,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.393013980072276,-83.25427459369585,mi,oakland,3,1
+1339,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.45035490270111,-83.1903989092635,mi,oakland,4,3
+1340,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.27719413486511,-83.19041588823147,mi,oakland,5,2
+1341,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.340593440138655,-83.15489617493782,mi,oakland,4,3
+1342,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.45938812220762,-83.12858840714202,mi,oakland,1,3
+1343,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.446495238881965,-83.23258982911807,mi,oakland,3,5
+1344,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.39160308746316,-83.22169761709316,mi,oakland,5,3
+1345,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.44868776237622,-83.22294642756613,mi,oakland,3,3
+1346,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.386060179417115,-83.1191975873019,mi,oakland,3,5
+1347,entity_126_oakland_gynecology,"gynecology, ob/gyn",42.330771002481704,-83.15407952022088,mi,oakland,2,5
+1348,entity_127_wayne_general_practice,general practice,42.23211354986854,-83.1689080605857,mi,wayne,1,1
+1349,entity_127_wayne_general_practice,general practice,42.25174660743523,-83.1145836101055,mi,wayne,4,3
+1350,entity_127_wayne_general_practice,general practice,42.311327210183435,-83.10682222766809,mi,wayne,2,1
+1351,entity_127_wayne_general_practice,general practice,42.32524991543414,-83.14362315685027,mi,wayne,5,2
+1352,entity_127_wayne_general_practice,general practice,42.371397602466,-83.16870141870918,mi,wayne,1,1
+1353,entity_127_wayne_general_practice,general practice,42.31988821993651,-83.16757638510242,mi,wayne,5,2
+1354,entity_127_wayne_general_practice,general practice,42.3647685234911,-83.1937659409556,mi,wayne,3,3
+1355,entity_127_wayne_general_practice,general practice,42.188755250586134,-83.12270209044593,mi,wayne,4,3
+1356,entity_127_wayne_general_practice,general practice,42.3128468604245,-83.22307261357359,mi,wayne,3,3
+1357,entity_127_wayne_general_practice,general practice,42.31383324329715,-83.13019893833611,mi,wayne,1,4
+1358,entity_127_wayne_general_practice,general practice,42.17657063892381,-83.03994061428233,mi,wayne,3,3
+1359,entity_127_wayne_general_practice,general practice,42.3118300598459,-83.12982886597453,mi,wayne,2,5
+1360,entity_127_wayne_general_practice,general practice,42.24729878118255,-83.10190689634783,mi,wayne,1,2
+1361,entity_127_wayne_general_practice,general practice,42.25213612392223,-83.16029556184222,mi,wayne,5,1
+1362,entity_127_wayne_general_practice,general practice,42.371148367533365,-83.1882520455067,mi,wayne,1,1
+1363,entity_128_wayne_family_practice,family practice,42.251925596472226,-83.1142935921828,mi,wayne,1,1
+1364,entity_128_wayne_family_practice,family practice,42.30453217134224,-83.1491730625985,mi,wayne,3,4
+1365,entity_128_wayne_family_practice,family practice,42.27096687506546,-83.14254521534212,mi,wayne,4,4
+1366,entity_128_wayne_family_practice,family practice,42.23593685568103,-83.07765157982142,mi,wayne,1,5
+1367,entity_128_wayne_family_practice,family practice,42.332097966331666,-83.06665584773768,mi,wayne,4,1
+1368,entity_128_wayne_family_practice,family practice,42.21801407848301,-83.16328639226948,mi,wayne,3,3
+1369,entity_128_wayne_family_practice,family practice,42.30364147339046,-83.16136378140061,mi,wayne,1,3
+1370,entity_128_wayne_family_practice,family practice,42.20032925060805,-83.14282708105304,mi,wayne,1,4
+1371,entity_128_wayne_family_practice,family practice,42.327367571900375,-83.15663307325825,mi,wayne,2,2
+1372,entity_129_macomb_family_practice,family practice,42.47582262006905,-83.10195324170772,mi,macomb,3,4
+1373,entity_129_macomb_family_practice,family practice,42.55509035924949,-83.08111164063628,mi,macomb,2,2
+1374,entity_129_macomb_family_practice,family practice,42.50519016200434,-83.11456554426373,mi,macomb,5,2
+1375,entity_129_macomb_family_practice,family practice,42.476144706422296,-83.11586716342775,mi,macomb,5,3
+1376,entity_129_macomb_family_practice,family practice,42.36469751452933,-83.11682959838875,mi,macomb,4,1
+1377,entity_129_macomb_family_practice,family practice,42.5106655099231,-83.11316926730659,mi,macomb,1,4
+1378,entity_129_macomb_family_practice,family practice,42.56096665954214,-83.05574952087531,mi,macomb,5,4
+1379,entity_129_macomb_family_practice,family practice,42.588104398260604,-83.15422827477104,mi,macomb,5,2
+1380,entity_129_macomb_family_practice,family practice,42.492093582839665,-83.15344663470323,mi,macomb,1,1
+1381,entity_129_macomb_family_practice,family practice,42.48885499975684,-83.17477500894496,mi,macomb,1,4
+1382,entity_129_macomb_family_practice,family practice,42.55206924595351,-83.1553063604853,mi,macomb,2,2
+1383,entity_130_wayne_family_practice,family practice,42.500787358454886,-83.1441879381621,mi,wayne,5,1
+1384,entity_130_wayne_family_practice,family practice,42.45430174748416,-83.20522419463346,mi,wayne,4,5
+1385,entity_130_wayne_family_practice,family practice,42.455238252475944,-83.21726135497748,mi,wayne,2,4
+1386,entity_130_wayne_family_practice,family practice,42.39491612678655,-83.10253418055379,mi,wayne,4,3
+1387,entity_130_wayne_family_practice,family practice,42.499573740200134,-83.13139610141523,mi,wayne,5,2
+1388,entity_131_oakland_neurology,neurology,42.38659665309314,-83.23506016354473,mi,oakland,2,4
+1389,entity_131_oakland_neurology,neurology,42.42324401573456,-83.21502514767134,mi,oakland,2,4
+1390,entity_131_oakland_neurology,neurology,42.402214128192796,-83.19086553568343,mi,oakland,2,1
+1391,entity_131_oakland_neurology,neurology,42.4176170311944,-83.32523055779953,mi,oakland,4,2
+1392,entity_131_oakland_neurology,neurology,42.45706684888749,-83.25118814225698,mi,oakland,1,1
+1393,entity_131_oakland_neurology,neurology,42.40884936223229,-83.23733627079598,mi,oakland,5,3
+1394,entity_131_oakland_neurology,neurology,42.321110834748346,-83.2112567595994,mi,oakland,4,2
+1395,entity_131_oakland_neurology,neurology,42.41901234397114,-83.18809085342612,mi,oakland,5,4
+1396,entity_132_oakland_internal_medicine,internal medicine,42.398038741644044,-83.11092068455919,mi,oakland,1,3
+1397,entity_132_oakland_internal_medicine,internal medicine,42.37021664767463,-83.16027047845833,mi,oakland,2,2
+1398,entity_132_oakland_internal_medicine,internal medicine,42.418432207250675,-83.12281471484322,mi,oakland,1,5
+1399,entity_132_oakland_internal_medicine,internal medicine,42.318268622336994,-83.09963423905423,mi,oakland,5,5
+1400,entity_132_oakland_internal_medicine,internal medicine,42.389430823607526,-83.08000811987415,mi,oakland,2,3
+1401,entity_132_oakland_internal_medicine,internal medicine,42.396079295730935,-83.1561777112063,mi,oakland,2,4
+1402,entity_132_oakland_internal_medicine,internal medicine,42.34347925723262,-83.16371910648598,mi,oakland,1,1
+1403,entity_133_macomb_internal_medicine,internal medicine,42.49244965528775,-83.11046800106743,mi,macomb,1,1
+1404,entity_133_macomb_internal_medicine,internal medicine,42.456979629142744,-83.14475867286937,mi,macomb,2,2
+1405,entity_133_macomb_internal_medicine,internal medicine,42.47656572786186,-83.08738176217625,mi,macomb,1,1
+1406,entity_133_macomb_internal_medicine,internal medicine,42.5270125626397,-83.0801640928357,mi,macomb,5,5
+1407,entity_133_macomb_internal_medicine,internal medicine,42.44853329332675,-83.00163681644067,mi,macomb,3,2
+1408,entity_133_macomb_internal_medicine,internal medicine,42.471868798595494,-83.07489257663133,mi,macomb,1,2
+1409,entity_133_macomb_internal_medicine,internal medicine,42.45605954227209,-83.13188129040576,mi,macomb,4,2
+1410,entity_133_macomb_internal_medicine,internal medicine,42.52319367123631,-83.0016394877374,mi,macomb,1,4
+1411,entity_134_wayne_internal_medicine,internal medicine,42.298171457547774,-83.01761033021339,mi,wayne,3,3
+1412,entity_134_wayne_internal_medicine,internal medicine,42.25367003568439,-83.05298649418762,mi,wayne,5,1
+1413,entity_134_wayne_internal_medicine,internal medicine,42.24131766781988,-83.0540821776424,mi,wayne,4,4
+1414,entity_134_wayne_internal_medicine,internal medicine,42.17235393816059,-83.03636324280414,mi,wayne,2,3
+1415,entity_134_wayne_internal_medicine,internal medicine,42.175743364737144,-83.13140682255863,mi,wayne,5,2
+1416,entity_134_wayne_internal_medicine,internal medicine,42.190015232178744,-83.10780128598684,mi,wayne,2,1
+1417,entity_134_wayne_internal_medicine,internal medicine,42.194334260949255,-83.04590905297788,mi,wayne,2,5
+1418,entity_134_wayne_internal_medicine,internal medicine,42.19099014956623,-83.06866087929588,mi,wayne,1,4
+1419,entity_134_wayne_internal_medicine,internal medicine,42.24269150081691,-83.11539228444288,mi,wayne,3,4
+1420,entity_134_wayne_internal_medicine,internal medicine,42.15337834605976,-83.1283939416899,mi,wayne,5,2
+1421,entity_134_wayne_internal_medicine,internal medicine,42.337534742756624,-83.13303382856017,mi,wayne,4,1
+1422,entity_134_wayne_internal_medicine,internal medicine,42.300574784975474,-83.06385691501009,mi,wayne,5,1
+1423,entity_134_wayne_internal_medicine,internal medicine,42.20124334065321,-83.05536667181433,mi,wayne,1,4
+1424,entity_134_wayne_internal_medicine,internal medicine,42.22513813100307,-83.0772853739917,mi,wayne,1,4
+1425,entity_135_wayne_family_practice,family practice,42.41633229463376,-82.79693357590952,mi,wayne,2,4
+1426,entity_135_wayne_family_practice,family practice,42.394372339584876,-82.86894742430196,mi,wayne,1,4
+1427,entity_135_wayne_family_practice,family practice,42.3157389102588,-82.79819751873121,mi,wayne,4,2
+1428,entity_135_wayne_family_practice,family practice,42.35426944368261,-82.85096204498598,mi,wayne,4,1
+1429,entity_135_wayne_family_practice,family practice,42.354589311409015,-82.81908724087961,mi,wayne,3,5
+1430,entity_135_wayne_family_practice,family practice,42.39391634473366,-82.79361208653549,mi,wayne,3,5
+1431,entity_135_wayne_family_practice,family practice,42.256547941188884,-82.8277984803806,mi,wayne,1,5
+1432,entity_135_wayne_family_practice,family practice,42.40211120616304,-82.85988821776104,mi,wayne,1,5
+1433,entity_135_wayne_family_practice,family practice,42.412899309718654,-82.82960196231623,mi,wayne,1,1
+1434,entity_136_oakland_internal_medicine,internal medicine,42.41728814974275,-83.19324987253786,mi,oakland,5,2
+1435,entity_136_oakland_internal_medicine,internal medicine,42.4930571509107,-83.09608049372868,mi,oakland,5,1
+1436,entity_136_oakland_internal_medicine,internal medicine,42.41546675861876,-83.19644215812083,mi,oakland,5,2
+1437,entity_136_oakland_internal_medicine,internal medicine,42.465611220876006,-83.21515077017337,mi,oakland,3,3
+1438,entity_136_oakland_internal_medicine,internal medicine,42.51134157129459,-83.16598602119397,mi,oakland,4,3
+1439,entity_136_oakland_internal_medicine,internal medicine,42.5094213622232,-83.11438022821066,mi,oakland,4,4
+1440,entity_136_oakland_internal_medicine,internal medicine,42.369870983984406,-83.13144280379319,mi,oakland,4,5
+1441,entity_136_oakland_internal_medicine,internal medicine,42.43706691323139,-83.18612174064782,mi,oakland,3,4
+1442,entity_136_oakland_internal_medicine,internal medicine,42.39890975584711,-83.19237443352324,mi,oakland,1,2
+1443,entity_136_oakland_internal_medicine,internal medicine,42.50697512121625,-83.16534148347995,mi,oakland,1,4
+1444,entity_136_oakland_internal_medicine,internal medicine,42.496975627574656,-83.15525661732838,mi,oakland,1,1
+1445,entity_136_oakland_internal_medicine,internal medicine,42.47636260434371,-83.10962498826075,mi,oakland,2,4
+1446,entity_136_oakland_internal_medicine,internal medicine,42.483705834821365,-83.10317962398564,mi,oakland,1,3
+1447,entity_136_oakland_internal_medicine,internal medicine,42.3983726029075,-83.092667826702,mi,oakland,2,4
+1448,entity_137_oakland_general_practice,general practice,42.5304438319234,-83.13061102567134,mi,oakland,5,3
+1449,entity_137_oakland_general_practice,general practice,42.40238131730295,-83.11889550293571,mi,oakland,3,4
+1450,entity_137_oakland_general_practice,general practice,42.37698240135486,-83.18579072790622,mi,oakland,5,4
+1451,entity_137_oakland_general_practice,general practice,42.378845602193,-83.12615298773761,mi,oakland,3,2
+1452,entity_137_oakland_general_practice,general practice,42.450078972789754,-83.17780496818285,mi,oakland,3,3
+1453,entity_137_oakland_general_practice,general practice,42.44324770368636,-83.15847918872875,mi,oakland,3,3
+1454,entity_137_oakland_general_practice,general practice,42.4123072358598,-83.13478413650762,mi,oakland,2,5
+1455,entity_137_oakland_general_practice,general practice,42.41177090954557,-83.01178754608527,mi,oakland,2,2
+1456,entity_137_oakland_general_practice,general practice,42.44242122890617,-83.12857712531192,mi,oakland,3,5
+1457,entity_137_oakland_general_practice,general practice,42.468526919029,-83.11531583243469,mi,oakland,2,2
+1458,entity_137_oakland_general_practice,general practice,42.42904542532514,-83.14811394299093,mi,oakland,3,3
+1459,entity_137_oakland_general_practice,general practice,42.47394752860481,-83.09932215937239,mi,oakland,2,5
+1460,entity_137_oakland_general_practice,general practice,42.40551003354961,-83.03638419022904,mi,oakland,4,4
+1461,entity_137_oakland_general_practice,general practice,42.45542580699218,-83.26370924783916,mi,oakland,3,2
+1462,entity_137_oakland_general_practice,general practice,42.52318422393421,-83.14082111839907,mi,oakland,5,3
+1463,entity_138_macomb_psychiatry,psychiatry,42.70206778528886,-83.34863354710325,mi,macomb,2,5
+1464,entity_138_macomb_psychiatry,psychiatry,42.68269087084944,-83.30057532389253,mi,macomb,3,1
+1465,entity_138_macomb_psychiatry,psychiatry,42.68552689297925,-83.29520434229578,mi,macomb,2,5
+1466,entity_138_macomb_psychiatry,psychiatry,42.70619834226212,-83.18107052425577,mi,macomb,5,2
+1467,entity_138_macomb_psychiatry,psychiatry,42.67711131150948,-83.18124405138457,mi,macomb,1,5
+1468,entity_138_macomb_psychiatry,psychiatry,42.65612498583328,-83.2399100526674,mi,macomb,2,3
+1469,entity_138_macomb_psychiatry,psychiatry,42.70486992735463,-83.16889072090639,mi,macomb,4,1
+1470,entity_138_macomb_psychiatry,psychiatry,42.74738439518448,-83.196151771434,mi,macomb,4,3
+1471,entity_138_macomb_psychiatry,psychiatry,42.65016846262173,-83.22471879583014,mi,macomb,1,3
+1472,entity_138_macomb_psychiatry,psychiatry,42.63442521523312,-83.14097046570079,mi,macomb,4,3
+1473,entity_138_macomb_psychiatry,psychiatry,42.69197127447488,-83.1834410424323,mi,macomb,3,3
+1474,entity_138_macomb_psychiatry,psychiatry,42.678499181077974,-83.13784958679565,mi,macomb,5,1
+1475,entity_139_wayne_psychiatry,psychiatry,42.28961205960725,-83.17223378150676,mi,wayne,4,4
+1476,entity_139_wayne_psychiatry,psychiatry,42.36012268858929,-83.13167180541518,mi,wayne,1,2
+1477,entity_139_wayne_psychiatry,psychiatry,42.33245938897126,-83.12805977297597,mi,wayne,5,3
+1478,entity_139_wayne_psychiatry,psychiatry,42.43370450277763,-83.13158650538261,mi,wayne,4,1
+1479,entity_139_wayne_psychiatry,psychiatry,42.388882360456996,-83.17983742272673,mi,wayne,3,4
+1480,entity_139_wayne_psychiatry,psychiatry,42.34290081447727,-83.13320716812053,mi,wayne,5,2
+1481,entity_139_wayne_psychiatry,psychiatry,42.347204234210224,-83.09308073895792,mi,wayne,3,5
+1482,entity_139_wayne_psychiatry,psychiatry,42.22473253543811,-83.17730507204607,mi,wayne,3,5
+1483,entity_139_wayne_psychiatry,psychiatry,42.29631800576974,-83.12243580236844,mi,wayne,4,2
+1484,entity_139_wayne_psychiatry,psychiatry,42.32103802439356,-83.18221668678957,mi,wayne,3,3
+1485,entity_139_wayne_psychiatry,psychiatry,42.40878800852565,-83.20866343934084,mi,wayne,4,1
+1486,entity_139_wayne_psychiatry,psychiatry,42.257558895654384,-83.26973236113976,mi,wayne,4,2
+1487,entity_140_oakland_pulmonology,pulmonology,42.36396102372836,-82.95120585855042,mi,oakland,1,5
+1488,entity_140_oakland_pulmonology,pulmonology,42.38949274805188,-83.17561778898691,mi,oakland,5,4
+1489,entity_140_oakland_pulmonology,pulmonology,42.438929090386054,-83.1614424814594,mi,oakland,4,1
+1490,entity_140_oakland_pulmonology,pulmonology,42.3345296641313,-83.05158882292446,mi,oakland,1,3
+1491,entity_140_oakland_pulmonology,pulmonology,42.40036981359774,-83.09486348496328,mi,oakland,3,4
+1492,entity_140_oakland_pulmonology,pulmonology,42.41080253453828,-83.12836436315301,mi,oakland,2,1
+1493,entity_140_oakland_pulmonology,pulmonology,42.38392718022717,-83.05806710850302,mi,oakland,3,1
+1494,entity_140_oakland_pulmonology,pulmonology,42.37611230237958,-83.0501943841239,mi,oakland,1,5
+1495,entity_140_oakland_pulmonology,pulmonology,42.41564180053231,-83.04370505312251,mi,oakland,1,5
+1496,entity_140_oakland_pulmonology,pulmonology,42.392364597085184,-83.17231387668615,mi,oakland,3,3
+1497,entity_140_oakland_pulmonology,pulmonology,42.38092993878286,-83.03301958000922,mi,oakland,3,1
+1498,entity_140_oakland_pulmonology,pulmonology,42.34586919277184,-83.11967531966212,mi,oakland,2,1
+1499,entity_140_oakland_pulmonology,pulmonology,42.4178366557483,-83.07886873528786,mi,oakland,4,4
+1500,entity_140_oakland_pulmonology,pulmonology,42.332246502965006,-83.01698985865698,mi,oakland,1,2
+1501,entity_140_oakland_pulmonology,pulmonology,42.411280154346365,-83.08050769157701,mi,oakland,2,5
+1502,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.575094622948086,-83.25004685598383,mi,macomb,4,4
+1503,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.623213799807864,-83.17653317323548,mi,macomb,2,1
+1504,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.55885674716328,-83.15845554691681,mi,macomb,3,2
+1505,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.64463459633084,-83.25981801714599,mi,macomb,5,5
+1506,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.60560685658314,-83.20958406462044,mi,macomb,3,1
+1507,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.60083086200465,-83.18910888368859,mi,macomb,2,2
+1508,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.585440754852655,-83.20365119142588,mi,macomb,2,2
+1509,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.65392067447538,-83.17022722232358,mi,macomb,1,1
+1510,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.65884274186366,-83.15721717508275,mi,macomb,4,1
+1511,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.6059755861153,-83.15181532060215,mi,macomb,5,5
+1512,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.62514125844618,-83.1548463169454,mi,macomb,3,1
+1513,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.66957715006389,-83.13399584848099,mi,macomb,1,1
+1514,entity_141_macomb_orthopedic_surgery,orthopedic surgery,42.631426941108494,-83.18031622335056,mi,macomb,2,2
+1515,entity_142_macomb_internal_medicine,internal medicine,42.59956339641283,-82.89016977327064,mi,macomb,3,2
+1516,entity_142_macomb_internal_medicine,internal medicine,42.66428473548206,-83.0238229430219,mi,macomb,5,2
+1517,entity_142_macomb_internal_medicine,internal medicine,42.592028229158025,-82.95561568619262,mi,macomb,5,1
+1518,entity_142_macomb_internal_medicine,internal medicine,42.53281731560073,-82.96932846383544,mi,macomb,3,2
+1519,entity_142_macomb_internal_medicine,internal medicine,42.66141787210098,-82.99098799979203,mi,macomb,1,2
+1520,entity_142_macomb_internal_medicine,internal medicine,42.69651481781916,-83.00180599440166,mi,macomb,4,3
+1521,entity_143_macomb_cardiology,cardiology,42.58398547884743,-83.21533226980489,mi,macomb,4,2
+1522,entity_143_macomb_cardiology,cardiology,42.46142123225886,-83.09837942518938,mi,macomb,3,1
+1523,entity_143_macomb_cardiology,cardiology,42.45320818666889,-83.08092948133351,mi,macomb,4,3
+1524,entity_143_macomb_cardiology,cardiology,42.49447198859437,-83.15505573894838,mi,macomb,1,1
+1525,entity_143_macomb_cardiology,cardiology,42.50069132871535,-83.0719340388594,mi,macomb,3,4
+1526,entity_143_macomb_cardiology,cardiology,42.47745821700942,-83.11930693057869,mi,macomb,4,2
+1527,entity_143_macomb_cardiology,cardiology,42.473302347555524,-83.10757300022877,mi,macomb,4,2
+1528,entity_143_macomb_cardiology,cardiology,42.57833951886538,-83.17691016441619,mi,macomb,4,3
+1529,entity_143_macomb_cardiology,cardiology,42.59082582112881,-82.92899027187634,mi,macomb,4,1
+1530,entity_143_macomb_cardiology,cardiology,42.46401252654694,-83.05694932662475,mi,macomb,1,1
+1531,entity_143_macomb_cardiology,cardiology,42.543794779138416,-83.05415060499286,mi,macomb,5,1
+1532,entity_143_macomb_cardiology,cardiology,42.50669834437923,-83.19923523076689,mi,macomb,2,1
+1533,entity_144_oakland_endocrinology,endocrinology,42.40739336138631,-82.98265196261268,mi,oakland,4,4
+1534,entity_144_oakland_endocrinology,endocrinology,42.423323246256494,-82.92545920165789,mi,oakland,5,5
+1535,entity_144_oakland_endocrinology,endocrinology,42.424716871362556,-82.91590050282926,mi,oakland,4,3
+1536,entity_144_oakland_endocrinology,endocrinology,42.37021680802344,-82.99296464471554,mi,oakland,4,4
+1537,entity_144_oakland_endocrinology,endocrinology,42.40925177805893,-83.00527342905289,mi,oakland,4,1
+1538,entity_144_oakland_endocrinology,endocrinology,42.479120136696274,-82.96299080452344,mi,oakland,2,2
+1539,entity_144_oakland_endocrinology,endocrinology,42.517802846842464,-82.98805980284557,mi,oakland,1,4
+1540,entity_144_oakland_endocrinology,endocrinology,42.37902770207628,-83.12359070660403,mi,oakland,4,5
+1541,entity_144_oakland_endocrinology,endocrinology,42.425026257439946,-83.02923630255088,mi,oakland,5,5
+1542,entity_144_oakland_endocrinology,endocrinology,42.45381942026619,-82.99189859782653,mi,oakland,5,4
+1543,entity_145_oakland_family_practice,family practice,42.207331093596906,-83.17273940240237,mi,oakland,5,5
+1544,entity_145_oakland_family_practice,family practice,42.3796038361025,-83.13933414347433,mi,oakland,4,1
+1545,entity_145_oakland_family_practice,family practice,42.26281442888808,-83.11973017464078,mi,oakland,4,4
+1546,entity_145_oakland_family_practice,family practice,42.2826509178673,-83.14550663103705,mi,oakland,5,3
+1547,entity_145_oakland_family_practice,family practice,42.31758516026697,-83.16859097968677,mi,oakland,4,2
+1548,entity_145_oakland_family_practice,family practice,42.27617891622897,-83.1028834900892,mi,oakland,1,5
+1549,entity_145_oakland_family_practice,family practice,42.261826584340874,-83.21419942136757,mi,oakland,5,5
+1550,entity_145_oakland_family_practice,family practice,42.23204545721724,-83.13663303166406,mi,oakland,2,5
+1551,entity_145_oakland_family_practice,family practice,42.33188587017379,-83.13533452081656,mi,oakland,5,4
+1552,entity_145_oakland_family_practice,family practice,42.26055687702352,-83.1800151713821,mi,oakland,3,3
+1553,entity_145_oakland_family_practice,family practice,42.35705932540738,-83.12359863077072,mi,oakland,2,3
+1554,entity_145_oakland_family_practice,family practice,42.247253028447595,-83.08181730695348,mi,oakland,1,3
+1555,entity_145_oakland_family_practice,family practice,42.25649825191631,-83.11270063606361,mi,oakland,3,4
+1556,entity_145_oakland_family_practice,family practice,42.25144728327394,-83.08957663336322,mi,oakland,2,2
+1557,entity_145_oakland_family_practice,family practice,42.25513150768961,-83.20247360347973,mi,oakland,1,3
+1558,entity_146_wayne_internal_medicine,internal medicine,42.27186731307249,-83.14911707248024,mi,wayne,5,4
+1559,entity_146_wayne_internal_medicine,internal medicine,42.29251651309374,-83.0285433384502,mi,wayne,5,1
+1560,entity_146_wayne_internal_medicine,internal medicine,42.34906657413603,-83.10962878500624,mi,wayne,4,3
+1561,entity_146_wayne_internal_medicine,internal medicine,42.21895222968579,-83.14528151506624,mi,wayne,1,2
+1562,entity_146_wayne_internal_medicine,internal medicine,42.270162402614744,-83.05458745380066,mi,wayne,3,2
+1563,entity_147_macomb_internal_medicine,internal medicine,42.58344930248651,-82.95473663430238,mi,macomb,5,2
+1564,entity_147_macomb_internal_medicine,internal medicine,42.56029416349161,-82.93635527809201,mi,macomb,5,4
+1565,entity_147_macomb_internal_medicine,internal medicine,42.58746668508346,-83.01744175852177,mi,macomb,1,5
+1566,entity_147_macomb_internal_medicine,internal medicine,42.601446962375924,-82.9261221429352,mi,macomb,1,5
+1567,entity_147_macomb_internal_medicine,internal medicine,42.58187194495247,-83.00540351037479,mi,macomb,2,3
+1568,entity_147_macomb_internal_medicine,internal medicine,42.58446388468951,-83.02116774222056,mi,macomb,3,5
+1569,entity_147_macomb_internal_medicine,internal medicine,42.581687696075676,-83.00173729412617,mi,macomb,5,3
+1570,entity_147_macomb_internal_medicine,internal medicine,42.5795756202627,-82.90327875257242,mi,macomb,5,5
+1571,entity_147_macomb_internal_medicine,internal medicine,42.4826639607734,-82.92693967319514,mi,macomb,2,1
+1572,entity_147_macomb_internal_medicine,internal medicine,42.52208448156171,-82.99489284556597,mi,macomb,2,5
+1573,entity_147_macomb_internal_medicine,internal medicine,42.49039908446022,-82.95116371716375,mi,macomb,4,3
+1574,entity_148_macomb_general_practice,general practice,42.70872116471902,-83.23135131723322,mi,macomb,1,5
+1575,entity_148_macomb_general_practice,general practice,42.65189234262421,-83.14614530376097,mi,macomb,2,2
+1576,entity_148_macomb_general_practice,general practice,42.632983601949995,-83.28433989249325,mi,macomb,4,4
+1577,entity_148_macomb_general_practice,general practice,42.595522823550205,-83.1136671082115,mi,macomb,1,2
+1578,entity_148_macomb_general_practice,general practice,42.657237183612956,-83.23165613534312,mi,macomb,3,2
+1579,entity_148_macomb_general_practice,general practice,42.63214624340398,-83.13145708754462,mi,macomb,4,2
+1580,entity_148_macomb_general_practice,general practice,42.659570770401565,-83.17783841108219,mi,macomb,2,3
+1581,entity_148_macomb_general_practice,general practice,42.57245504542386,-83.18489898138029,mi,macomb,4,4
+1582,entity_148_macomb_general_practice,general practice,42.62660783680883,-83.21015189810471,mi,macomb,2,3
+1583,entity_148_macomb_general_practice,general practice,42.66019731301329,-83.16997277366305,mi,macomb,3,5
+1584,entity_148_macomb_general_practice,general practice,42.67876439313328,-83.11176299196366,mi,macomb,4,1
+1585,entity_148_macomb_general_practice,general practice,42.7350164677465,-83.16292192056356,mi,macomb,3,5
+1586,entity_148_macomb_general_practice,general practice,42.62951057163992,-83.18189548630588,mi,macomb,4,3
+1587,entity_148_macomb_general_practice,general practice,42.585682656870944,-83.29098387312766,mi,macomb,4,2
+1588,entity_149_wayne_family_practice,family practice,42.4689040238945,-83.2472624478389,mi,wayne,5,3
+1589,entity_149_wayne_family_practice,family practice,42.3889527649889,-83.13927026362629,mi,wayne,5,1
+1590,entity_149_wayne_family_practice,family practice,42.416989864939744,-83.18265567085876,mi,wayne,5,4
+1591,entity_149_wayne_family_practice,family practice,42.439062206410384,-83.21726216108456,mi,wayne,4,2
+1592,entity_149_wayne_family_practice,family practice,42.429822986068146,-83.11532401353358,mi,wayne,3,4
+1593,entity_149_wayne_family_practice,family practice,42.32708472191993,-83.08549010835505,mi,wayne,1,4
+1594,entity_149_wayne_family_practice,family practice,42.33485580734244,-83.155943128747,mi,wayne,1,3
+1595,entity_149_wayne_family_practice,family practice,42.35627354838685,-83.15584240435827,mi,wayne,2,3
+1596,entity_149_wayne_family_practice,family practice,42.49610638086008,-83.22053660892936,mi,wayne,3,4
+1597,entity_149_wayne_family_practice,family practice,42.39083227792248,-83.23040596391273,mi,wayne,1,5
+1598,entity_149_wayne_family_practice,family practice,42.49074537467168,-83.12196217338578,mi,wayne,1,2
+1599,entity_149_wayne_family_practice,family practice,42.40977060980257,-83.09048756235397,mi,wayne,3,1
+1600,entity_149_wayne_family_practice,family practice,42.374852892919534,-83.14774548459225,mi,wayne,4,4

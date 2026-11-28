@@ -9,6 +9,7 @@ from pathlib import Path
 from .config import OptimizerConfig
 from .data import load_all, load_weights
 from .search import NetworkOptimizer
+from .fast_engine import NativeEngine
 
 
 def main() -> None:
@@ -34,6 +35,10 @@ def main() -> None:
                         help="Search strategy (default: first-improvement)")
     parser.add_argument("--weights", type=Path, default=None, help="Weights JSON path, e.g. data/weights.json")
     parser.add_argument("--quick", action="store_true", help="Quick test mode (10 rounds, no swaps)")
+    parser.add_argument("--engine", choices=["native", "balltree"], default="native",
+                        help="Native C++ scoring engine (default) or BallTree fallback")
+    parser.add_argument("--web", action="store_true", help="Launch the local web UI instead of a CLI run")
+    parser.add_argument("--web-port", type=int, default=8765, help="Web UI port (default 8765)")
 
     args = parser.parse_args()
 
@@ -88,7 +93,23 @@ def main() -> None:
         metric_weights=weights,
     )
 
-    optimizer = NetworkOptimizer(pool, members, thresholds, initial_network, config)
+    if args.web:
+        # Web UI requires the native engine (live set-aside/add/remove)
+        from .web_app import run_web_app
+        run_web_app(pool, members, thresholds, weights, "127.0.0.1", args.web_port)
+        return
+
+    # Build a native engine (default) — fall back to BallTree if unavailable
+    native = None
+    if args.engine == "native":
+        try:
+            native = NativeEngine(members, pool, thresholds)
+            print(f"  Native engine: {native}")
+        except Exception as e:
+            print(f"  Native engine unavailable ({e}); falling back to BallTree")
+            native = None
+
+    optimizer = NetworkOptimizer(pool, members, thresholds, initial_network, config, native=native)
     result = optimizer.optimize()
 
     # Build output

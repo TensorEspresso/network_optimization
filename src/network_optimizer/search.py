@@ -2,6 +2,11 @@
 
 Phase 1: Greedy additions — add entities one at a time, picking the best scorer.
 Phase 2: Swap refinement — swap one network entity for one outside entity.
+
+Two scoring paths, same semantics:
+  - BallTree (default): rebuild per-specialty BallTrees and query per candidate.
+  - Native C++ engine (`native=NativeEngine`): precomputed per-entity coverage
+    bitsets; scoring is a few microseconds per candidate.
 """
 
 from __future__ import annotations
@@ -14,7 +19,8 @@ import pandas as pd
 
 from .config import OptimizerConfig
 from .ranking import CandidateRanker
-from .scoring import access_score, compute_coverage, weighted_objective
+from .scoring import access_score, compute_coverage, weighted_objective, normalize_to_100
+from .fast_engine import NativeEngine
 
 
 def _score_candidate(
@@ -27,17 +33,54 @@ def _score_candidate(
     weights: dict[str, float],
     pool_stats: dict[str, dict[str, float]],
 ) -> tuple[str, float]:
-    """Score a candidate entity addition (or swap) in isolation.
-
-    Used as the target function for ThreadPoolExecutor.
-    """
+    """Score a candidate entity addition (or swap) in isolation (BallTree path)."""
     network_df = base_network.copy()
     if remove_entity is not None:
         network_df = network_df[network_df["entity"] != remove_entity]
     network_df = pd.concat([network_df, pool[pool["entity"] == candidate_entity]], ignore_index=True)
-
     score = weighted_objective(members, thresholds, network_df, weights, pool_stats)
     return (candidate_entity, score)
+
+
+class NativeScorer:
+    """Thin adapter over a NativeEngine with the same per-entity semantics
+    the Python-side loop expects."""
+
+    def __init__(self, engine: NativeEngine):
+        self.engine = engine
+
+    def score(self) -> float:
+        return self.engine.score()
+
+    def candidate_score(self, entity: str) -> float:
+        return self.engine.score_candidate(entity)
+
+    def swap_score(self, outsider: str, insider: str) -> float:
+        self.engine.remove(insider)
+        try:
+            self.engine.add(outsider)
+            return self.engine.score()
+        finally:
+            self.engine.remove(outsider)
+            self.engine.add(insider)
+
+    def is_in_network(self, entity: str) -> bool:
+        return self.engine.is_in_network(entity)
+
+    def is_aside(self, entity: str) -> bool:
+        return self.engine.is_aside(entity)
+
+    def add(self, entity: str) -> bool:
+        return self.engine.add(entity)
+
+    def remove(self, entity: str) -> bool:
+        return self.engine.remove(entity)
+
+    def clear(self) -> None:
+        self.engine.clear()
+
+    def set_aside(self, entity: str, aside: bool) -> bool:
+        return self.engine.set_aside(entity, aside)
 
 
 @dataclass
@@ -63,11 +106,13 @@ class NetworkOptimizer:
         thresholds: dict,
         initial_network: pd.DataFrame,
         config: OptimizerConfig | None = None,
+        native: NativeEngine | None = None,
     ):
         self.pool = pool
         self.members = members
         self.thresholds = thresholds
         self.config = config or OptimizerConfig()
+        self.native = NativeScorer(native) if native is not None else None
 
         # Current network state (entity names)
         self.network = initial_network.copy()
@@ -76,12 +121,22 @@ class NetworkOptimizer:
         self.outside_entities = all_entities - self.network_entities
 
         # Pre-compute pool stats for weighted metrics
-        self.pool_stats = self._build_pool_stats(config.metric_weights if config else {}, pool)
+        self.pool_stats = self._build_pool_stats(self.config.metric_weights, pool)
 
-        # Build candidate ranker
+        # Candidate ranker (BallTree path — only used when native is absent)
         self.ranker = CandidateRanker(members, thresholds, self.pool, self.config, self.pool_stats)
 
+        # Pre-sync the native engine with the Python-side network
+        if self.native is not None:
+            for entity in sorted(self.network_entities):
+                if not self.native.is_aside(entity):
+                    self.native.add(entity)
+
         self.phases: list[dict] = []
+
+    # ------------------------------------------------------------------
+    # Bookkeeping
+    # ------------------------------------------------------------------
 
     def _build_pool_stats(
         self,
@@ -95,37 +150,123 @@ class NetworkOptimizer:
                 stats[col] = {"min": pool[col].min(), "max": pool[col].max()}
         return stats
 
+    def _weighted_from_access(self, access: float, network: pd.DataFrame) -> float:
+        weights = self.config.metric_weights
+        if not weights:
+            return access
+        if network.empty:
+            return 0.0
+        total_w = sum(weights.values())
+        access_w = 1.0 - total_w
+        score = access_w * access
+        for col, w in weights.items():
+            if col in network.columns:
+                col_mean = network[col].mean()
+                norm = normalize_to_100(col_mean, self.pool_stats[col]["min"], self.pool_stats[col]["max"])
+                score += w * norm
+        return score
+
+    # ------------------------------------------------------------------
+    # Scoring
+    # ------------------------------------------------------------------
+
     def _score(self) -> float:
         """Score current network."""
+        if self.native is not None:
+            return self._weighted_from_access(self.native.score(), self.network)
         return weighted_objective(
             self.members, self.thresholds, self.network,
             self.config.metric_weights, self.pool_stats,
         )
 
     def _coverage(self) -> list[dict]:
-        """Compute coverage results for current network."""
+        """Compute coverage results for current network (BallTree path)."""
         return compute_coverage(self.members, self.thresholds, self.network)
 
     def _access(self) -> float:
         """Compute access score for current network."""
+        if self.native is not None:
+            return self.native.score()
         return access_score(self.members, self.thresholds, self.network)
 
     def _add_entity(self, entity: str) -> None:
-        """Add an entity to the network."""
         self.network_entities.add(entity.lower())
         self.outside_entities.discard(entity.lower())
         self.network = pd.concat([self.network, self.pool[self.pool["entity"] == entity]], ignore_index=True)
+        if self.native is not None:
+            self.native.add(entity)
 
     def _remove_entity(self, entity: str) -> None:
-        """Remove an entity from the network."""
         self.network_entities.discard(entity.lower())
         self.outside_entities.add(entity.lower())
         self.network = self.network[self.network["entity"] != entity]
+        if self.native is not None:
+            self.native.remove(entity)
+
+    def _set_aside(self, entity: str, aside: bool) -> None:
+        if self.native is not None:
+            self.native.set_aside(entity, aside)
 
     def _log(self, message: str) -> None:
-        """Log message based on verbosity level."""
         if self.config.verbosity >= 1:
             print(message)
+
+    # ------------------------------------------------------------------
+    # Candidate evaluation
+    # ------------------------------------------------------------------
+
+    def _candidates(self) -> list[str]:
+        """Ranked list of (possibly) improving candidates."""
+        if self.native is not None:
+            return self._native_candidates()
+        coverage = self._coverage()
+        return self.ranker.get_relevant_candidates(self.outside_entities, coverage)
+
+    def _native_candidates(self) -> list[str]:
+        """Entities whose addition improves the score, sorted by delta desc."""
+        assert self.native is not None
+        current = self._access()
+        scored: list[tuple[str, float]] = []
+        for entity in self.outside_entities:
+            if self.native.is_aside(entity):
+                continue
+            delta = self.native.candidate_score(entity) - current
+            if delta > 0:
+                scored.append((entity, delta))
+        scored.sort(key=lambda x: x[1], reverse=True)
+        return [entity for entity, _ in scored]
+
+    def _eval_addition(self, entity: str) -> float:
+        """Weighted score after adding entity (no commit)."""
+        entity_df = self.pool[self.pool["entity"] == entity]
+        network_df = pd.concat([self.network, entity_df], ignore_index=True)
+        if self.native is not None:
+            score = self.native.candidate_score(entity)
+            if not self.config.metric_weights:
+                return score
+            return self._weighted_from_access(score, network_df)
+        return weighted_objective(self.members, self.thresholds, network_df,
+                                  self.config.metric_weights, self.pool_stats)
+
+    def _eval_swap(self, outsider: str, insider: str) -> float:
+        """Weighted score after swapping outsider in for insider (no commit)."""
+        if self.native is not None:
+            score = self.native.swap_score(outsider, insider)
+            if not self.config.metric_weights:
+                return score
+            network_df = self.network[self.network["entity"] != insider]
+            outsider_df = self.pool[self.pool["entity"] == outsider]
+            network_df = pd.concat([network_df, outsider_df], ignore_index=True)
+            return self._weighted_from_access(score, network_df)
+        network_df = self.network[self.network["entity"] != insider]
+        outsider_df = self.pool[self.pool["entity"] == outsider]
+        network_df = pd.concat([network_df, outsider_df], ignore_index=True)
+        return weighted_objective(self.members, self.thresholds, network_df,
+                                  self.config.metric_weights, self.pool_stats)
+
+    # ------------------------------------------------------------------
+    # Phases
+    # ------------------------------------------------------------------
 
     def phase1_additions(self) -> list[str]:
         """Phase 1: Greedy additions.
@@ -142,7 +283,6 @@ class NetworkOptimizer:
         self._log(f"  Initial score: {initial_score:.2f}% (access: {initial_access:.2f}%)")
 
         for round_num in range(self.config.max_rounds):
-            # Check time budget
             if self.config.time_budget and (time.time() - start_time) > self.config.time_budget:
                 self._log(f"  Time budget reached ({self.config.time_budget}s)")
                 break
@@ -151,50 +291,46 @@ class NetworkOptimizer:
             best_score = initial_score
             best_improvement = 0.0
 
-            coverage = self._coverage()
-            candidates = self.ranker.get_relevant_candidates(self.outside_entities, coverage)
-            use_parallel = (
-                self.config.n_jobs > 1
-                and len(candidates) > self.config.n_jobs
-            )
+            candidates = self._candidates()
 
             if self.config.verbosity >= 2:
                 self._log(f"  Round {round_num + 1}: {len(candidates)} candidates (filtered from {len(self.outside_entities)})")
+
+            use_parallel = (
+                self.native is None
+                and self.config.n_jobs > 1
+                and len(candidates) > self.config.n_jobs
+            )
 
             if use_parallel:
                 with ThreadPoolExecutor(max_workers=self.config.n_jobs) as executor:
                     futures = [
                         executor.submit(
                             _score_candidate,
-                            self.pool,
-                            self.network,
-                            entity,
-                            None,
-                            self.members,
-                            self.thresholds,
-                            self.config.metric_weights,
-                            self.pool_stats,
+                            self.pool, self.network, entity, None,
+                            self.members, self.thresholds,
+                            self.config.metric_weights, self.pool_stats,
                         )
                         for entity in candidates
                     ]
                     for future in futures:
                         entity, score = future.result()
                         improvement = score - initial_score
+
                         if self.config.search_mode == "first_improvement" and improvement > 0:
                             best_improvement = improvement
                             best_score = score
                             best_entity = entity
                             break
+
                         if improvement > best_improvement:
                             best_improvement = improvement
                             best_score = score
                             best_entity = entity
             else:
                 for entity in candidates:
-                    self._add_entity(entity)
-                    score = self._score()
+                    score = self._eval_addition(entity)
                     improvement = score - initial_score
-                    self._remove_entity(entity)
 
                     if self.config.search_mode == "first_improvement" and improvement > 0:
                         best_improvement = improvement
@@ -268,7 +404,6 @@ class NetworkOptimizer:
         self._log(f"  Starting score: {initial_score:.2f}% (access: {initial_access:.2f}%)")
 
         for round_num in range(self.config.max_rounds):
-            # Check time budget
             if self.config.time_budget and (time.time() - start_time) > self.config.time_budget:
                 self._log(f"  Time budget reached ({self.config.time_budget}s)")
                 break
@@ -277,43 +412,37 @@ class NetworkOptimizer:
             best_score = initial_score
             best_improvement = 0.0
 
-            coverage = self._coverage()
-            out_entities = self.ranker.get_relevant_candidates(self.outside_entities, coverage)
             in_entities = sorted(self.network_entities)
+            out_entities = self._candidates()
+
             use_parallel = (
-                self.config.n_jobs > 1
+                self.native is None
+                and self.config.n_jobs > 1
                 and len(in_entities) * len(out_entities) > self.config.n_jobs
             )
 
             if use_parallel:
-                tasks = [
-                    (in_e, out_e)
-                    for in_e in in_entities
-                    for out_e in out_entities
-                ]
+                tasks = [(in_e, out_e) for in_e in in_entities for out_e in out_entities]
                 with ThreadPoolExecutor(max_workers=self.config.n_jobs) as executor:
                     futures = [
                         executor.submit(
                             _score_candidate,
-                            self.pool,
-                            self.network,
-                            out_e,
-                            in_e,
-                            self.members,
-                            self.thresholds,
-                            self.config.metric_weights,
-                            self.pool_stats,
+                            self.pool, self.network, out_e, in_e,
+                            self.members, self.thresholds,
+                            self.config.metric_weights, self.pool_stats,
                         )
                         for in_e, out_e in tasks
                     ]
                     for idx, future in enumerate(futures):
                         _, score = future.result()
                         improvement = score - initial_score
+
                         if self.config.search_mode == "first_improvement" and improvement > 0:
                             best_improvement = improvement
                             best_score = score
                             best_swap = tasks[idx]
                             break
+
                         if improvement > best_improvement:
                             best_improvement = improvement
                             best_score = score
@@ -321,12 +450,8 @@ class NetworkOptimizer:
             else:
                 for in_entity in in_entities:
                     for out_entity in out_entities:
-                        self._remove_entity(in_entity)
-                        self._add_entity(out_entity)
-                        score = self._score()
+                        score = self._eval_swap(out_entity, in_entity)
                         improvement = score - initial_score
-                        self._add_entity(in_entity)
-                        self._remove_entity(out_entity)
 
                         if self.config.search_mode == "first_improvement" and improvement > 0:
                             best_improvement = improvement

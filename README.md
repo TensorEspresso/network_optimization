@@ -4,7 +4,25 @@ Deterministic provider network optimization via two-phase local search.
 
 Given a pool of candidate contracting entities, a member population, and distance-based access thresholds per county/specialty, find the network that maximizes member access to adequate care.
 
+This repository is the merged product of two projects:
+
+- **The application** — Python CLI + local web UI that interactively builds a provider network (`src/network_optimizer/` + `engine/native/`).
+- **The GPU provider access engine R&D track** — a three-node design (MacBook host + RTX 5090 model inference + RTX 4080 Super worker) that benchmarks naive CPU vs. PyTorch vs. custom CUDA access scoring (`gpu/` + `engine/phase1/`).
+
+The app's native engine is the C++ half of that track: bitset-based delta scoring, the same one-time-precompute + delta-evaluation strategy the GPU kernel will use, proven on macOS before the Basement PC CUDA port.
+
 ## Approach
+
+Two-phase local search with two scoring engines behind the same API:
+
+- **Native C++ engine** (default): precomputed per-entity coverage bitsets — scoring is a few microseconds per candidate. `engine/native/` builds `libengine.dylib` via CMake; Python talks to it through `fast_engine.py` (ctypes).
+- **BallTree oracle** (`--engine balltree`): the original sklearn path — used for parity verification and debugging.
+
+Both paths run the same search loop and produce the same objective; native is ~30x faster on the synthetic dataset (see Performance).
+
+### Interactive set-aside
+
+The web UI (`--web`) lets you mark a recommended entity as **set aside** (down-vote / exclude) and re-run the search — the engine's per-cell bitset state makes this a microsecond operation instead of a BallTree rebuild. This is the interactive re-optimization loop the app is built for.
 
 Two-phase local search with configurable strategy:
 
@@ -53,6 +71,16 @@ pip install -e ".[dev]"
 
 Requires Python 3.9+. Venv (`.venv/`) is pre-configured in the repo.
 
+Build the native C++ engine (required for `--engine native` and the web UI):
+
+```bash
+cd engine/native
+cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+On Windows the same steps work with `cmake -B build -G "Visual Studio 17 2022" -A x64` (no WSL needed). A `Dockerfile`-free, CMake-only build keeps the toolchain boring.
+
 ## Usage
 
 ### Real data (Michigan market)
@@ -78,7 +106,28 @@ run-optimizer \
   --weights weights.json
 ```
 
-Quick test mode (10 rounds, no swaps):
+### Synthetic data (for development)
+
+```bash
+python scripts/generate_synthetic.py   # ~3 counties × 11 specialties × ~150 entities × 1000 members
+run-optimizer \
+  --pool data/synthetic_pool.csv \
+  --members data/synthetic_members.csv \
+  --thresholds data/thresholds_synthetic.json \
+  --quick
+```
+
+### Interactive web UI
+
+```bash
+run-optimizer --pool data/synthetic_pool.csv --members data/synthetic_members.csv \
+  --thresholds data/thresholds_synthetic.json --web
+# → http://127.0.0.1:8765/
+```
+
+The UI shows the live coverage score, a full table of all entities (providers, specialties, delta-vs-current), and per-entity **Add / Remove / Set aside** buttons plus a one-click **Optimize**. Set-asides are honored by every subsequent optimization run.
+
+### Quick test mode (10 rounds, no swaps):
 
 ```bash
 run-optimizer \
@@ -110,6 +159,9 @@ run-optimizer \
 | `--verbosity` | 0=silent, 1=summary, 2=per-round (default: 1) |
 | `--output` | Write results to JSON file (default: stdout) |
 | `--quick` | Quick test mode (10 rounds, no swaps) |
+| `--engine` | `native` (default) or `balltree` |
+| `--web` | Launch local web UI instead of a CLI run |
+| `--web-port` | Web UI port (default: 8765) |
 
 ## Data
 
@@ -156,6 +208,19 @@ Raw pool data is normalized automatically: column renames (`Primary Contract Ent
 
 ## Performance
 
+### Synthetic market (1,601 providers, 150 entities, 1000 members, 33 thresholds)
+
+| Scoring path | Phase 1 | Phase 1+2 (swaps) |
+|---|---|---|
+| Native (default) | **0.17s** | **3.8s** |
+| BallTree (`--engine balltree`) | **5.4s** | ~36s |
+
+Same search loop, same objective — native is ~32x faster on Phase 1. (Phase 2 is dominated by Python loop overhead on both paths; the native swap scoring is the same microsecond operation and is not the bottleneck.)
+
+Native scoring parity vs the BallTree oracle: **0.0005 percentage points** (see `tests/test_native_parity.py`). Native score for the same 5-entity network matches the sklearn BallTree oracle exactly.
+
+Score = mean coverage % across all (county, specialty) thresholds.
+
 ### Real data benchmarks (MI market, 10K members, 100 thresholds)
 
 | Pool filter | Entities | Score | Time |
@@ -163,9 +228,7 @@ Raw pool data is normalized automatically: column renames (`Primary Contract Ent
 | 20+ providers | 479 | 95.33% | 116s (2 rounds) |
 | 5+ providers | 2,122 | — | ~28 min/round |
 
-Scoring: `access_score` call = 0.79s for full 124K provider pool.
-
-Score = mean coverage % across all (county, specialty) thresholds.
+Scoring: `access_score` call = 0.79s for full 124K provider pool (BallTree path).
 
 ## Weighted Objectives
 
@@ -184,13 +247,14 @@ The objective becomes: `0.5 * access + 0.3 * efficiency + 0.2 * effectiveness` (
 
 Column metrics are normalized to 0-100 using pool min/max. Available columns depend on your pool data — typically `effectiveness` and `efficiency` (1-5 scale).
 
-For programmatic use:
+For programmatic use (native engine + web UI):
 
 ```python
-from network_optimizer import NetworkOptimizer, OptimizerConfig, weighted_objective
+from network_optimizer import NetworkOptimizer, OptimizerConfig, NativeEngine
 
 config = OptimizerConfig(metric_weights={"efficiency": 0.3})
-optimizer = NetworkOptimizer(pool, members, thresholds, initial_network, config)
+engine = NativeEngine(members, pool, thresholds)
+optimizer = NetworkOptimizer(pool, members, thresholds, initial_network, config, native=engine)
 result = optimizer.optimize()
 ```
 
@@ -203,16 +267,37 @@ network_optimization/
 │   ├── data.py                # Data loading, validation, raw-format normalization
 │   ├── scoring.py             # BallTree coverage queries + access scoring
 │   ├── ranking.py             # Candidate prefiltering and ranking
-│   ├── search.py              # Two-phase local search
+│   ├── search.py              # Two-phase local search (native + BallTree paths)
+│   ├── fast_engine.py         # ctypes bridge to the native C++ engine
+│   ├── web_app.py             # Stdlib single-page web UI (state, set-aside, optimize)
 │   └── main.py                # CLI entry point
-├── data/                      # Real datasets
-│   ├── mi_market_data.csv     # 124K providers
-│   ├── MedicareSampleCensus2023Q4.csv  # 2.2M members
+├── engine/                    # All native C++ code
+│   ├── native/                # App scoring engine (C ABI) — libengine
+│   │   ├── engine.h           # C ABI: engine_build / engine_score / engine_add / ...
+│   │   ├── engine.cpp         # Haversine per-cell bitset precompute + OR/popcount scoring
+│   │   └── CMakeLists.txt     # SHARED lib, C++17, -O3
+│   └── phase1/                # Phase 1 ground-truth CPU reference (GPU track)
+│       ├── cpu_reference.cpp  # Pairwise-distance harness: synthetic gen + heuristic rules
+│       └── CMakeLists.txt     # provider_access executable
+├── gpu/                       # GPU three-node R&D track (see gpu/PROJECT_PLAN.md)
+│   ├── PROJECT_PLAN.md        # Three-node design: MacBook host + 5090 inference + 4080S worker
+│   ├── AGENTS.md              # sm_89 build rules (native Windows, no WSL)
+│   ├── bench/                 # Phase 0 bring-up checklist + reference baselines
+│   └── docs/                  # Architecture diagrams (mental-model, single-vs-distributed, what-it-looks-like)
+├── data/                      # Real + synthetic datasets
+│   ├── mi_market_data.csv     # 124K providers (real, Michigan market)
 │   ├── mi_members_sample.csv  # 10K MI subset
-│   └── thresholds.json        # 100 thresholds
+│   ├── thresholds.json        # 100 thresholds
+│   ├── synthetic_pool.csv     # 1,601 synthetic providers (3 counties × 11 specialties)
+│   ├── synthetic_members.csv  # 1,000 synthetic members
+│   └── thresholds_synthetic.json
+├── docs/                      # Historical app docs (AUDIT.md, PLAN.md, network_report.md)
+├── notebooks/                 # Dev notebooks (dev.ipynb, test_optimizer.ipynb)
 ├── scripts/
-│   └── demo.py                # Demo script
-└── tests/                     # [TODO] pytest suite
+│   ├── demo.py                # Demo script
+│   └── generate_synthetic.py  # Seeded synthetic dataset generator
+└── tests/
+    └── test_native_parity.py  # Native vs BallTree parity (0.0005 pt diff)
 ```
 
 ## Development

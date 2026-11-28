@@ -1,0 +1,27 @@
+Wed Nov 25 20:12:09 EST 2026
+$ 1Kx200 + 50 edge triples (double)
+config: N=1000 M=200 seed=42 dmax_km=10.000 dtype=double
+pairs=315000 runtime_ms=0.5
+covered=50 (4.76%) checksum=960a2a18490bcb55
+edge: injected=50 all_covered=PASS
+
+$ 1Kx200 + 50 edge triples (float)
+config: N=1000 M=200 seed=42 dmax_km=10.000 dtype=float
+pairs=315000 runtime_ms=0.6
+covered=50 (4.76%) checksum=960a2a18490bcb55
+edge: injected=50 all_covered=PASS
+
+$ 10Kx5K realistic Chicago bbox, dmax 15km, phi0 41.7
+config: N=10000 M=5000 seed=7 dmax_km=15.000 dtype=double
+pairs=50000000 runtime_ms=0.7
+covered=10000 (100.00%) checksum=46971c13f59c6353
+
+$ 20Kx5K global uniform, seed 7
+config: N=20000 M=5000 seed=7 dmax_km=10.000 dtype=double
+pairs=100000000 runtime_ms=583.9
+covered=19 (0.10%) checksum=c296311048008c3e
+
+$ 100Kx100K global uniform, seed 1 (headline)
+config: N=100000 M=100000 seed=1 dmax_km=10.000 dtype=double
+pairs=10000000000 runtime_ms=61289.0
+covered=2082 (2.08%) checksum=72feee06e533e151

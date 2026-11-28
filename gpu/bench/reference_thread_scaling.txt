@@ -1,0 +1,7 @@
+Wed Nov 25 20:36:19 EST 2026
+headline: 100Kx100K seed 1, double, heuristic checks — thread scaling
+pairs=10000000000 runtime_ms=51711.4 covered=2082 (2.08%) checksum=72feee06e533e151  threads=1
+pairs=10000000000 runtime_ms=31253.7 covered=2082 (2.08%) checksum=72feee06e533e151  threads=2
+pairs=10000000000 runtime_ms=15643.3 covered=2082 (2.08%) checksum=72feee06e533e151  threads=4
+pairs=10000000000 runtime_ms=10476.6 covered=2082 (2.08%) checksum=72feee06e533e151  threads=6
+pairs=10000000000 runtime_ms=6986.6 covered=2082 (2.08%) checksum=72feee06e533e151  threads=12
