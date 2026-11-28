@@ -33,12 +33,13 @@ consumes.
 | Counties | 3 | ~3,100 |
 | Cells (county × specialty) | 33 | ~30K |
 | Engine build | ~0.4 s, ~80 KB bitsets | must become build-once, cached |
-| Bitsets | per-entity × cell, full member space (~122 KB/entity-cell at 1M members) | per-entity × reachable-county, local bitsets (~24 MB total) |
+| Bitsets | per-entity × cell, full member space (~122 KB/entity-cell at 1M members) | per-entity × reachable county × specialty, local bitsets (~35 MB total) |
 
 **The hard fact:** the current native engine allocates `entity × cell × full-member-space`
 bitsets. At national scale that's 100K entities × 34K cells × 15,625 words × 8 B —
 ~426 TB. It cannot run. The pruning redesign in Phase 1 is the crux of national scale;
-SQLite alone does not make it work.
+SQLite alone does not make it work. Both axes — **county reach** and **specialty** — must
+be pruned at build time.
 
 ---
 
@@ -106,24 +107,31 @@ runs(id INTEGER PRIMARY KEY, config TEXT, score REAL, created_at TEXT)
 
 ## Phase 1 — Engine scale-up (the real blocker)
 
-**1.1 Spatial-pruned precompute** (`engine/native/engine.cpp`)
+**1.1 Spatial + specialty-pruned precompute** (`engine/native/engine.cpp`)
 
-The design that makes 6–10M providers fit: only counties reachable from an entity are
-considered (radius R + county extent), and the bitset is local to the county's member
-bucket, not the full member space.
+The design that makes 6–10M providers fit: only **(county × specialty) pairs** reachable
+from an entity are considered — county within R + county extent, and the cell's specialty
+present in the entity. The bitset is local to the county's member bucket, not the full
+member space. Two prunes stack:
 
-Replace per-entity × cell full-space bitsets with **per-entity × reachable-county local
-bitsets**:
+- **Specialty prune (cell-level):** a cell whose specialty is not in the entity's
+  specialty set is never iterated.
+- **County-reach prune (cell-level):** a county whose extent is beyond R + county-extent
+  of the entity is never iterated.
+- **Per-provider prune (inside the loop):** only providers whose specialty matches the
+  cell's specialty contribute. (Today's engine skips cells at the entity level but still
+  iterates all providers of the entity inside a matching cell — parity passes because
+  the synthetic pool has one specialty per entity; at national scale this would
+  overcount coverage for mixed-specialty entities. The pruned build must filter per
+  provider, not just per cell.)
 
-- Per cell: only the members of that cell's county are checked (spatial pruning by radius —
-  a county is considered reachable only if it's within R + county-extent of the entity).
-- Bitset is **local to the county's member bucket**: `entity × county` bitsets over
-  county-local member indices (~322 members/county → 6 words, not 122 KB).
-- Same scoring math, same C ABI — `engine_build`, `engine_score`, etc. signatures unchanged.
+Bitset is **local to the county's member bucket**: `entity × (county × specialty)` bitsets
+over county-local member indices (~322 members/county → 6 words, not 122 KB).
+Same scoring math, same C ABI — `engine_build`, `engine_score`, etc. signatures unchanged.
 
-**Memory estimate at national scale:** ~100K entities × ~5 reachable counties × 6 words
-~ 24 MB of bitsets (plus ~1–1.5 GB of DataFrames/DB for 6–10M providers). Build:
-~100K entities × ~80 providers × ~5 reachable counties × ~322 members ≈ **13 B haversines**
+**Memory estimate at national scale:** ~100K entities × ~7 reachable (county × specialty)
+pairs × 6 words ≈ **~35 MB** of bitsets (plus ~1–1.5 GB of DataFrames/DB for 6–10M providers).
+Build: ~100K entities × ~4–5 pairs × ~40 providers × ~322 members ≈ **~5–13 B haversines**
 ~ 20–60 s single-threaded, ~5–15 s threaded (std::thread, MacBook 6C/12T). Both
 build-once-and-cached, so this cost is paid once per dataset.
 
