@@ -38,3 +38,6 @@ data/mi_market_data.csv
 data/MedicareSampleCensus2023Q4.csv
 data/MedicareSampleCensus2023Q4_mi.csv
 data/mi_members_sample.csv
+
+# Build-time SQLite cache (rebuilt by tools/build_database.py)
+data/*.db

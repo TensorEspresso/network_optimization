@@ -119,6 +119,32 @@ run-optimizer \
   --quick
 ```
 
+### SQLite database (Phase 0)
+
+Build the canonical database from raw CSVs (idempotent; drops and recreates the
+targets tables on every run):
+
+```bash
+python tools/build_database.py \
+  --pool data/synthetic_pool.csv \
+  --members data/synthetic_members.csv \
+  --thresholds data/thresholds_synthetic.json \
+  --weights data/weights.json \
+  --output data/network.db
+```
+
+Then run the CLI or the web UI against the database instead of the CSVs
+(identical output — the DB is a build-time cache of the same data):
+
+```bash
+run-optimizer --db data/network.db --quick
+run-optimizer --db data/network.db --web   # → http://127.0.0.1:8765/
+```
+
+The `--db` mode replaces `--pool`/`--members`/`--thresholds`/`--weights`/`--network`:
+members, providers, cells (thresholds), weights and the roster all live in the DB.
+`tests/test_database.py` verifies that the DB path is identical to the CSV path.
+
 ### Interactive web UI
 
 ```bash
@@ -143,10 +169,11 @@ run-optimizer \
 
 | Option | Description |
 |---|---|
-| `--pool` | Provider pool CSV (required) |
-| `--members` | Member locations CSV (required) |
-| `--thresholds` | Distance thresholds JSON (required) |
-| `--network` | Initial network CSV (optional) |
+| `--db` | SQLite database (optional; replaces the CSV flags) |
+| `--pool` | Provider pool CSV (required unless `--db`) |
+| `--members` | Member locations CSV (required unless `--db`) |
+| `--thresholds` | Distance thresholds JSON (required unless `--db`) |
+| `--network` | Initial network CSV (optional; roster lives in the DB when `--db` is used) |
 | `--weights` | Metric weights JSON, e.g. `{"efficiency": 0.3}` (optional) |
 | `--search-mode` | `first-improvement` (default) or `steepest` |
 | `--min-entity-size` | Minimum providers per entity to include in pool |
@@ -266,7 +293,9 @@ result = optimizer.optimize()
 network_optimization/
 ├── src/network_optimizer/     # Package
 │   ├── config.py              # OptimizerConfig dataclass + validation
-│   ├── data.py                # Data loading, validation, raw-format normalization
+│   ├── data.py                # CSV loading, validation, raw-format normalization
+│   ├── schema.py              # SQLite schema + DDL (entities/providers/members/cells/weights/roster/runs)
+│   ├── database.py            # SQLite loader — same tuple shape as data.load_all
 │   ├── scoring.py             # BallTree coverage queries + access scoring
 │   ├── ranking.py             # Candidate prefiltering and ranking
 │   ├── search.py              # Two-phase local search (native + BallTree paths)
@@ -298,8 +327,12 @@ network_optimization/
 ├── scripts/
 │   ├── demo.py                # Demo script
 │   └── generate_synthetic.py  # Seeded synthetic dataset generator
+├── tools/
+│   ├── build_explainer.py   # Regenerates explainer.html (/docs) from the generator
+│   └── build_database.py    # SQLite ingestion — CSVs + legacy thresholds JSON → data/network.db
 └── tests/
-    └── test_native_parity.py  # Native vs BallTree parity (0.0005 pt diff)
+    ├── test_native_parity.py  # Native vs BallTree parity (0.0005 pt diff)
+    └── test_database.py       # SQLite storage layer: build, parity, idempotence, roster round-trip
 ```
 
 ## Development

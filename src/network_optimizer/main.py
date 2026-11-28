@@ -16,10 +16,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Provider network optimizer — two-phase local search"
     )
-    parser.add_argument("--pool", type=Path, required=True, help="Provider pool CSV")
-    parser.add_argument("--members", type=Path, required=True, help="Members CSV")
-    parser.add_argument("--thresholds", type=Path, required=True, help="Thresholds JSON")
-    parser.add_argument("--network", type=Path, default=None, help="Initial network CSV (optional)")
+    parser.add_argument("--db", type=Path, default=None,
+                        help="SQLite database (built by tools/build_database.py). Replaces --pool/--members/--thresholds/--weights/--network.")
+    parser.add_argument("--pool", type=Path, required=False, default=None, help="Provider pool CSV")
+    parser.add_argument("--members", type=Path, required=False, default=None, help="Members CSV")
+    parser.add_argument("--thresholds", type=Path, required=False, default=None, help="Thresholds JSON")
+    parser.add_argument("--network", type=Path, default=None, help="Initial network CSV (optional; roster lives in the DB when --db is used)")
     parser.add_argument("--output", type=Path, default=None, help="Output JSON path (default: stdout)")
     parser.add_argument("--max-rounds", type=int, default=100, help="Max rounds per phase")
     parser.add_argument("--patience", type=int, default=5, help="Patience for early stopping")
@@ -44,6 +46,16 @@ def main() -> None:
 
     args = parser.parse_args()
 
+    if args.db is None:
+        # CSV legacy path: --pool/--members/--thresholds are required
+        missing = [name for name, val in (("--pool", args.pool), ("--members", args.members), ("--thresholds", args.thresholds)) if val is None]
+        if missing:
+            parser.error(f"--pool/--members/--thresholds are required unless --db is given (missing: {', '.join(missing)})")
+    else:
+        # --db is authoritative: --pool/--members/--thresholds/--weights/--network are ignored
+        if args.pool is not None or args.members is not None or args.thresholds is not None or args.weights is not None or args.network is not None:
+            parser.error("--db cannot be combined with --pool/--members/--thresholds/--weights/--network")
+
     # Quick mode overrides
     if args.quick:
         args.max_rounds = 10
@@ -51,10 +63,17 @@ def main() -> None:
         args.enable_swaps = False
 
     print("Loading data...")
-    weights = load_weights(args.weights)
-    pool, members, thresholds, initial_network = load_all(
-        args.pool, args.members, args.thresholds, args.network
-    )
+    if args.db is not None:
+        from .database import load_all as db_load_all, load_weights_from
+        pool, members, thresholds, initial_network = db_load_all(args.db)
+        weights = load_weights_from(args.db)
+        if len(weights) > 0:
+            print(f"  Weights: {weights}")
+    else:
+        weights = load_weights(args.weights)
+        pool, members, thresholds, initial_network = load_all(
+            args.pool, args.members, args.thresholds, args.network
+        )
 
    # Filter pool to entities with min N providers
     if args.min_entity_size is not None and len(pool) > 0:

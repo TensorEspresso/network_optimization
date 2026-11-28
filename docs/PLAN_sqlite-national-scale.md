@@ -1,6 +1,6 @@
 # SQLite + National-Scale Plan
 
-**Date:** November 28, 2026 · **Status:** planning — decisions locked, not started
+**Date:** November 28, 2026 · **Status:** Phase 0 built 2026-11-28 (schema + ingestion + loader + CLI/web `--db` + parity tests); Phase 2 gate decisions locked
 
 **Decisions (locked 2026-11-28, flipped):**
 - Target scale: full national — **1M members · 6–10M providers**, both stratified across ~3,100 counties
@@ -202,6 +202,8 @@ then swap in the real file.)
 1. **Target scale** — 1M members × 6–10M providers, both stratified nationally;
    ~100K entities from the provider roll-up; ~34K cells (full national).
 2. **Data source** — synthetic national dataset first (proves scale, cheap); real data after the gate.
+6. **Score** — unweighted mean of per-cell coverage percentages (Phase 2 gate, locked 2026-11-28).
+7. **Stratification** — population-proportional across counties (Phase 2 gate, locked 2026-11-28).
 3. **Web UI at national scale** — kept, with the Phase 3 caps (plan top-50, pool search/pagination).
 4. **Roster** — lives in SQLite (`roster` table), not a CSV. App-wide wording switch from
    "network" to "roster" for user-facing concepts; engine/search-layer code identifiers
@@ -223,6 +225,17 @@ NOT equal national member access. Two options, decide at the Phase 2 gate:
 one multiply per cell — trivial). Also decide the stratification weight: uniform across
 counties (simplest; makes the unweighted mean meaningful) vs. population-proportional
 (realistic; requires option (b) or it's misleading).
+
+**Phase 2 gate decisions — LOCKED 2026-11-28 (user):**
+- **Score: unweighted mean** — mean of per-cell coverage percentages, equal weight per
+  cell (matches today's math). The headline score is a *per-cell* access metric, not a
+  national member-weighted one; this is understood and accepted as the Phase 2 gate
+  baseline.
+- **Stratification: population-proportional** — members and providers allocated across
+  counties proportional to a population-like stratum, not uniformly. Combined with
+  unweighted scoring this is the accepted trade-off: the score weights cells equally
+  even though counties differ in size. Flagged honestly here so the Phase 2 gate does
+  not silently present it as a national access metric.
 
 ---
 
