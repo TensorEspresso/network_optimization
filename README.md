@@ -81,8 +81,10 @@ run-optimizer --web                      # interactive web UI → http://127.0.0
 run-optimizer --enable-swaps --max-rounds 50   # full run
 ```
 
-The one data flag is `--db` (default `data/roster.db`). Run with no flags at all
-and the app loads that database.
+The data flags are `--db` (default `data/roster.db`) and `--geography` (default `michigan` —
+`se-michigan` for the original 3-county demo, `michigan` for the 22-county default, `national`
+is disabled pending the Phase 1 engine redesign). Run with no flags at all
+and the app loads that database at the Michigan scope.
 
 Interactive web UI:
 
@@ -91,13 +93,14 @@ run-optimizer --web
 # → http://127.0.0.1:8765/
 ```
 
-The UI shows the live coverage score, a full table of all entities (providers, specialties, delta-vs-current), and per-entity **Add / Remove / Set aside** buttons plus a one-click **Optimize**. Set-asides are honored by every subsequent optimization run. `tests/test_database.py` verifies that the built DB matches the generated dataset, and that rebuilds are idempotent.
+The UI shows the live coverage score, a **Geography** picker (SE Michigan 3 counties → Michigan 22 counties → Nationwide — disabled pending engine Phase 1), a full table of all entities (providers, specialties, delta-vs-current), and per-entity **Add / Remove / Set aside** buttons plus a one-click **Optimize**. Set-asides are honored by every subsequent optimization run. Changing geography re-scopes the dataset and carries the roster + set-asides over for the entities that exist in the new scope. `tests/test_database.py` verifies that the built DB matches the generated dataset, and that rebuilds are idempotent.
 
 ### CLI Options
 
 | Option | Description |
 |---|---|
 | `--db` | SQLite database (default: `data/roster.db`) |
+| `--geography` | Scope to load: `se-michigan` (3 counties), `michigan` (22 counties, default), `national` (disabled — pending Phase 1) |
 | `--search-mode` | `first-improvement` (default) or `steepest` |
 | `--min-entity-size` | Minimum providers per entity to include in pool |
 | `--max-entity-size` | Maximum providers per entity to include in pool |
