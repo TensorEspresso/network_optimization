@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -201,7 +202,7 @@ HTML = """<!DOCTYPE html>
       <a class="nav-item active" data-view="roster" href="#"><span class="icon">◐</span>Roster</a>
       <a class="nav-item" data-view="networks" href="#"><span class="icon">◎</span>Networks</a>
       <a class="nav-item" data-view="optimization" href="#"><span class="icon">⚙</span>Optimization</a>
-      <a class="nav-item" data-view="universe" href="#"><span class="icon">⚕</span>Healthcare Universe <span class="badge">planned</span></a>
+      <a class="nav-item" data-view="universe" href="#"><span class="icon">⚕</span>Healthcare Universe</a>
       <a class="nav-item" data-view="docs" href="/docs"><span class="icon">▤</span>Documentation</a>
     </nav>
     <div class="side-foot">Synthetic nationwide demo · 1M-member scale pending Phase 1</div>
@@ -341,19 +342,22 @@ HTML = """<!DOCTYPE html>
   </div><!-- /view[optimization] -->
 
   <div class="view" data-view="universe">
-    <div class="soon">
-      <div class="hint">Coming soon — planned direction</div>
-      <h2>Healthcare Universe</h2>
-      <p>The umbrella vision: the apps and services that share this roster — coverage, analytics, and network design across the healthcare ecosystem. The current app is the first working part: a provider-roster optimizer with a selection-bounded engine.</p>
-      <p>Not built yet — this is the roadmap, not a demo of it.</p>
-      <p><a href="/docs">How it works →</a></p>
+    <p class="view-intro">The full available universe — every entity the payer could contract, under the current demo scope — distinct from the contracted roster. LOB tags are contract-level (they live on the roster), so the universe shows none. Click <strong>Add</strong> to contract an entity to the payer roster (it tags <strong>commercial</strong>, the one LOB this demo serves).</p>
+    <div class="payer-roster" id="universe-panel">
+      <h2 class="panel-title">Healthcare Universe <span class="muted" id="universe-count"></span></h2>
+      <div class="payer-rollup" id="universe-rollup"></div>
+      <table class="payer-table" id="universe-table">
+        <thead><tr><th>Entity</th><th>Providers</th><th>Specialties</th><th>Counties</th><th></th></tr></thead>
+        <tbody id="universe-rows"></tbody>
+      </table>
+      <div class="muted" id="universe-empty" style="padding: 8px 0;">— empty —</div>
     </div>
   </div><!-- /view[universe] -->
 
   </main><!-- /main -->
 
 <script>
-const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null };
+const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null, universe: [], universe_rollup: null };
 function pct(x) { return Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
@@ -362,7 +366,7 @@ const VIEW_SUBS = {
   roster: 'Payer-level master roster · contracted entities × LOBs',
   networks: 'Network definitions — geography × specialties × thresholds × objective',
   optimization: 'Objectives + roster + plan',
-  universe: 'The umbrella ecosystem view — not built yet',
+  universe: 'The full available universe — every entity the payer could contract from',
 };
 
 function showView(name) {
@@ -412,6 +416,7 @@ function render() {
   }
   renderObjectivePanel();
   renderPayerRoster();
+  renderUniverse();
 
   const log = document.getElementById('log');
   if (state.log) log.textContent = state.log;
@@ -468,6 +473,57 @@ function renderPayerRoster() {
       <td>${r.providers}</td>
       <td>${esc((r.specialties || []).join(' · '))}</td>
       <td>${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}</td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+function renderUniverse() {
+  const rows = state.universe || [];
+  const rollup = state.universe_rollup || { entities: 0, providers: 0, counties: [], specialties: [], members: 0 };
+
+  const count = document.getElementById('universe-count');
+  if (count) count.textContent = `(${rows.length})`;
+
+  const rollupEl = document.getElementById('universe-rollup');
+  if (rollupEl) {
+    rollupEl.innerHTML = '';
+    const entries = [['Entities', rows.length, 'in the universe'],
+                     ['Providers', rollup.providers || 0, 'across the universe'],
+                     ['Members', (rollup.members || 0).toLocaleString(), 'in scope'],
+                     ['Counties', (rollup.counties || []).length, (rollup.counties || []).slice(0, 6).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · ') + ((rollup.counties || []).length > 6 ? ' · …' : '')],
+                     ['Specialties', (rollup.specialties || []).length, (rollup.specialties || []).join(' · ')]];
+    for (const [n, v, l] of entries) {
+      const c = document.createElement('div');
+      c.className = 'card';
+      c.innerHTML = `<div class="n">${v}</div><div class="l">${n} — ${esc(l)}</div>`;
+      rollupEl.appendChild(c);
+    }
+  }
+
+  const table = document.getElementById('universe-table');
+  const empty = document.getElementById('universe-empty');
+  const tbody = document.getElementById('universe-rows');
+  table.style.display = rows.length ? 'table' : 'none';
+  empty.style.display = rows.length ? 'none' : 'block';
+  tbody.innerHTML = '';
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    const action = r.in_roster
+      ? `<span class="lob-badge">in roster</span>`
+      : `<button class="small" data-e="${esc(r.entity)}" title="Add to payer roster">Add</button>`;
+    tr.innerHTML = `
+      <td><strong>${esc(r.entity)}</strong></td>
+      <td>${r.providers}</td>
+      <td>${esc((r.specialties || []).join(' · '))}</td>
+      <td>${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}</td>
+      <td class="row-actions">${action}</td>`;
+    const btn = tr.querySelector('button');
+    if (btn) btn.addEventListener('click', async () => {
+      const data = await api('/api/add_roster', { entity: btn.dataset.e });
+      state.log = data.log || '';
+      await refresh();
+      await refreshPlan();
+    });
     tbody.appendChild(tr);
   }
 }
@@ -713,6 +769,7 @@ async function applySelection() {
     state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
     state.providers = data.providers || 0; state.rows = data.rows || [];
     state.payer_roster = data.payer_roster || []; state.payer_rollup = data.payer_rollup || null;
+    state.universe = data.universe || []; state.universe_rollup = data.universe_rollup || null;
     state.plan = null;
     state.log = data.log || state.log;
     render();
@@ -739,6 +796,7 @@ document.getElementById('sel-reset').addEventListener('click', async () => {
     state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
     state.providers = data.providers || 0; state.rows = data.rows || [];
     state.payer_roster = data.payer_roster || []; state.payer_rollup = data.payer_rollup || null;
+    state.universe = data.universe || []; state.universe_rollup = data.universe_rollup || null;
     state.plan = null;
     state.log = data.log || state.log;
     render();
@@ -780,6 +838,8 @@ async function refresh() {
   state.rows = data.rows;
   state.payer_roster = data.payer_roster || [];
   state.payer_rollup = data.payer_rollup || null;
+  state.universe = data.universe || [];
+  state.universe_rollup = data.universe_rollup || null;
   render();
 }
 
@@ -971,6 +1031,7 @@ document.getElementById('geo-select').addEventListener('change', async (e) => {
     state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
     state.providers = data.providers || 0; state.rows = data.rows || [];
     state.payer_roster = data.payer_roster || []; state.payer_rollup = data.payer_rollup || null;
+    state.universe = data.universe || []; state.universe_rollup = data.universe_rollup || null;
     state.plan = null;
     state.log = data.log || state.log;
     render();
@@ -1074,10 +1135,35 @@ class _State:
             "lobs": sorted({lob for r in payer_roster for lob in r["lobs"]}),
             "in_scope": in_scope,
         }
+        universe = []
+        agg = self.pool.groupby("entity").agg(
+            providers=("id", "count"),
+            specialties=("specialty", lambda s: sorted(set(s))),
+            counties=("county", lambda s: sorted(set(s))),
+        )
+        in_roster = {r["entity"].lower() for r in payer_roster}
+        for entity, r in agg.iterrows():
+            universe.append({
+                "entity": entity,
+                "providers": int(r["providers"]),
+                "specialties": list(r["specialties"]),
+                "counties": list(r["counties"]),
+                "in_roster": entity.lower() in in_roster,
+            })
+        universe.sort(key=lambda r: r["entity"])
+        universe_rollup = {
+            "entities": len(universe),
+            "providers": int(sum(r["providers"] for r in universe)),
+            "specialties": sorted({sp for r in universe for sp in r["specialties"]}),
+            "counties": sorted({c for r in universe for c in r["counties"]}),
+            "members": int(len(self.members)),
+        }
         return {
             "scope": getattr(self, "scope_info", None),
             "payer_roster": payer_roster,
             "payer_rollup": payer_rollup,
+            "universe": universe,
+            "universe_rollup": universe_rollup,
             "scopes": [{"id": sc["id"], "label": sc["label"], "description": sc["description"], "enabled": sc["enabled"]} for sc in SCOPES],
             "selection": {
                 "counties": (list(self.selection.counties) if self.selection and self.selection.counties else None),
@@ -1183,6 +1269,58 @@ class OptimizerHandler(BaseHTTPRequestHandler):
         with self.lock:
             state = self.app_state
 
+            if path == "/api/add_roster":
+                entity = body.get("entity")
+                if not entity:
+                    self._send_json(400, {"error": "missing entity"})
+                    return
+                db_path = self.server.app_db_path  # type: ignore[attr-defined]
+                try:
+                    conn = sqlite3.connect(str(db_path))
+                    try:
+                        row = conn.execute(
+                            "SELECT id, lobs FROM entities WHERE lower(name) = lower(?)",
+                            (entity,),
+                        ).fetchone()
+                        if not row:
+                            self._send_json(404, {"error": f"unknown entity '{entity}'"})
+                            return
+                        entity_id, lobs_json = row
+                        try:
+                            lobs_list = json.loads(lobs_json or "[]")
+                        except json.JSONDecodeError:
+                            lobs_list = []
+                        tag_commercial = not lobs_list
+                        if tag_commercial:
+                            lobs_list = ["commercial"]
+                            conn.execute("UPDATE entities SET lobs = ? WHERE id = ?",
+                                         (json.dumps(lobs_list), entity_id))
+                        already_in = conn.execute(
+                            "SELECT 1 FROM roster WHERE entity_id = ? AND session = 'default'",
+                            (entity_id,),
+                        ).fetchone()
+                        if not already_in:
+                            conn.execute(
+                                "INSERT INTO roster (entity_id, session, role) VALUES (?, 'default', 'member')",
+                                (entity_id,),
+                            )
+                        conn.commit()
+                    finally:
+                        conn.close()
+                except Exception as e:
+                    self._send_json(500, {"error": f"could not update the roster: {e}"})
+                    return
+                # Mirror the addition into the live working roster
+                try:
+                    state.engine.add(entity)
+                except Exception:
+                    pass
+                state.payer_roster = _load_payer_roster(db_path)
+                tagged = " (commercial)" if tag_commercial else ""
+                log = (f"'{entity}' already on roster" if already_in
+                       else f"Added '{entity}'{tagged} to roster")
+                self._send_json(200, state.state_json(log=log))
+                return
             if path == "/api/add":
                 ok = entity and state.engine.add(entity)
                 self._send_json(200, state.state_json(log=f"Added '{entity}' to roster" if ok else f"Could not add '{entity}'"))
