@@ -26,6 +26,7 @@ from .search import RosterOptimizer
 from .config import OptimizerConfig
 from .geography import SCOPES, get_scope
 from .database import load_all as _load_all
+from .selection import Selection, apply_selection, selection_options, validate as _validate_selection
 
 HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -49,6 +50,30 @@ HTML = """<!DOCTYPE html>
   .geo-bar select { font-size: 13px; font-weight: 600; padding: 5px 8px; border-radius: 6px; border: 1px solid #ddd; background: #fafaf8; color: #1e2a4a; cursor: pointer; }
   .geo-bar select:disabled { opacity: 0.55; cursor: default; }
   .geo-bar .muted { font-size: 11.5px; }
+  .sel-bar { display: grid; grid-template-columns: 1.35fr 1fr 0.9fr auto; gap: 14px; align-items: start;
+             background: #fff; border: 1px solid #e5e5e0; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; }
+  .sel-group > label { display: block; font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 0.8px; font-weight: 700; margin-bottom: 7px; }
+  .sel-checkgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px 12px; max-height: 150px; overflow-y: auto; padding-right: 4px; }
+  .sel-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #1e2a4a; padding: 2px 0; cursor: pointer; }
+  .sel-check input { margin: 0; accent-color: #0f1c2e; }
+  .sel-check .muted { font-size: 10.5px; color: #999; font-variant-numeric: tabular-nums; }
+  .sel-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+  .sel-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 3px 9px; border-radius: 99px;
+              border: 1px solid #e0e0da; background: #fafaf8; color: #4a5568; cursor: pointer; user-select: none; }
+  .sel-pill input { margin: 0; accent-color: #0f1c2e; }
+  .sel-pill.on { border-color: #0f1c2e; background: #0f1c2e; color: #fff; }
+  .sel-pill.on input { accent-color: #5eead4; }
+  .sel-pill.on .muted { color: #b8c3d8; }
+  .sel-radius .radio-row { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #1e2a4a; padding: 2px 0; cursor: pointer; }
+  .sel-radius .radio-row input[type=number] { width: 62px; padding: 4px 6px; border: 1px solid #ddd; border-radius: 6px; font-size: 12px; }
+  .sel-radius .radio-row input[type=number]:disabled { opacity: 0.45; }
+  .sel-radius .radio-row input[type=radio] { accent-color: #0f1c2e; }
+  .sel-actions { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  .sel-actions .btn { padding: 9px 18px; border-radius: 8px; border: none; background: #0f1c2e; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .sel-actions .btn:disabled { opacity: 0.5; cursor: default; }
+  .sel-actions .btn.ghost { background: #f1f1ed; color: #333; }
+  @media (max-width: 1000px) { .sel-bar { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 640px) { .sel-bar { grid-template-columns: 1fr; } }
   .card { background: #fff; border: 1px solid #e5e5e0; border-radius: 10px; padding: 14px; }
   .card .n { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; }
   .card .l { font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 0.8px; }
@@ -122,7 +147,28 @@ HTML = """<!DOCTYPE html>
     <span class="muted" id="geo-count"></span>
   </div>
 
+  <div class="sel-bar" id="selection-bar">
+    <div class="sel-group sel-counties">
+      <label>Counties <span class="muted" id="sel-counties-hint"></span></label>
+      <div id="sel-counties" class="sel-checkgrid"></div>
+    </div>
+    <div class="sel-group sel-specialties">
+      <label>Specialties <span class="muted" id="sel-specialties-hint"></span></label>
+      <div id="sel-specialties" class="sel-pills"></div>
+    </div>
+    <div class="sel-group sel-radius">
+      <label>Thresholds</label>
+      <label class="radio-row"><input type="radio" name="sel-radius-mode" value="dataset" checked> Dataset radii</label>
+      <label class="radio-row"><input type="radio" name="sel-radius-mode" value="global"> Global <input type="number" id="sel-radius-miles" min="1" max="100" step="1" value="15"> mi</label>
+    </div>
+    <div class="sel-actions">
+      <button id="sel-apply" class="btn">Apply selection</button>
+      <button id="sel-reset" class="btn ghost">Reset</button>
+    </div>
+  </div>
+
   <div class="cards" id="cards"></div>
+  <div class="muted" id="sel-status" style="margin: 2px 0 10px; font-size: 11.5px; color: #999;"></div>
 
   <div class="panel" id="objective-panel">
     <h2 class="panel-title">Objectives <span class="muted" id="obj-total"></span></h2>
@@ -397,12 +443,141 @@ function renderPool() {
   }
 }
 
+function renderSelection() {
+  const sel = state.selection || {counties: null, specialties: null, radius_miles: null};
+  const counties = state.selection_counties || [];
+  const specialties = state.selection_specialties || [];
+  const checkedCounties = sel.counties ? new Set(sel.counties) : new Set(counties.map(c => c.county));
+  const checkedSpecialties = sel.specialties ? new Set(sel.specialties) : new Set(specialties);
+
+  const countiesHost = document.getElementById('sel-counties');
+  countiesHost.innerHTML = counties.map(c => `
+    <label class="sel-check">
+      <input type="checkbox" name="sel-county" value="${esc(c.county)}" ${checkedCounties.has(c.county) ? 'checked' : ''}>
+      <span>${esc(c.county)}</span><span class="muted">${c.members.toLocaleString()}</span>
+    </label>`).join('');
+  document.getElementById('sel-counties-hint').textContent =
+    `${checkedCounties.size}/${counties.length}`;
+
+  const specHost = document.getElementById('sel-specialties');
+  specHost.innerHTML = specialties.map(s => `
+    <label class="sel-pill ${checkedSpecialties.has(s) ? 'on' : ''}">
+      <input type="checkbox" name="sel-specialty" value="${esc(s)}" ${checkedSpecialties.has(s) ? 'checked' : ''}>
+      ${esc(s)}
+    </label>`).join('');
+  document.getElementById('sel-specialties-hint').textContent =
+    `${checkedSpecialties.size}/${specialties.length}`;
+
+  const globalOn = sel.radius_miles != null;
+  const mode = globalOn ? 'global' : 'dataset';
+  document.querySelectorAll('input[name="sel-radius-mode"]').forEach(r => { r.checked = r.value === mode; });
+  const radiusInput = document.getElementById('sel-radius-miles');
+  radiusInput.value = globalOn ? sel.radius_miles : 15;
+  radiusInput.disabled = !globalOn;
+
+  // keep pill styling in sync on change
+  specHost.querySelectorAll('input[type=checkbox]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      cb.closest('.sel-pill').classList.toggle('on', cb.checked);
+      const n = [...specHost.querySelectorAll('input[type=checkbox]:checked')].length;
+      document.getElementById('sel-specialties-hint').textContent = `${n}/${specialties.length}`;
+    });
+  });
+  countiesHost.querySelectorAll('input[type=checkbox]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const n = [...countiesHost.querySelectorAll('input[type=checkbox]:checked')].length;
+      document.getElementById('sel-counties-hint').textContent = `${n}/${counties.length}`;
+    });
+  });
+}
+
+async function applySelection() {
+  const btn = document.getElementById('sel-apply');
+  btn.disabled = true;
+  const logLine = document.getElementById('sel-status');
+  if (logLine) logLine.textContent = 'rebuilding engine…';
+  const counties = [...document.querySelectorAll('#sel-counties input[type=checkbox]:checked')].map(i => i.value);
+  const specialties = [...document.querySelectorAll('#sel-specialties input[type=checkbox]:checked')].map(i => i.value);
+  const radiusRadio = document.querySelector('input[name="sel-radius-mode"]:checked').value;
+  const radius = radiusRadio === 'global'
+    ? parseFloat(document.getElementById('sel-radius-miles').value)
+    : null;
+  const allCounties = (state.selection_counties || []).length;
+  const allSpecialties = (state.selection_specialties || []).length;
+  const body = {
+    counties: counties.length === allCounties ? null : counties,
+    specialties: specialties.length === allSpecialties ? null : specialties,
+    radius: radius,
+  };
+  try {
+    const data = await api('/api/set_selection', body);
+    if (data.error) {
+      state.log = data.error;
+      btn.disabled = false;
+      if (logLine) logLine.textContent = data.error;
+      return;
+    }
+    state.selection = data.selection || state.selection;
+    state.selection_counties = data.selection_counties || state.selection_counties;
+    state.selection_specialties = data.selection_specialties || state.selection_specialties;
+    state.score = data.score; state.access = data.access; state.distance = data.distance;
+    state.access_weight = data.access_weight; state.distance_weight = data.distance_weight;
+    state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
+    state.providers = data.providers || 0; state.rows = data.rows || [];
+    state.plan = null;
+    state.log = data.log || state.log;
+    render();
+  } catch (err) {
+    state.log = String(err);
+  } finally {
+    btn.disabled = false;
+    if (logLine) logLine.textContent = '';
+  }
+}
+
+document.getElementById('sel-apply').addEventListener('click', applySelection);
+document.getElementById('sel-reset').addEventListener('click', async () => {
+  const btn = document.getElementById('sel-apply');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/set_selection', { counties: null, specialties: null, radius: null });
+    if (data.error) { state.log = data.error; return; }
+    state.selection = data.selection || null;
+    state.selection_counties = data.selection_counties || state.selection_counties;
+    state.selection_specialties = data.selection_specialties || state.selection_specialties;
+    state.score = data.score; state.access = data.access; state.distance = data.distance;
+    state.access_weight = data.access_weight; state.distance_weight = data.distance_weight;
+    state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
+    state.providers = data.providers || 0; state.rows = data.rows || [];
+    state.plan = null;
+    state.log = data.log || state.log;
+    render();
+  } catch (err) {
+    state.log = String(err);
+  } finally {
+    btn.disabled = false;
+  }
+});
+document.querySelectorAll('input[name="sel-radius-mode"]').forEach(r => {
+  r.addEventListener('change', () => {
+    const globalOn = document.querySelector('input[name="sel-radius-mode"]:checked').value === 'global';
+    document.getElementById('sel-radius-miles').disabled = !globalOn;
+  });
+});
+document.getElementById('sel-radius-miles').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') applySelection();
+});
+
 async function refresh() {
   const res = await fetch('/api/state');
   const data = await res.json();
   state.scope = data.scope || null;
   state.scopes = data.scopes || state.scopes || [];
+  state.selection = data.selection || null;
+  state.selection_counties = data.selection_counties || [];
+  state.selection_specialties = data.selection_specialties || [];
   renderGeography();
+  renderSelection();
   state.score = data.score;
   state.access = data.access;
   state.distance = data.distance;
@@ -622,11 +797,16 @@ refresh();
 class _State:
     """In-process app state (single-threaded via a lock)."""
 
-    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None):
+    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None, selection=None, options=None):
         self.scope = scope
         self.scope_info = None
         if scope:
             self.scope_info = {"id": scope["id"], "label": scope["label"], "description": scope["description"], "enabled": scope["enabled"]}
+        self.selection = selection
+        if options is not None:
+            self._county_options, self._specialty_options = options
+        else:
+            self._county_options, self._specialty_options = selection_options(thresholds, pool, members)
         self.pool = pool.copy()
         self.pool["entity"] = self.pool["entity"].astype(str).str.lower()
         self.members = members
@@ -681,6 +861,14 @@ class _State:
         return {
             "scope": getattr(self, "scope_info", None),
             "scopes": [{"id": sc["id"], "label": sc["label"], "description": sc["description"], "enabled": sc["enabled"]} for sc in SCOPES],
+            "selection": {
+                "counties": (list(self.selection.counties) if self.selection and self.selection.counties else None),
+                "specialties": (list(self.selection.specialties) if self.selection and self.selection.specialties else None),
+                "radius_miles": (self.selection.radius_miles if self.selection else None),
+                "describe": (self.selection.describe() if self.selection else "all counties · all specialties"),
+            },
+            "selection_counties": self._county_options,
+            "selection_specialties": self._specialty_options,
             "score": round(current_weighted, 2),
             "access": round(current, 2),
             "distance": round(cur_distance, 2),
@@ -860,6 +1048,58 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 scope_label = new_scope["label"]
                 carried = f" · roster carried over ({added} entities)" if added else ""
                 self._send_json(200, new_state.state_json(log=f"Geography expanded → {scope_label} ({len(new_pool)} providers, {new_pool['entity'].nunique()} entities, {len(new_members)} members){carried}"))
+                return
+            if path == "/api/set_selection":
+                counties = body.get("counties")
+                specialties = body.get("specialties")
+                radius = body.get("radius")
+                try:
+                    # Presence of the key is meaningful: null/absent = dataset default,
+                    # [] = explicit empty (rejected), [...] = selection.
+                    sel = Selection(
+                        counties=None if counties is None else list(counties),
+                        specialties=None if specialties is None else list(specialties),
+                        radius_miles=float(radius) if radius is not None else None,
+                    )
+                    _validate_selection(sel)
+                except (ValueError, TypeError) as e:
+                    self._send_json(400, {"error": str(e)})
+                    return
+                state = self.app_state
+                old_roster = list(state.engine.roster_entities())
+                old_aside = list(state.engine.aside_entities())
+                db_path = self.server.app_db_path  # type: ignore[attr-defined]
+                try:
+                    scoped_pool, scoped_members, scoped_thresholds, _ = _load_all(db_path, scope=state.scope)
+                except Exception as e:
+                    self._send_json(500, {"error": f"Failed to load geography: {e}"})
+                    return
+                options = selection_options(scoped_thresholds, scoped_pool, scoped_members)
+                try:
+                    new_pool, new_members, new_thresholds = apply_selection(
+                        scoped_pool, scoped_members, scoped_thresholds, sel)
+                except ValueError as e:
+                    self._send_json(400, {"error": str(e)})
+                    return
+                new_state = _State(new_pool, new_members, new_thresholds,
+                                   weights=state.weights,
+                                   initial_roster=None,
+                                   distance_weight=state.distance_weight,
+                                   scope=state.scope,
+                                   selection=sel,
+                                   options=options)
+                new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
+                carried = 0
+                for e in old_roster:
+                    if e.lower() in new_entities:
+                        new_state.engine.add(e)
+                        carried += 1
+                for e in old_aside:
+                    if e.lower() in new_entities:
+                        new_state.engine.set_aside(e, True)
+                self.server.app_state = new_state  # type: ignore[attr-defined]
+                carried_note = f" · roster carried over ({carried})" if carried else ""
+                self._send_json(200, new_state.state_json(log=f"Selection applied → {sel.describe()} ({len(new_pool)} providers, {new_pool['entity'].nunique()} entities, {len(new_members)} members, {new_state.engine.cell_count} cells){carried_note}"))
                 return
             if path == "/api/optimize":
                 start = time.time()

@@ -25,6 +25,8 @@ The native engine owns the **full weighted objective** — coverage, distance, a
 
 The web UI (`--web`) lets you set objective weights (access remainder, distance, column metrics) in a live **Objectives** panel, mark a recommended entity as **set aside** (down-vote / exclude) and re-run the search — the engine's per-cell bitset state makes this a microsecond operation instead of recomputing haversine distances. This is the interactive re-optimization loop the app is built for. Changing an objective re-scores the current roster instantly; re-optimizing stays an explicit click.
 
+The UI also provides a **Selection** panel that bounds the problem before the engine builds: pick counties (checkbox grid with member counts), pick specialties (pills), and either keep the dataset's per-cell radii or set a **global radius override** (miles). Applying the selection rebuilds the engine over the narrowed dataset — the roster and set-asides carry over for entities that survive. A narrow selection (e.g. two counties × one specialty) rebuilds in well under a second versus ~12s for the full Michigan scope. The stored dataset and geography scope are never modified — the selection is a pure filter over (pool, members, thresholds).
+
 Two-phase local search with configurable strategy:
 
 1. **Phase 1 (Construct):** Greedy additions — add entities one at a time.
