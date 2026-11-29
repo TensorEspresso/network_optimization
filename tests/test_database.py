@@ -30,7 +30,7 @@ def _build(db_path: Path, extra_args: list[str] | None = None):
     cmd = [
         sys.executable,
         str(REPO / "tools" / "build_database.py"),
-        "--output", str(db_path),
+        "--output", str(db_path), "--layout", "se_michigan",
         *(extra_args or []),
     ]
     result = subprocess.run(cmd, capture_output=True, text=True)
@@ -46,7 +46,7 @@ def test_build_creates_complete_database(tmp_path):
         for table in TABLES:
             assert conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone(), f"missing table {table}"
         assert conn.execute("SELECT COUNT(*) FROM entities").fetchone()[0] == 150
-        assert conn.execute("SELECT COUNT(*) FROM providers").fetchone()[0] == 1601
+        assert conn.execute("SELECT COUNT(*) FROM providers").fetchone()[0] == 1488
         assert conn.execute("SELECT COUNT(*) FROM members").fetchone()[0] == 1000
         assert conn.execute("SELECT COUNT(*) FROM cells").fetchone()[0] == 33
         assert conn.execute("SELECT COUNT(*) FROM weights").fetchone()[0] == 2
@@ -106,9 +106,21 @@ def test_reload_is_stable(tmp_path):
     assert len(initial1) == len(initial2)
 
 
+def _first_two_entities(db_path):
+    """Pick two real entity names from the built DB."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute("SELECT name FROM entities ORDER BY id LIMIT 2").fetchall()
+    finally:
+        conn.close()
+    return [r[0] for r in rows]
+
+
 def test_roster_roundtrip(tmp_path):
     db = tmp_path / "roster.db"
-    _build(db, extra_args=["--roster", "entity_000_macomb_family_practice,entity_001_oakland_family_practice"])
+    _build(db)  # no roster yet — we need the real entity names first
+    names = _first_two_entities(db)
+    _build(db, extra_args=["--roster", ",".join(names)])
 
     conn = sqlite3.connect(str(db))
     try:
@@ -118,17 +130,16 @@ def test_roster_roundtrip(tmp_path):
     assert roster == 2
 
     pool, _, _, initial_roster = load_all_db(db)
-    assert set(initial_roster["entity"].unique()) == {
-        "entity_000_macomb_family_practice",
-        "entity_001_oakland_family_practice",
-    }
+    assert set(initial_roster["entity"].unique()) == set(names)
     # Roster entities must be present in the pool
     assert set(initial_roster["id"]).issubset(set(pool["id"]))
 
 
 def test_unknown_roster_entity_warns(tmp_path):
     db = tmp_path / "roster.db"
-    result = _build(db, extra_args=["--roster", "entity_000_macomb_family_practice,nope_not_real"])
+    _build(db)  # build first so we can pick a real entity name
+    names = _first_two_entities(db)
+    result = _build(db, extra_args=["--roster", f"{names[0]},nope_not_real"])
     assert "WARNING" in result.stdout
     conn = sqlite3.connect(str(db))
     try:

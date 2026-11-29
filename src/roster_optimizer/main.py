@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .config import OptimizerConfig
 from .database import load_all, load_weights_from
+from .geography import get_scope, SCOPES
 from .search import RosterOptimizer
 from .fast_engine import NativeEngine
 
@@ -33,6 +34,9 @@ def main() -> None:
     parser.add_argument("--distance-weight", type=float, default=0.0,
                         help="Weight for the county-scoped mean-distance objective (0 = off; access gets remainder)")
     parser.add_argument("--quick", action="store_true", help="Quick test mode (10 rounds, no swaps)")
+    parser.add_argument("--geography", type=str, default="michigan",
+                        choices=[sc["id"] for sc in SCOPES],
+                        help="Geography scope to load (default: michigan; the nationwide demo is expanded via the UI)")
     parser.add_argument("--web", action="store_true", help="Launch the local web UI instead of a CLI run")
     parser.add_argument("--web-host", type=str, default="127.0.0.1",
                         help="Web UI bind host (default 127.0.0.1; use 0.0.0.0 to serve over LAN/Tailscale)")
@@ -52,8 +56,13 @@ def main() -> None:
         args.patience = 3
         args.enable_swaps = False
 
+    scope = get_scope(args.geography)
+    if not scope["enabled"]:
+        parser.exit(1, f"Geography scope '{scope['id']}' is not runnable yet: {scope['description']}\n")
+
     print("Loading data...")
-    pool, members, thresholds, initial_roster = load_all(args.db)
+    pool, members, thresholds, initial_roster = load_all(args.db, scope=scope)
+    print(f"  Geography: {scope['label']} ({scope['description']})")
     weights = load_weights_from(args.db)
     if len(weights) > 0:
         print(f"  Weights: {weights}")
@@ -101,7 +110,8 @@ def main() -> None:
         # Web UI requires the native engine (live set-aside/add/remove)
         from .web_app import run_web_app
         run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port,
-                    initial_roster, distance_weight=args.distance_weight)
+                    initial_roster, distance_weight=args.distance_weight,
+                    db_path=args.db, scope=scope)
         return
 
     try:

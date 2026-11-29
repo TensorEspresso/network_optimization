@@ -267,3 +267,41 @@ counties (simplest; makes the unweighted mean meaningful) vs. population-proport
 4. Phase 0.5 (parity test) — the DB contents == the generated dataset; the engine parity test loads via the DB path.
 5. Phase 2.1 (synthetic national proof) + 2.2 (gate) — all green before real data.
 6. Phase 3 (UI/CLI caps + docs, explainer scale section) — then real data whenever it's sourced.
+
+---
+
+## Phase 4 — Real provider data (NPD ingest) — deferred 2026-11-29
+
+**Status:** deferred — synthetic demo ships first; NPD ingest is the follow-up phase.
+
+**Source:** CMS National Provider Directory (NPD) public-use files — `06-Practitioner.ndjson.zst`
+(845MB compressed / 17.2GB uncompressed, ~10M records, zstd-compressed NDJSON). NPD is the
+current, structured source used by AINPI (verified 2026-11-29 by peeking at the live files):
+
+- Practitioner resource: NPI identifier, active status, name, physical + postal address
+  (city/state/zip/country — NO coordinates, NO county, NO location reference), specialty
+  (qualification taxonomy code + display), and verification flags:
+  `cms-identity-verified`, `cms-medicare-enrollment`, `hhs-in-exclusion-list`,
+  `cms-aligned-with-data-network`.
+- Location resource: has `position.longitude/latitude` but no link to a Practitioner —
+  cannot serve as the provider's coordinate source directly.
+- PractitionerRole: only `active` + practitioner reference + messaging endpoint references —
+  useless for geography/specialty. Endpoint: messaging endpoints — useless.
+
+**Honest gaps to close:**
+- No coordinates in Practitioner — the optimizer needs lat/lon → zip→centroid join
+  (second, small dataset) is required for distance scoring.
+- No county dimension — scope by state/city (or derive county from zip via a crosswalk).
+- No member data — members stay synthetic in every real-data path.
+- Streaming ingest required (zstd + line-by-line parse, filtered to target states), never
+  a full-file pandas load; full ingest is 17GB and out of scope for this workstation.
+
+**Verified 2026-11-29:** Location resource has `position.longitude/latitude` + address + managingOrganization.
+Practitioner resource has NPI/active/name/address/qualification/flags. PractitionerRole has no specialty.
+
+**Recommended scope (next phase):** filter to target states (Michigan first, then national via the
+geography picker), drop `hhs-in-exclusion-list == true` providers (free exclusion filter),
+zip→centroid geocode for coordinates, members stay synthetic. NPPES flat CSV is the alternative
+(simpler but older, no verification flags); NPD is the current, structured source.
+
+**Revisit when:** the synthetic geography-picker demo ships and the user wants real providers.

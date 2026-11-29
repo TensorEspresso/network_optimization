@@ -152,8 +152,9 @@ kept for parity testing only.
 
 A dataset must exist for the DB to be built — the one thing that is not part of the project. In this repo it is
 the synthetic generator (`tools/synthetic_data.py` → `tools/build_database.py`) — seeded, deterministic, in
-memory — producing the synthetic SE-Michigan market (3 counties × 11 specialties): 150 entities, 1,601 providers,
-1,000 members, 33 cells. It is a dev-time convenience: never read at runtime, never the app's source of truth —
+memory — producing the synthetic nationwide market (12 states × ~20 counties, 11 specialties): 14,000 entities,
+140,583 providers, 80,000 members, 2,442 cells. The SE-Michigan demo (3 counties × 11 specialties, 150 entities /
+1,488 providers / 1,000 members / 33 cells) remains available via `--layout se_michigan`. It is a dev-time convenience: never read at runtime, never the app's source of truth —
 the schema is. Swapping in real data means replacing the generator and rebuilding; nothing in the app changes.
 
 The build is idempotent (drop + recreate) and fingerprints what it wrote into `build_info`. Vary the dataset
@@ -169,7 +170,7 @@ real data is sourced (it needs a format decision, not a CSV shortcut).
 
 ## Performance
 
-### Synthetic market (1,601 providers, 150 entities, 1000 members, 33 thresholds)
+### Synthetic market (1,488 providers, 150 entities, 1000 members, 33 thresholds — SE-Michigan layout)
 
 | Scoring path | Phase 1 | Phase 1+2 (swaps) |
 |---|---|---|

@@ -27,7 +27,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         db = Path(tmp) / "roster.db"
         result = subprocess.run(
-            [sys.executable, str(repo / "tools" / "build_database.py"), "--output", str(db)],
+            [sys.executable, str(repo / "tools" / "build_database.py"), "--output", str(db), "--layout", "se_michigan"],
             capture_output=True, text=True,
         )
         if result.returncode != 0:

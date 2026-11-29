@@ -5,9 +5,13 @@ Idempotent, rebuild-safe: the target database is dropped and recreated on
 every run. The dataset is generated in memory (tools/synthetic_data.py) —
 no CSVs, no JSON inputs. SQLite is the only data store.
 
+Two layouts:
+  - se_michigan (default: 150 entities / 1000 members, 3 counties) — fast demo
+  - national    (default: 14000 entities / 80000 members, 12 states / 222 counties)
+
 Usage:
-    python tools/build_database.py [--output data/roster.db] [--seed 42]
-        [--entities 150] [--members 1000] [--roster "entity_a,entity_b"]
+    python tools/build_database.py [--layout national] [--output data/roster.db]
+        [--seed 42] [--entities N] [--members M] [--roster "entity_a,entity_b"]
         [--weights '{"efficiency": 0.3}']
 """
 
@@ -76,7 +80,8 @@ def _parse_weights(raw: str | None, seed_weights: dict) -> dict:
 
 
 def build(args) -> None:
-    data = generate(seed=args.seed, n_entities=args.entities, n_members=args.members)
+    data = generate(seed=args.seed, n_entities=args.entities, n_members=args.members,
+                    layout=args.layout)
     pool = data["pool"]
     members = data["members"]
     thresholds = data["thresholds"]
@@ -183,6 +188,7 @@ def build(args) -> None:
     print(f"  Pool: {len(pool)} providers, {len(entity_names)} entities, "
           f"{pool['specialty'].nunique()} specialties, {pool['county'].nunique() if 'county' in pool.columns else 0} counties")
     print(f"  Members: {len(members)} across {members['county'].nunique()} counties")
+    print(f"  Layout: {args.layout}")
     print(f"  Cells: {len(cells)} across {len(thresholds)} states")
     print(f"  Weights: {len(weights)} ({', '.join(weights)})")
     print(f"  Roster: {len(roster_entity_ids)} entities (default session)")
@@ -196,14 +202,22 @@ def main() -> None:
     )
     parser.add_argument("--output", type=Path, default=Path("data/roster.db"),
                         help="Output SQLite path (default: data/roster.db)")
+    parser.add_argument("--layout", type=str, default="national", choices=["se_michigan", "national"],
+                        help="Dataset layout (default: national)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
-    parser.add_argument("--entities", type=int, default=150, help="Entities to generate (default: 150)")
-    parser.add_argument("--members", type=int, default=1000, help="Members to generate (default: 1000)")
+    parser.add_argument("--entities", type=int, default=None,
+                        help="Entities to generate (default: 150 for se_michigan, 14000 for national)")
+    parser.add_argument("--members", type=int, default=None,
+                        help="Members to generate (default: 1000 for se_michigan, 80000 for national)")
     parser.add_argument("--roster", type=str, default=None,
                         help='Comma-separated entity names to seed the roster table (default: empty)')
     parser.add_argument("--weights", type=str, default=None,
                         help='JSON object of metric weights, e.g. \'{"efficiency": 0.3}\' (default: dataset defaults)')
     args = parser.parse_args()
+    if args.entities is None:
+        args.entities = 150 if args.layout == "se_michigan" else 14000
+    if args.members is None:
+        args.members = 1000 if args.layout == "se_michigan" else 80000
 
     build(args)
 

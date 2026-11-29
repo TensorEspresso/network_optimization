@@ -36,8 +36,27 @@ def _connect(db_path: str | Path) -> sqlite3.Connection:
     return conn
 
 
-def load_pool(conn: sqlite3.Connection) -> pd.DataFrame:
+def _scope_where(scope: dict | None):
+    """Return (where_clause, params) filtering on state/county columns."""
+    if scope is None:
+        return "", ()
+    clauses, params = [], []
+    states = scope.get("states")
+    counties = scope.get("counties")
+    if states:
+        clauses.append(f"state IN ({','.join('?' * len(states))})")
+        params.extend(sorted(states))
+    if counties:
+        clauses.append(f"county IN ({','.join('?' * len(counties))})")
+        params.extend(sorted(counties))
+    if not clauses:
+        return "", ()
+    return "WHERE " + " AND ".join(clauses), tuple(params)
+
+
+def load_pool(conn: sqlite3.Connection, scope: dict | None = None) -> pd.DataFrame:
     """Load provider rows (canonical columns), ordered by provider id."""
+    where, params = _scope_where(scope)
     return pd.read_sql_query(
         """
         SELECT p.id AS id, e.name AS entity, p.specialty AS specialty, p.lat AS lat, p.lon AS lon,
@@ -45,24 +64,29 @@ def load_pool(conn: sqlite3.Connection) -> pd.DataFrame:
                p.efficiency AS efficiency
         FROM providers p
         JOIN entities e ON e.id = p.entity_id
-        ORDER BY p.id
-        """,
+        """ + where +
+        " ORDER BY p.id",
         conn,
+        params=params,
     )
 
 
-def load_members(conn: sqlite3.Connection) -> pd.DataFrame:
+def load_members(conn: sqlite3.Connection, scope: dict | None = None) -> pd.DataFrame:
     """Load member rows, ordered by member id."""
+    where, params = _scope_where(scope)
     return pd.read_sql_query(
-        "SELECT id AS id, state AS state, county AS county, lat AS lat, lon AS lon FROM members ORDER BY id",
+        "SELECT id AS id, state AS state, county AS county, lat AS lat, lon AS lon FROM members " + where + " ORDER BY id",
         conn,
+        params=params,
     )
 
 
-def load_thresholds(conn: sqlite3.Connection) -> dict:
+def load_thresholds(conn: sqlite3.Connection, scope: dict | None = None) -> dict:
     """Rebuild the nested {state: {county: {specialty: radius_mi}}} mapping."""
+    where, params = _scope_where(scope)
     rows = conn.execute(
-        "SELECT state, county, specialty, radius_mi FROM cells ORDER BY state, county, specialty"
+        "SELECT state, county, specialty, radius_mi FROM cells " + where + " ORDER BY state, county, specialty",
+        params,
     ).fetchall()
     thresholds: dict = {}
     for state, county, specialty, radius in rows:
@@ -93,27 +117,39 @@ def load_roster(conn: sqlite3.Connection, session: str = "default") -> pd.DataFr
     )
 
 
-def load_all(db_path: str | Path):
+def load_all(db_path: str | Path, scope: dict | None = None):
     """Load everything the CLI/UI consume, mirroring data.load_all.
 
-    Returns (pool, members, thresholds, initial_roster).
+    ``scope`` optionally restricts the load to a geography (see geography.py).
+    Returns (pool, members, thresholds, initial_roster) — all scope-filtered.
     """
     conn = _connect(db_path)
     try:
-        pool = load_pool(conn)
-        members = load_members(conn)
-        thresholds = load_thresholds(conn)
+        pool = load_pool(conn, scope)
+        members = load_members(conn, scope)
+        thresholds = load_thresholds(conn, scope)
         initial_roster = load_roster(conn)
     finally:
         conn.close()
 
+    # Filter the initial roster to the scope (drop seeded entities outside it)
+    if scope is not None and len(initial_roster) > 0:
+        states = scope.get("states")
+        counties = scope.get("counties")
+        mask = pd.Series(True, index=initial_roster.index)
+        if states:
+            mask &= initial_roster["state"].isin(sorted(states))
+        if counties:
+            mask &= initial_roster["county"].isin(sorted(counties))
+        initial_roster = initial_roster[mask].reset_index(drop=True)
+
     # Filter members to the service area defined by thresholds (same rule as data.load_all)
-    service_area = {
-        (state.lower(), county.lower())
-        for state, counties in thresholds.items()
-        for county in counties
-    }
-    if len(members) > 0:
+    if scope is None and len(members) > 0:
+        service_area = {
+            (state.lower(), county.lower())
+            for state, counties in thresholds.items()
+            for county in counties
+        }
         mask = pd.Series(False, index=members.index)
         for state, county in service_area:
             mask |= (members["state"] == state) & (members["county"] == county)

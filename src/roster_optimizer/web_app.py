@@ -24,6 +24,8 @@ import pandas as pd
 from .fast_engine import NativeEngine
 from .search import RosterOptimizer
 from .config import OptimizerConfig
+from .geography import SCOPES, get_scope
+from .database import load_all as _load_all
 
 HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -41,6 +43,12 @@ HTML = """<!DOCTYPE html>
   .docs-link { color: #0e7a6f; font-weight: 700; text-decoration: none; }
   .docs-link:hover { text-decoration: underline; }
   .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+  .geo-bar { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #e5e5e0;
+             border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; }
+  .geo-bar label { font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 0.8px; font-weight: 700; }
+  .geo-bar select { font-size: 13px; font-weight: 600; padding: 5px 8px; border-radius: 6px; border: 1px solid #ddd; background: #fafaf8; color: #1e2a4a; cursor: pointer; }
+  .geo-bar select:disabled { opacity: 0.55; cursor: default; }
+  .geo-bar .muted { font-size: 11.5px; }
   .card { background: #fff; border: 1px solid #e5e5e0; border-radius: 10px; padding: 14px; }
   .card .n { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; }
   .card .l { font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 0.8px; }
@@ -106,7 +114,13 @@ HTML = """<!DOCTYPE html>
 </head>
 <body>
   <h1>Roster Optimizer</h1>
-  <div class="sub">Native C++ engine · synthetic SE-Michigan market · interactive set-aside &nbsp;·&nbsp; <a class="docs-link" href="/docs">How it works →</a></div>
+  <div class="sub">Native C++ engine · nationwide synthetic market · interactive set-aside &nbsp;·&nbsp; <a class="docs-link" href="/docs">How it works →</a></div>
+
+  <div class="geo-bar" id="geo-bar">
+    <label for="geo-select">Geography</label>
+    <select id="geo-select"></select>
+    <span class="muted" id="geo-count"></span>
+  </div>
 
   <div class="cards" id="cards"></div>
 
@@ -185,7 +199,7 @@ HTML = """<!DOCTYPE html>
   </div>
 
 <script>
-const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '' };
+const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [] };
 function pct(x) { return Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
@@ -207,6 +221,7 @@ function render() {
                    ['Access', pct(state.access), 'mean coverage across cells'],
                    ['Distance', pct(state.distance), 'mean county distance'],
                    ['Roster', state.roster ? state.roster.length : 0, `${state.aside ? state.aside.length : 0} set aside · ${state.providers || 0} providers`]];
+  if (state.scope && state.scope.id) entries.unshift(['Geography', state.scope.label || state.scope.id, state.scope.description || '']);
   for (const [n, v, l] of entries) {
     const c = document.createElement('div');
     c.className = 'card';
@@ -385,6 +400,9 @@ function renderPool() {
 async function refresh() {
   const res = await fetch('/api/state');
   const data = await res.json();
+  state.scope = data.scope || null;
+  state.scopes = data.scopes || state.scopes || [];
+  renderGeography();
   state.score = data.score;
   state.access = data.access;
   state.distance = data.distance;
@@ -548,6 +566,52 @@ document.getElementById('unaside-btn').addEventListener('click', async () => {
   await refreshPlan();
 });
 
+function renderGeography() {
+  const sel = document.getElementById('geo-select');
+  const count = document.getElementById('geo-count');
+  const scopes = state.scopes || [];
+  sel.innerHTML = '';
+  for (const sc of scopes) {
+    const opt = document.createElement('option');
+    opt.value = sc.id;
+    opt.textContent = sc.id === (state.scope && state.scope.id) ? `${sc.label} · current` : sc.label;
+    opt.disabled = !sc.enabled;
+    opt.title = sc.description;
+    sel.appendChild(opt);
+  }
+  if (state.scope && state.scope.id) sel.value = state.scope.id;
+  if (count) count.textContent = state.scope && state.scope.label ? state.scope.label : '';
+}
+
+document.getElementById('geo-select').addEventListener('change', async (e) => {
+  const sel = e.target;
+  const scopeId = sel.value;
+  if (!scopeId || scopeId === (state.scope && state.scope.id)) { sel.value = state.scope ? state.scope.id : ''; return; }
+  const sc = (state.scopes || []).find(s => s.id === scopeId);
+  if (sc && !sc.enabled) { sel.value = state.scope.id; return; }
+  sel.disabled = true;
+  const logLine = document.getElementById('geo-count');
+  if (logLine) logLine.textContent = 'rebuilding engine…';
+  try {
+    const data = await api('/api/set_geography', { scope: scopeId });
+    if (data.error) {
+      state.log = data.error;
+    }
+    state.scope = data.scope;
+    state.scopes = data.scopes || state.scopes;
+    state.score = data.score; state.access = data.access; state.distance = data.distance;
+    state.access_weight = data.access_weight; state.distance_weight = data.distance_weight;
+    state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
+    state.providers = data.providers || 0; state.rows = data.rows || [];
+    state.plan = null;
+    state.log = data.log || state.log;
+    render();
+  } finally {
+    sel.disabled = false;
+    sel.value = state.scope ? state.scope.id : '';
+  }
+});
+
 refresh();
 </script>
 </body>
@@ -558,7 +622,11 @@ refresh();
 class _State:
     """In-process app state (single-threaded via a lock)."""
 
-    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0):
+    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None):
+        self.scope = scope
+        self.scope_info = None
+        if scope:
+            self.scope_info = {"id": scope["id"], "label": scope["label"], "description": scope["description"], "enabled": scope["enabled"]}
         self.pool = pool.copy()
         self.pool["entity"] = self.pool["entity"].astype(str).str.lower()
         self.members = members
@@ -611,6 +679,8 @@ class _State:
         rows.sort(key=lambda r: (-(r["delta"] or 0)))
         non_access_w = self.distance_weight + sum(self.weights.values())
         return {
+            "scope": getattr(self, "scope_info", None),
+            "scopes": [{"id": sc["id"], "label": sc["label"], "description": sc["description"], "enabled": sc["enabled"]} for sc in SCOPES],
             "score": round(current_weighted, 2),
             "access": round(current, 2),
             "distance": round(cur_distance, 2),
@@ -753,6 +823,44 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 state.engine.set_objective(columns, distance_w)
                 self._send_json(200, state.state_json(log="Objectives updated"))
                 return
+            if path == "/api/set_geography":
+                scope_id = body.get("scope")
+                try:
+                    new_scope = get_scope(scope_id)
+                except ValueError as e:
+                    self._send_json(400, {"error": str(e)})
+                    return
+                if not new_scope["enabled"]:
+                    self._send_json(400, {"error": f"Geography '{new_scope['label']}' is not runnable yet: {new_scope['description']}"})
+                    return
+                # Carry over the current roster + set-asides that exist in the new scope
+                old_roster = list(self.app_state.engine.roster_entities())
+                old_aside = list(self.app_state.engine.aside_entities())
+                db_path = self.server.app_db_path  # type: ignore[attr-defined]
+                try:
+                    new_pool, new_members, new_thresholds, _ = _load_all(db_path, scope=new_scope)
+                except Exception as e:
+                    self._send_json(500, {"error": f"Failed to load geography: {e}"})
+                    return
+                new_state = _State(new_pool, new_members, new_thresholds,
+                                   weights=self.app_state.weights,
+                                   initial_roster=None,
+                                   distance_weight=self.app_state.distance_weight,
+                                   scope=new_scope)
+                new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
+                added = 0
+                for e in old_roster:
+                    if e.lower() in new_entities:
+                        new_state.engine.add(e)
+                        added += 1
+                for e in old_aside:
+                    if e.lower() in new_entities:
+                        new_state.engine.set_aside(e, True)
+                self.server.app_state = new_state  # type: ignore[attr-defined]
+                scope_label = new_scope["label"]
+                carried = f" · roster carried over ({added} entities)" if added else ""
+                self._send_json(200, new_state.state_json(log=f"Geography expanded → {scope_label} ({len(new_pool)} providers, {new_pool['entity'].nunique()} entities, {len(new_members)} members){carried}"))
+                return
             if path == "/api/optimize":
                 start = time.time()
                 optimizer = state.rebuild_optimizer(
@@ -806,12 +914,18 @@ def run_web_app(
     port: int = 8765,
     initial_roster: pd.DataFrame | None = None,
     distance_weight: float = 0.0,
+    db_path=None,
+    scope=None,
 ):
-    state = _State(pool, members, thresholds, weights, initial_roster, distance_weight)
+    state = _State(pool, members, thresholds, weights, initial_roster, distance_weight, scope=scope)
     server = ThreadingHTTPServer((host, port), OptimizerHandler)
     server.app_state = state  # type: ignore[attr-defined]
+    server.app_db_path = db_path  # type: ignore[attr-defined]
+    server.app_scope = scope  # type: ignore[attr-defined]
     server.app_lock = threading.Lock()  # type: ignore[attr-defined]
     print(f"Roster Optimizer UI → http://{host}:{port}/")
+    if scope:
+        print(f"  Geography: {scope['label']} ({scope['description']})")
     print(f"  {len(pool)} providers · {pool['entity'].nunique()} entities · "
           f"{len(members)} members · {state.engine.cell_count} cells")
     try:
