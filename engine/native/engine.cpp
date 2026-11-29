@@ -66,7 +66,93 @@ struct EngineImpl {
     // Count of cells with >= 1 member (the denominator for the raw mean).
     int scored_cell_count = 0;
 
+    // ── weighted objective state ──
+    // Per-entity metric sums (flat [entity][metric]), pool min/max, and the
+    // running roster totals. Weights + distance_weight are session state.
+    int metric_count = 0;
+    std::vector<double> entity_metric_sums;   // flat [entity][metric]
+    std::vector<double> metric_min;           // [metric]
+    std::vector<double> metric_max;           // [metric]
+    std::vector<double> roster_metric_sums;   // [metric] running
+    std::vector<double> objective_weights;    // [metric] session
+    int roster_provider_count = 0;            // total providers in roster
+    double distance_weight = 0.0;
+
     static int num_words(int n) { return (n + 63) / 64; }
+
+    double normalize_metric(double v, int c) const {
+        if (metric_max[c] == metric_min[c]) return 50.0;
+        return (v - metric_min[c]) / (metric_max[c] - metric_min[c]) * 100.0;
+    }
+
+    double metric_weight_sum() const {
+        double s = 0.0;
+        for (int c = 0; c < metric_count; ++c) s += objective_weights[c];
+        return s;
+    }
+
+    // Add entity to the running roster metric totals (O(metric_count)).
+    void roster_add_metric(int entity_idx) {
+        int pc = entity_provider_count[entity_idx];
+        roster_provider_count += pc;
+        if (metric_count == 0) return;
+        const double* sums = &entity_metric_sums[entity_idx * metric_count];
+        for (int c = 0; c < metric_count; ++c) roster_metric_sums[c] += sums[c];
+    }
+
+    void roster_remove_metric(int entity_idx) {
+        int pc = entity_provider_count[entity_idx];
+        roster_provider_count -= pc;
+        if (metric_count == 0) return;
+        const double* sums = &entity_metric_sums[entity_idx * metric_count];
+        for (int c = 0; c < metric_count; ++c) roster_metric_sums[c] -= sums[c];
+    }
+
+    void roster_reset_metric() {
+        std::fill(roster_metric_sums.begin(), roster_metric_sums.end(), 0.0);
+        roster_provider_count = 0;
+    }
+
+    // Full weighted score for the roster (or roster+candidate). Mirrors the
+    // numpy reference: empty roster → 0.0; if non-access weight is 0 → access.
+    double score_weighted_impl(int candidate_idx) const {
+        const bool is_candidate =
+            candidate_idx >= 0 && candidate_idx < entity_count &&
+            !aside[candidate_idx] && !in_roster[candidate_idx];
+        const int total_provider_count =
+            roster_provider_count + (is_candidate ? entity_provider_count[candidate_idx] : 0);
+        if (total_provider_count == 0) return 0.0;
+
+        std::vector<int> extra;
+        double access, distance;
+        if (is_candidate) {
+            extra = {candidate_idx};
+            access = score_with_extra(extra);
+            distance = normalize_distance(raw_distance_with(candidate_idx));
+        } else {
+            access = score_with_extra(extra);  // empty extra
+            distance = score_distance();
+        }
+
+        const double non_access_w = distance_weight + metric_weight_sum();
+        if (non_access_w <= 0.0) return access;
+        const double access_w = std::max(0.0, 1.0 - non_access_w);
+
+        double score = access_w * access;
+        if (distance_weight > 0.0) score += distance_weight * distance;
+
+        const double* cand_sums = (is_candidate && metric_count > 0)
+                                 ? &entity_metric_sums[candidate_idx * metric_count] : nullptr;
+        for (int c = 0; c < metric_count; ++c) {
+            const double w = objective_weights[c];
+            if (w == 0.0) continue;
+            double v = roster_metric_sums[c];
+            if (cand_sums) v += cand_sums[c];
+            const double mean = v / double(total_provider_count);
+            score += w * normalize_metric(mean, c);
+        }
+        return score;
+    }
 
     double haversine_rad(double lat1, double lon1, double lat2, double lon2) const {
         const double phi1 = lat1 * M_PI / 180.0;
@@ -242,7 +328,10 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
                      const double* provider_lat, const double* provider_lon,
                      const int* provider_entity, const int* provider_specialty,
                      const int* cell_county, const int* cell_specialty,
-                     const double* cell_radius_rad) {
+                     const double* cell_radius_rad,
+                     int metric_count,
+                     const double* entity_metric_sums,
+                     const double* metric_min, const double* metric_max) {
     if (member_count <= 0 || cell_count <= 0) return nullptr;
 
     auto* e = new EngineImpl();
@@ -419,6 +508,20 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
     e->in_roster.assign(e->entity_count, false);
     e->aside.assign(e->entity_count, false);
 
+    // Weighted-objective state
+    e->metric_count = (metric_count > 0 && entity_metric_sums && metric_min && metric_max)
+                      ? metric_count : 0;
+    if (e->metric_count > 0) {
+        e->entity_metric_sums.assign(entity_metric_sums,
+                                    entity_metric_sums + e->entity_count * e->metric_count);
+        e->metric_min.assign(metric_min, metric_min + e->metric_count);
+        e->metric_max.assign(metric_max, metric_max + e->metric_count);
+    }
+    e->roster_metric_sums.assign(e->metric_count, 0.0);
+    e->objective_weights.assign(e->metric_count, 0.0);
+    e->roster_provider_count = 0;
+    e->distance_weight = 0.0;
+
     // Distance state init (empty roster → all INF)
     e->m1n.assign(e->member_count * e->specialty_count, e->max_distance);
     e->cell_distance.assign(e->cell_count, e->max_distance);
@@ -484,6 +587,7 @@ void engine_add(Engine* e, int entity_idx) {
     if (p->aside[entity_idx]) return;
     if (p->in_roster[entity_idx]) return;  // already in roster — no-op
     p->in_roster[entity_idx] = true;
+    p->roster_add_metric(entity_idx);
 
     // Incremental distance update
     std::set<int> specs;
@@ -508,13 +612,34 @@ void engine_remove(Engine* e, int entity_idx) {
     if (entity_idx < 0 || entity_idx >= p->entity_count) return;
     if (!p->in_roster[entity_idx]) return;
     p->in_roster[entity_idx] = false;
+    p->roster_remove_metric(entity_idx);
     p->recompute_distance_state();
 }
 
 void engine_clear_roster(Engine* e) {
     auto* p = (EngineImpl*)e;
     std::fill(p->in_roster.begin(), p->in_roster.end(), false);
+    p->roster_reset_metric();
     p->recompute_distance_state();
+}
+
+void engine_set_objective(Engine* e, const double* weights, double distance_weight) {
+    auto* p = (EngineImpl*)e;
+    if (weights && p->metric_count > 0) {
+        for (int c = 0; c < p->metric_count; ++c) p->objective_weights[c] = weights[c];
+    }
+    p->distance_weight = distance_weight;
+}
+
+double engine_score_weighted(Engine* e) {
+    auto* p = (EngineImpl*)e;
+    return p->score_weighted_impl(-1);
+}
+
+double engine_score_weighted_candidate(Engine* e, int entity_idx) {
+    auto* p = (EngineImpl*)e;
+    if (entity_idx < 0 || entity_idx >= p->entity_count) return engine_score_weighted(e);
+    return p->score_weighted_impl(entity_idx);
 }
 
 void engine_set_aside(Engine* e, int entity_idx, int aside) {
@@ -524,6 +649,7 @@ void engine_set_aside(Engine* e, int entity_idx, int aside) {
     p->aside[entity_idx] = (aside != 0);
     if (p->aside[entity_idx] && p->in_roster[entity_idx]) {
         p->in_roster[entity_idx] = false;
+        p->roster_remove_metric(entity_idx);
         p->recompute_distance_state();
     } else if (!p->aside[entity_idx] && was_aside) {
         // Restored — the entity is back in the candidate pool but NOT in the

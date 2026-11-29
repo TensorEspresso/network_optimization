@@ -166,8 +166,12 @@ def weighted_score(
 
     Access gets the remainder weight: 1.0 - distance_weight - sum(weights).
     Each weighted column is normalized to 0-100 by its pool min/max. If the
-    roster is empty, the score is 0. This is the single objective definition —
-    the native path calls it with the native access and distance scores.
+    roster is empty, the score is 0.
+
+    This is the numpy PARITY REFERENCE — the native C++ engine owns the
+    authoritative weighted formula (engine_set_objective /
+    engine_score_weighted / engine_score_weighted_candidate). This function
+    exists for tests only; parity is verified in tests/test_native_parity.py.
     """
     if roster.empty:
         return 0.0

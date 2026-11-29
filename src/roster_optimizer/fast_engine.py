@@ -55,6 +55,7 @@ def _load_lib():
             ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
             ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
             ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
         ]
         lib.engine_free.argtypes = [ctypes.c_void_p]
         lib.engine_entity_count.restype = ctypes.c_int
@@ -77,6 +78,11 @@ def _load_lib():
         lib.engine_remove.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.engine_clear_roster.argtypes = [ctypes.c_void_p]
         lib.engine_set_aside.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+        lib.engine_set_objective.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_double]
+        lib.engine_score_weighted.restype = ctypes.c_double
+        lib.engine_score_weighted.argtypes = [ctypes.c_void_p]
+        lib.engine_score_weighted_candidate.restype = ctypes.c_double
+        lib.engine_score_weighted_candidate.argtypes = [ctypes.c_void_p, ctypes.c_int]
         _LIB_CACHE[lib_path] = lib
     return _LIB_CACHE[lib_path]
 
@@ -84,10 +90,15 @@ def _load_lib():
 class NativeEngine:
     """Coverage engine wrapper mirroring access_score() semantics."""
 
-    def __init__(self, members: pd.DataFrame, pool: pd.DataFrame, thresholds: dict):
+    def __init__(self, members: pd.DataFrame, pool: pd.DataFrame, thresholds: dict,
+                 metrics: list[str] | None = None):
         self.members = members.reset_index(drop=True)
         self.pool = pool.reset_index(drop=True)
+        self.pool["entity"] = self.pool["entity"].astype(str).str.lower()
         self.thresholds = thresholds
+
+        # Weighted objective: track pool numeric columns (minus identity/geo).
+        self._requested_metrics = metrics
 
         # -- canonical county index (from thresholds, intersected with members) --
         counties = sorted({
@@ -114,6 +125,26 @@ class NativeEngine:
         entities = sorted({e.lower() for e in self.pool["entity"].unique()})
         self._entity_index = {e: i for i, e in enumerate(entities)}
         self._entity_list = entities
+
+        # -- weighted objective: per-entity metric sums + pool min/max --
+        numeric = [c for c in self.pool.columns
+                   if pd.api.types.is_numeric_dtype(self.pool[c])
+                   and c not in {"id", "lat", "lon"}]
+        self._metric_columns = sorted(
+            set(self._requested_metrics) if self._requested_metrics is not None else numeric)
+        n_metric = len(self._metric_columns)
+        if n_metric:
+            grouped = self.pool.groupby("entity", sort=False)[self._metric_columns].sum()
+            self._entity_metric_sums = np.zeros((len(self._entity_list), n_metric), dtype=np.float64)
+            for i, ent in enumerate(self._entity_list):
+                if ent in grouped.index:
+                    self._entity_metric_sums[i] = grouped.loc[ent].values.astype(np.float64)
+            self._metric_min = self.pool[self._metric_columns].min().values.astype(np.float64)
+            self._metric_max = self.pool[self._metric_columns].max().values.astype(np.float64)
+        else:
+            self._entity_metric_sums = np.zeros((len(self._entity_list), 0), dtype=np.float64)
+            self._metric_min = np.zeros(0, dtype=np.float64)
+            self._metric_max = np.zeros(0, dtype=np.float64)
 
         # -- cells (county, specialty) with radius --
         self._cells: list[tuple[int, int, float]] = []
@@ -159,6 +190,7 @@ class NativeEngine:
 
         # Build the native engine
         lib = _load_lib()
+        metric_flat = np.ascontiguousarray(self._entity_metric_sums, dtype=np.float64)
         self._handle = lib.engine_build(
             len(self._member_lat), len(self._provider_lat), len(self._cells),
             self._member_lat.ctypes.data, self._member_lon.ctypes.data,
@@ -167,12 +199,18 @@ class NativeEngine:
             self._provider_entity.ctypes.data, self._provider_specialty.ctypes.data,
             self._cell_county.ctypes.data, self._cell_specialty.ctypes.data,
             self._cell_radius.ctypes.data,
+            len(self._metric_columns),
+            metric_flat.ctypes.data if len(self._metric_columns) else None,
+            self._metric_min.ctypes.data if len(self._metric_columns) else None,
+            self._metric_max.ctypes.data if len(self._metric_columns) else None,
         )
         if not self._handle:
             raise RuntimeError("engine_build() failed")
 
         self._in_roster: set[int] = set()
         self._aside: set[int] = set()
+        self._objective_weights_cache: dict | None = None
+        self._distance_weight_cache: float | None = None
 
     # -- diagnostics --
     def __repr__(self) -> str:
@@ -228,6 +266,51 @@ class NativeEngine:
     def delta_distance_candidate(self, entity: str) -> float:
         """Normalized distance-score delta of adding `entity` to the current roster."""
         return self.distance_score_candidate(entity) - self.distance_score()
+
+    # -- weighted objective (single definition, engine-owned) --
+    @property
+    def metric_columns(self) -> list[str]:
+        return list(self._metric_columns)
+
+    @property
+    def objective_weights(self) -> dict:
+        return dict(self._objective_weights_cache or {})
+
+    @property
+    def distance_weight(self) -> float:
+        return self._distance_weight_cache or 0.0
+
+    def set_objective(self, weights: dict | None = None, distance_weight: float = 0.0) -> None:
+        """Set the session objective spec (O(len(metrics)), no recompute)."""
+        weights = weights or {}
+        arr = np.zeros(len(self._metric_columns), dtype=np.float64)
+        for i, col in enumerate(self._metric_columns):
+            arr[i] = float(weights.get(col, 0.0) or 0.0)
+        lib = _load_lib()
+        lib.engine_set_objective(
+            self._handle,
+            arr.ctypes.data if len(self._metric_columns) else None,
+            float(distance_weight),
+        )
+        self._objective_weights_cache = dict(weights)
+        self._distance_weight_cache = float(distance_weight)
+
+    def weighted_score(self) -> float:
+        """Full weighted score of the current roster (engine-owned formula)."""
+        lib = _load_lib()
+        return float(lib.engine_score_weighted(self._handle))
+
+    def weighted_score_candidate(self, entity: str) -> float:
+        """Weighted score if `entity` were added (same fallback as coverage)."""
+        idx = self._entity_index.get(entity.lower())
+        if idx is None or idx in self._aside:
+            return self.weighted_score()
+        lib = _load_lib()
+        return float(lib.engine_score_weighted_candidate(self._handle, idx))
+
+    def delta_weighted_candidate(self, entity: str) -> float:
+        """Weighted-score delta of adding `entity` to the current roster."""
+        return self.weighted_score_candidate(entity) - self.weighted_score()
 
     # -- roster management --
     def add(self, entity: str) -> bool:

@@ -3,9 +3,9 @@
 Phase 1: Greedy additions — add entities one at a time, picking the best scorer.
 Phase 2: Swap refinement — swap one roster entity for one outside entity.
 
-Single scoring path: the native C++ engine (precomputed per-entity coverage
-bitsets; scoring is a few microseconds per candidate). The numpy reference
-in scoring.py exists only for tests — it is not a scoring path.
+Single scoring path: the native C++ engine, which owns the full weighted
+objective (access + distance + metric columns). The numpy reference in
+scoring.py exists only for tests — it is not a scoring path.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from .config import OptimizerConfig
-from .scoring import weighted_score
 from .fast_engine import NativeEngine
 
 
@@ -30,29 +29,23 @@ class NativeScorer:
     def score(self) -> float:
         return self.engine.score()
 
-    def candidate_score(self, entity: str) -> float:
-        return self.engine.score_candidate(entity)
+    def set_objective(self, weights: dict | None, distance_weight: float) -> None:
+        self.engine.set_objective(weights, distance_weight)
 
-    def swap_score(self, outsider: str, insider: str) -> float:
+    def weighted_score(self) -> float:
+        return self.engine.weighted_score()
+
+    def weighted_score_candidate(self, entity: str) -> float:
+        return self.engine.weighted_score_candidate(entity)
+
+    def swap_weighted_score(self, outsider: str, insider: str) -> float:
         self.engine.remove(insider)
         try:
             self.engine.add(outsider)
-            return self.engine.score()
+            return self.engine.weighted_score()
         finally:
             self.engine.remove(outsider)
             self.engine.add(insider)
-
-    def swap_distance_score(self, outsider: str, insider: str) -> float:
-        self.engine.remove(insider)
-        try:
-            self.engine.add(outsider)
-            return self.engine.distance_score()
-        finally:
-            self.engine.remove(outsider)
-            self.engine.add(insider)
-
-    def is_in_roster(self, entity: str) -> bool:
-        return self.engine.is_in_roster(entity)
 
     def is_aside(self, entity: str) -> bool:
         return self.engine.is_aside(entity)
@@ -72,8 +65,6 @@ class NativeScorer:
     def distance_score(self) -> float:
         return self.engine.distance_score()
 
-    def distance_score_candidate(self, entity: str) -> float:
-        return self.engine.distance_score_candidate(entity)
 
 
 @dataclass
@@ -121,10 +112,9 @@ class RosterOptimizer:
         all_entities = set(pool["entity"].dropna().str.lower().unique())
         self.outside_entities = all_entities - self.roster_entities
 
-        # Pre-compute pool stats for weighted metrics
-        self.pool_stats = self._build_pool_stats(self.config.metric_weights, pool)
-
-        # Pre-sync the native engine with the Python-side roster
+        # Set the engine's session objective spec from the config, then
+        # pre-sync the native engine with the Python-side roster
+        self.native.set_objective(self.config.metric_weights, self.config.distance_weight)
         for entity in sorted(self.roster_entities):
             if not self.native.is_aside(entity):
                 self.native.add(entity)
@@ -138,33 +128,12 @@ class RosterOptimizer:
         return self._score()
 
     # ------------------------------------------------------------------
-    # Bookkeeping
-    # ------------------------------------------------------------------
-
-    def _build_pool_stats(
-        self,
-        weights: dict[str, float],
-        pool: pd.DataFrame,
-    ) -> dict[str, dict[str, float]]:
-        """Pre-compute min/max for weighted metric columns."""
-        stats: dict[str, dict[str, float]] = {}
-        for col in weights:
-            if col in pool.columns:
-                stats[col] = {"min": pool[col].min(), "max": pool[col].max()}
-        return stats
-
-    # ------------------------------------------------------------------
     # Scoring
     # ------------------------------------------------------------------
 
     def _score(self) -> float:
-        """Weighted score of the current roster (single objective definition)."""
-        return weighted_score(
-            self.native.score(), self.roster,
-            self.config.metric_weights, self.pool_stats,
-            distance=self.native.distance_score(),
-            distance_weight=self.config.distance_weight,
-        )
+        """Weighted score of the current roster (engine-owned formula)."""
+        return self.native.weighted_score()
 
     def _access(self) -> float:
         """Native coverage score (0-100) for the current roster."""
@@ -208,17 +177,7 @@ class RosterOptimizer:
         for entity in self.outside_entities:
             if self.native.is_aside(entity):
                 continue
-            entity_df = self.pool[self.pool["entity"] == entity]
-            parts = [self.roster] if len(self.roster) else []
-            parts.append(entity_df)
-            roster_df = pd.concat(parts, ignore_index=True)
-            cand_score = weighted_score(
-                self.native.candidate_score(entity), roster_df,
-                self.config.metric_weights, self.pool_stats,
-                distance=self.native.distance_score_candidate(entity),
-                distance_weight=self.config.distance_weight,
-            )
-            delta = cand_score - current_weighted
+            delta = self.native.weighted_score_candidate(entity) - current_weighted
             if delta > 0:
                 scored.append((entity, delta))
         scored.sort(key=lambda x: x[1], reverse=True)
@@ -226,15 +185,7 @@ class RosterOptimizer:
 
     def _eval_swap(self, outsider: str, insider: str) -> float:
         """Weighted score after swapping outsider in for insider (no commit)."""
-        roster_df = self.roster[self.roster["entity"] != insider]
-        outsider_df = self.pool[self.pool["entity"] == outsider]
-        roster_df = pd.concat([roster_df, outsider_df], ignore_index=True)
-        return weighted_score(
-            self.native.swap_score(outsider, insider), roster_df,
-            self.config.metric_weights, self.pool_stats,
-            distance=self.native.swap_distance_score(outsider, insider),
-            distance_weight=self.config.distance_weight,
-        )
+        return self.native.swap_weighted_score(outsider, insider)
 
     # ------------------------------------------------------------------
     # Phases

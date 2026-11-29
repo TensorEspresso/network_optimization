@@ -19,7 +19,7 @@ Two-phase local search on the native C++ engine:
 
 - **Native C++ engine** (only path): precomputed per-entity coverage bitsets — scoring is a few microseconds per candidate. `engine/native/` builds `libengine.dylib` via CMake; Python talks to it through `fast_engine.py` (ctypes).
 
-A pure-numpy reference implementation lives in `scoring.py` (`access_score` / `compute_coverage`) — it shares no code with the native engine and is used by the parity test and the demo for ground truth. Same semantics, so it is a correct oracle, not a second path.
+The native engine owns the **full weighted objective** — coverage, distance, and weighted metric columns — as a single formula in C++ (`engine_set_objective` / `engine_score_weighted` / `engine_score_weighted_candidate`). A pure-numpy reference implementation lives in `scoring.py` (`access_score` / `compute_coverage` / `weighted_score`) — it shares no code with the native engine and is used by the parity test and the demo for ground truth. Same semantics, so it is a correct oracle, not a second path.
 
 ### Interactive set-aside
 
@@ -134,15 +134,19 @@ from the table at load time.
 
 Binary coverage: member has access if **any** provider of matching specialty is within the distance threshold.
 
-**Objectives** — the weighted objective is: `access` (coverage), `distance` (county-scoped mean
+**Objectives** — the weighted objective is owned by the native engine: `access` (coverage), `distance` (county-scoped mean
 distance) and any column metric (`efficiency`, `effectiveness`, …). Access gets the remainder
 weight: `1.0 - distance - sum(column weights)`. The `distance` objective — per (county, specialty)
 cell: mean distance of county members to the nearest roster provider of that specialty, mean
 across scored cells, normalized across all singleton rosters (computed once at engine build),
 inverted — is enabled via `--distance-weight` on the CLI or the Objectives panel in the web UI
 (toggle + slider per objective; access always gets the remainder). Column metrics are normalized
-to 0-100 using pool min/max, then combined as a weighted sum. The `weights` table stores the
-build-time default (sum < 1.0); the UI keeps the active session weights in memory.
+to 0-100 using pool min/max — per-entity sums and pool min/max are build-time data; the session
+weights are set via `engine_set_objective` (O(1), no recompute). The engine maintains running
+roster metric sums incrementally on add/remove, so a candidate evaluation is a single native
+call (~0.1 ms). The `weights` table stores the build-time default (sum < 1.0); the UI keeps the
+active session weights in memory. The numpy reference (`weighted_score()` in `scoring.py`) is
+kept for parity testing only.
 
 ### Precursor — the dataset (footnote)
 
@@ -217,7 +221,7 @@ roster_optimization/
 │   ├── config.py              # OptimizerConfig dataclass + validation
 │   ├── schema.py              # SQLite schema + DDL (entities/providers/members/cells/weights/roster/runs)
 │   ├── database.py            # SQLite loader — the canonical tuple
-│   ├── scoring.py             # numpy reference coverage + distance + access + weighted combine
+│   ├── scoring.py             # numpy reference — parity oracle (not a scoring path)
 │   ├── search.py              # Two-phase local search (native engine only)
 │   ├── fast_engine.py         # ctypes bridge to the native C++ engine
 │   ├── web_app.py             # Stdlib single-page web UI (state, set-aside, optimize)

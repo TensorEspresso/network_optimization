@@ -994,7 +994,8 @@ BODY = """<body>
   <div class="note">
     <div class="n-kicker">Parity rule</div>
     <p>The native engine matches the reference to <b>0.0005 percentage points</b> of absolute score — same haversine math,
-    floating-point noise only. Proven every CI run by <code>tests/test_native_parity.py</code>.</p>
+    floating-point noise only. The full weighted objective (access + distance + metric columns) matches to
+    <b>0.0002 percentage points</b>. Proven every CI run by <code>tests/test_native_parity.py</code>.</p>
   </div>
 </section>
 """
@@ -1025,7 +1026,9 @@ BODY += """
     distance objective — per (county, specialty) cell: mean distance of county members to the nearest roster provider of
     that specialty, mean across cells, normalized across all singleton rosters (computed once at engine build), inverted
     0–100 — is enabled with <code>--distance-weight</code> on the CLI or the Objectives panel in the web UI. With no weights,
-    the score is pure access — mean per-cell coverage × 100.</p>
+    the score is pure access — mean per-cell coverage × 100. The entire formula is owned by the native engine —
+    <code>engine_set_objective</code> sets the session weights; <code>engine_score_weighted</code> and
+    <code>engine_score_weighted_candidate</code> compute it.</p>
   </div>
 </section>
 
@@ -1124,20 +1127,22 @@ BODY += """
   <h2>Numbers, not adjectives</h2>
   <div class="perf-grid">
     <div class="p"><div class="n">0.17<small>s</small></div><div class="l">Phase 1 · native</div></div>
-    <div class="p"><div class="n">3.8<small>s</small></div><div class="l">Phase 1 + 2 · native</div></div>
-    <div class="p"><div class="n">0.0005<small>pt</small></div><div class="l">native vs numpy reference parity</div></div>
-    <div class="p"><div class="n">0.0000<small>pt</small></div><div class="l">distance objective parity — native vs numpy</div></div>
-    <div class="p"><div class="n">~0.06<small>s</small></div><div class="l">per full-pool eval — numpy reference</div></div>
-    <div class="p"><div class="n">0.1<small>ms</small></div><div class="l">per score — native</div></div>
-    <div class="p"><div class="n">0.6<small>s</small></div><div class="l">Typical web-UI optimize</div></div>
-    <div class="p"><div class="n">~0.07<small>s</small></div><div class="l">Native engine build</div></div>
+    <div class="p"><div class="n">0.042<small>s</small></div><div class="l">web-UI /api/state — full re-render</div></div>
+    <div class="p"><div class="n">0.107<small>ms</small></div><div class="l">weighted candidate — native (vs ~1.1 ms Python)</div></div>
+    <div class="p"><div class="n">0.0005<small>pt</small></div><div class="l">coverage parity — native vs numpy</div></div>
+    <div class="p"><div class="n">0.0002<small>pt</small></div><div class="l">weighted objective parity — native vs numpy</div></div>
+    <div class="p"><div class="n">~0.07<small>s</small></div><div class="l">per full-pool eval — numpy reference</div></div>
+    <div class="p"><div class="n">0.16<small>s</small></div><div class="l">Native engine build (+ metric precompute)</div></div>
     <div class="p"><div class="n">33</div><div class="l">cells · 1,601 providers · 1,000 members</div></div>
     <div class="p"><div class="n">0.2<small>s</small></div><div class="l">full CLI run — --quick (native)</div></div>
   </div>
   <div class="note">
-    <div class="n-kicker">The one perf trap that matters</div>
-    <p>The native path skips DataFrame construction entirely when no weights are configured — the weighted objective is the
-    one place the Python side does real work per round. That single change took a full CLI run from ~12.8 s to ~3.8 s.</p>
+    <div class="n-kicker">The one perf trap that mattered — now closed</div>
+    <p>The weighted objective — column metrics combined with coverage and distance — was the one piece that stayed in Python:
+    a pandas concat per candidate (~1.1 ms each, ~165 ms per full pool). It is now a single native call
+    (<code>engine_score_weighted_candidate</code>, ~0.11 ms, ~16 ms per full pool): the engine tracks per-entity metric sums
+    at build time, running roster totals incrementally on add/remove, and the session weights via <code>engine_set_objective</code>
+    (O(1), no recompute). The numpy <code>weighted_score()</code> in <code>scoring.py</code> is kept as the parity reference only.</p>
   </div>
 </section>
 
@@ -1147,8 +1152,8 @@ BODY += """
   <pre class="cmdline">roster_optimization/
 ├── src/roster_optimizer/      <span class="c"># the app</span>
 │   ├── main.py                 <span class="c"># CLI entry — args → run</span>
-│   ├── search.py               <span class="c"># two-phase local search + score tracking</span>
-│   ├── scoring.py              <span class="c"># numpy reference coverage + access</span>
+│   ├── search.py               <span class="c"># two-phase local search — native weighted formula</span>
+│   ├── scoring.py              <span class="c"># numpy reference — parity oracle</span>
 │   ├── fast_engine.py          <span class="c"># ctypes bridge → libengine (native)</span>
 │   ├── schema.py               <span class="c"># DB schema (8 tables, 4 indices)</span>
 │   ├── database.py             <span class="c"># load_all — canonical tuples</span>

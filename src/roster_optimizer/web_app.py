@@ -5,7 +5,8 @@ guarded by a lock; every mutating endpoint is serialized through the lock so
 the interactive "set aside" flow is race-free.
 
 State sources:
-  - native engine          (authoritative for coverage / score)
+  - native engine          (authoritative for the full weighted formula:
+                            coverage, distance, and weighted metric columns)
   - Python entity registry (names, provider counts, specialties)
 """
 
@@ -23,7 +24,6 @@ import pandas as pd
 from .fast_engine import NativeEngine
 from .search import RosterOptimizer
 from .config import OptimizerConfig
-from .scoring import weighted_score
 
 HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -566,6 +566,7 @@ class _State:
         self.weights = dict(weights or {})
         self.distance_weight = float(distance_weight)
         self.engine = NativeEngine(members, self.pool, thresholds)
+        self.engine.set_objective(self.weights, self.distance_weight)
         # Seed the live roster (from the database) into the engine
         if initial_roster is not None and len(initial_roster) > 0:
             for entity in initial_roster["entity"].astype(str).str.lower().unique():
@@ -590,42 +591,17 @@ class _State:
         )
         return optimizer
 
-    def _pool_stats(self):
-        stats: dict[str, dict[str, float]] = {}
-        for col in self.weights:
-            if col in self.pool.columns:
-                stats[col] = {"min": float(self.pool[col].min()), "max": float(self.pool[col].max())}
-        return stats
-
-    def roster_dataframe(self):
-        roster_entities = self.engine.roster_entities()
-        if not roster_entities:
-            return pd.DataFrame(columns=self.pool.columns)
-        return self.pool[self.pool["entity"].isin(roster_entities)].copy()
-
     def state_json(self, log=""):
         stats = self.engine.entity_stats()
         current = self.engine.score()
         cur_distance = self.engine.distance_score()
-        pool_stats = self._pool_stats()
-        roster_df = self.roster_dataframe()
-        current_weighted = weighted_score(
-            current, roster_df, self.weights, pool_stats,
-            distance=cur_distance, distance_weight=self.distance_weight,
-        )
+        current_weighted = self.engine.weighted_score()
         rows = []
         for entity in self.engine.entity_list:
             st = stats.get(entity, {"providers": 0, "specialties": []})
             delta = None
             if not self.engine.is_aside(entity) and not self.engine.is_in_roster(entity):
-                entity_df = self.pool[self.pool["entity"] == entity]
-                cand_df = pd.concat([roster_df, entity_df], ignore_index=True)
-                cand_weighted = weighted_score(
-                    self.engine.score_candidate(entity), cand_df, self.weights, pool_stats,
-                    distance=self.engine.distance_score_candidate(entity),
-                    distance_weight=self.distance_weight,
-                )
-                delta = cand_weighted - current_weighted
+                delta = self.engine.weighted_score_candidate(entity) - current_weighted
             rows.append({
                 "entity": entity,
                 "providers": st["providers"],
@@ -774,6 +750,7 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                     return
                 state.weights = columns
                 state.distance_weight = distance_w
+                state.engine.set_objective(columns, distance_w)
                 self._send_json(200, state.state_json(log="Objectives updated"))
                 return
             if path == "/api/optimize":

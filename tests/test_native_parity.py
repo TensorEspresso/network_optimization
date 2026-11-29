@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Parity test: native C++ engine vs pure-numpy reference (access_score).
+"""Parity test: native C++ engine vs pure-numpy reference.
 
 Builds the synthetic dataset, adds the same entity set to both paths, and
-compares scores. Expected difference: < 0.5 percentage points absolute
-(same haversine math, fp noise only).
+compares coverage, distance, and the full weighted objective (the engine owns
+the weighted formula authoritatively; scoring.weighted_score() is the parity
+reference). Expected difference: < 0.5 percentage points absolute (same
+haversine math, fp noise only).
 """
 
 import subprocess
@@ -81,16 +83,48 @@ def _run(repo: Path, db: Path) -> int:
     native_dist_delta = eng.delta_distance_candidate(cand)
     print(f"Native distance delta for {cand!r}: {native_dist_delta:+.4f} points")
 
-    # ── weighted composition sanity: native inputs → weighted score ──
-    ref_weighted = weighted_score(
-        native_score, net, {"efficiency": 0.15, "effectiveness": 0.15},
-        {"efficiency": {"min": pool["efficiency"].min(), "max": pool["efficiency"].max()},
-         "effectiveness": {"min": pool["effectiveness"].min(), "max": pool["effectiveness"].max()}},
+    # ── weighted objective parity: native (engine-owned) vs numpy reference ──
+    weights = {"efficiency": 0.15, "effectiveness": 0.15}
+    eng.set_objective(weights, distance_weight=0.3)
+    native_weighted = eng.weighted_score()
+
+    pool_stats = {
+        c: {"min": float(pool[c].min()), "max": float(pool[c].max())}
+        for c in weights
+    }
+    ref_weighted_ref_inputs = weighted_score(
+        reference_score, net, weights, pool_stats,
+        distance=reference_dist, distance_weight=0.3,
+    )
+    native_weighted_for_native_inputs = weighted_score(
+        native_score, net, weights, pool_stats,
         distance=native_dist, distance_weight=0.3,
     )
-    print(f"Weighted score (distance 0.3): {ref_weighted:.4f}%")
+    print(f"Native weighted:  {native_weighted:.4f}%")
+    print(f"Ref weighted (ref inputs): {ref_weighted_ref_inputs:.4f}%")
+    print(f"Ref weighted (native inputs): {native_weighted_for_native_inputs:.4f}%")
+    wdiff_ref = abs(native_weighted - ref_weighted_ref_inputs)
+    wdiff_native = abs(native_weighted - native_weighted_for_native_inputs)
+    print(f"Weighted parity (vs ref inputs):   {wdiff_ref:.4f} percentage points")
+    print(f"Weighted parity (vs native inputs): {wdiff_native:.4f} percentage points")
 
-    passed = diff < 0.5 and native_delta > 0 and dist_diff < 0.5 and native_dist_delta >= -0.5
+    # Weighted candidate parity: native vs numpy reference on the same candidate
+    remaining_before = [e for e in entity_names if e not in set(picks)]
+    cand = remaining_before[0]
+    native_cand = eng.weighted_score_candidate(cand)
+    cand_df = pd.concat([net, pool[pool["entity"] == cand]], ignore_index=True)
+    ref_cand = weighted_score(
+        access_score(members, thresholds, cand_df), cand_df,
+        weights, pool_stats,
+        distance=distance_score(members, pool, thresholds, cand_df),
+        distance_weight=0.3,
+    )
+    cand_diff = abs(native_cand - ref_cand)
+    print(f"Candidate weighted: native {native_cand:.4f}%  ref {ref_cand:.4f}%  diff {cand_diff:.4f} pt")
+
+    passed = (diff < 0.5 and native_delta > 0 and dist_diff < 0.5
+              and native_dist_delta >= -0.5
+              and wdiff_ref < 0.5 and wdiff_native < 0.5 and cand_diff < 0.5)
     print("PASS" if passed else "FAIL")
     return 0 if passed else 1
 

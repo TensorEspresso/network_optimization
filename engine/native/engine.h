@@ -7,6 +7,13 @@
 // Candidate scoring = same with candidate OR'd / min'd in.
 // Set-aside entities are skipped.
 //
+// Weighted objective: the engine owns the full weighted formula.
+//   Access (remainder weight) + distance (distance_weight) + weighted
+//   metric columns (normalized to 0-100 across pool min/max).
+//   Weights and distance_weight are session state (engine_set_objective).
+//   Per-entity metric sums + pool min/max are build-time data.
+//   Running roster metric sums are maintained incrementally on add/remove.
+//
 // Distances: haversine, Earth radius 3958.8 mi (matches the Python reference).
 
 #pragma once
@@ -26,6 +33,9 @@ typedef struct Engine Engine;
 //   cell_county:            [cell_count] ints (county index)
 //   cell_specialty:         [cell_count] ints (specialty index; -1 = unknown)
 //   cell_radius_rad:        [cell_count] doubles (radius in radians)
+//   metric_count:           number of weighted metric columns (0 = none)
+//   entity_metric_sums:     [entity_count * metric_count] flat per-entity sums
+//   metric_min/metric_max:  [metric_count] pool min/max
 // Returns nullptr on error.
 Engine* engine_build(int member_count, int provider_count, int cell_count,
                      const double* member_lat, const double* member_lon,
@@ -33,7 +43,10 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
                      const double* provider_lat, const double* provider_lon,
                      const int* provider_entity, const int* provider_specialty,
                      const int* cell_county, const int* cell_specialty,
-                     const double* cell_radius_rad);
+                     const double* cell_radius_rad,
+                     int metric_count,
+                     const double* entity_metric_sums,
+                     const double* metric_min, const double* metric_max);
 
 void engine_free(Engine* e);
 
@@ -66,6 +79,19 @@ void engine_add(Engine* e, int entity_idx);
 void engine_remove(Engine* e, int entity_idx);
 void engine_clear_roster(Engine* e);
 void engine_set_aside(Engine* e, int entity_idx, int aside);
+
+// Set the session objective spec (weights per tracked metric column,
+// distance_weight). weights may be nullptr (all-zero weights). O(metric_count).
+void engine_set_objective(Engine* e, const double* weights, double distance_weight);
+
+// Full weighted score of the current roster (single objective definition):
+//   access (remainder) + distance (distance_weight) + weighted metric means.
+// Empty roster → 0.0. Matches the numpy reference weighted_score().
+double engine_score_weighted(Engine* e);
+
+// Weighted score if entity_idx were added (same fallback semantics as
+// engine_score_candidate).
+double engine_score_weighted_candidate(Engine* e, int entity_idx);
 
 #ifdef __cplusplus
 }
