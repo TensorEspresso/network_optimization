@@ -1,6 +1,6 @@
 # Roster Optimizer — Consolidated Plan
 
-**Date:** November 29, 2026 · **Status:** Phase 0 done; roster model locked (2026-11-29). Roster → networks → collective optimizer is the locked product direction.
+**Date:** November 29, 2026 · **Status:** Phase 0 done; roster model built through the payer-master roster page + split views + Healthcare Universe (2026-11-29). Roster → networks → collective optimizer is the locked product direction.
 
 This document consolidates and supersedes the earlier plans:
 - `docs/PLAN_sqlite-national-scale.md` (superseded — its Phase 0 done, Phases 1–3 folded in below)
@@ -42,14 +42,22 @@ Success metric = **Σ over networks of (network weight × score)** − costs.
 Per-network objectives are evidence (breakdowns), not the optimized quantity.
 
 ### 1.4 Healthcare Universe
-The ecosystem umbrella: all payers × LOBs × networks. Not built yet — the roster and
-networks (above) are the foundation.
+The ecosystem umbrella: all payers × LOBs × networks. Built (2026-11-29) as the
+available-entity universe — every entity the payer could contract, under the current
+demo scope — as a read-only roll-up + table with an **Add** button per row. There are
+no LOBs on this page by design (LOBs are contract-level; they live on the roster).
+Adding an entity contracts it to the payer roster (tags it `commercial`, the one LOB
+this demo serves) and mirrors it into the live working roster. The ecosystem umbrella
+(all payers × LOBs × networks) is still Phase 5 — the universe page is the first
+concrete piece.
 
 ### 1.5 The UI (sidebar)
-Left sidebar, five sections — Roster (default) · Networks (planned) · Optimization ·
-Healthcare Universe (planned) · Documentation. Roster/Optimization tools become
-**network-scoped** as the model lands: each network is a definition plus its derived
-entity selection.
+Left sidebar, five sections — **Roster** (default — payer-level master) · **Networks**
+(network definition — geography picker + counties × specialties × radius selection) ·
+**Optimization** (headline cards + objectives + roster & recommendations + plan) ·
+**Healthcare Universe** (full available universe + Add-to-roster) · **Documentation**.
+All five are built. They become **network-scoped** as the model lands (Phase 5): each
+network is a definition plus its derived entity selection.
 
 ---
 
@@ -62,6 +70,11 @@ entity selection.
   preferred when marginal benefit is comparable; the extension rule is the optimizer's
   distinguishing feature.
 - **Per-network breakdowns are evidence**, not the optimized quantity.
+- **Built 2026-11-29:** the roster table is the payer's contracted set (LOB tags in
+  `entities.lobs`); the Roster page renders it (roll-up + entity table with LOB badges);
+  split the UI into Roster / Networks / Optimization; the Healthcare Universe page lets
+  the user contract new entities into the roster. Remaining: LOBs-as-network-derivation
+  (Phase 5.2) and the collective optimizer (Phase 5.3).
 
 ### 2.2 Scale / national (locked 2026-11-28)
 - **Target scale:** 1M members × 6–10M providers, stratified ~3,100 counties, ~50–150K entities.
@@ -79,16 +92,23 @@ NPD Practitioner streaming ingest — see Phase 4. Kept synthetic in the meantim
 
 ## 3. Current state (2026-11-29)
 
-**Built and verified (19 tests, `git log` on main):**
+**Built and verified (20 tests, `git log` on main):**
 - CLI + web UI (`--web`), native C++ bitset engine (only production scoring path)
 - SQLite data layer (8 tables) + `--db` flag; synthetic nationwide dataset as dev precursor
 - **Geography picker**: SE-Michigan (3 counties) / Michigan (22 counties, default) / Nationwide (disabled — Phase 1 pending)
 - **Selection panel**: counties × specialties × dataset-radii-or-global-radius-override — pure filter over (pool, members, thresholds); engine rebuilds over the narrowed dataset; roster + set-asides carried over
+- **Payer roster (Phase 5.5)**: `entities.lobs` JSON set tags (schema v2); the roster table (session `default`) is the payer's contracted set; the Roster page renders it (roll-up + LOB badges); `load_payer_roster` + `build_database.py --lobs`
+- **Split views**: Roster (payer master) / Networks (definition — geography + selection) / Optimization (cards + objectives + roster & recommendations + plan)
+- **Healthcare Universe**: the full available entity set under the current demo scope — roll-up + table + **Add** button per row (contracts to the roster, tags `commercial`); distinct from the contracted roster; no LOBs by design
 - **Sidebar navigation**: Roster · Networks · Optimization · Healthcare Universe · Documentation
 - Nationwide synthetic dataset built: **140,583 providers · 14,000 entities · 80,000 members · 222 counties · 12 states · 2,442 cells** (default run)
 
+**Built — roster model partial:** LOB tags + payer-level roster + split views + universe
+page + Add-to-roster (Phase 5.1/5.5 done; 5.4 partial — Networks is the definition
+view, but networks are not yet derived objects tied to a definition).
+
 **Not built — in order of value:**
-1. **The roster model** — LOB tags (multiple LOBs per entity), Networks as derived definitions + view, roster-level collective optimizer (add/extend/remove, extension economics)
+1. **The roster model** — networks as derived definitions (Phase 5.2), roster-level collective optimizer (add/extend/remove, extension economics — Phase 5.3), Networks + Optimization become network-scoped (Phase 5.4)
 2. **National scale** — engine prune + cache (Phase 1); 1M-member run (Phase 2)
 3. Real NPD ingest (Phase 4 — deferred)
 
@@ -191,8 +211,13 @@ parity gates. Not part of this plan's engine-scale work.
 
 ## 7. What the UI shows today (2026-11-29)
 
-Left sidebar (five sections, see §1.5). Roster (default): geography picker + selection panel
-(counties × specialties × dataset-radii-or-global-radius) + cards + live roster/set-asides/pool
-tables. Optimization: objectives + optimize/clear/undo + recommended plan + status log.
-Networks/Healthcare Universe: honest "planned" placeholders — they become the roster-model
-UI (Phase 5). Documentation: `/docs` explainer page.
+Left sidebar (five sections, §1.5). **Roster** (default): the payer-level master —
+roll-up cards (entities · providers · counties · specialties · LOBs · in-scope count) +
+entity table with LOB badges (providers · specialties · counties). **Networks**: the
+network definition — geography picker + county checkbox grid + specialty pills +
+radius override + Apply/Reset. **Optimization**: headline cards (objective/access/distance/roster)
++ objectives panel + roster & recommendations (live roster / set-asides / all pool with
+add/remove/set-aside + Δ-vs-current) + optimize/clear/undo + recommended plan + status log.
+**Healthcare Universe**: the full available entity set — roll-up cards + entity table,
+an **Add** button per row (contracts to the roster — tags `commercial`), no LOBs by design.
+**Documentation**: `/docs` explainer page.

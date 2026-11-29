@@ -18,8 +18,12 @@ master (LOB badges, provider counts, specialties, counties + a roll-up). **Netwo
 the network definition — geography picker + county/specialty/radius selection (the demo scope
 that scopes the engine rebuild). **Optimization** = headline cards + objectives + roster &
 recommendations panel (live roster / set-asides / all pool with add/remove/set-aside) +
-the recommended plan. The engine seeds the live roster from the roster table at startup;
-the live roster is distinct from the payer roster — it's the optimizer's working set.
+the recommended plan. **Healthcare Universe** = the full available entity set under the current
+demo scope — roll-up + entity table with an **Add** button per row (`POST /api/add_roster`)
+that contracts the entity to the payer roster (tags it `commercial` if unset, inserts the
+roster row, mirrors it into the live engine roster). No LOBs by design. The engine seeds the
+live roster from the roster table at startup; the live roster is distinct from the payer
+roster — it's the optimizer's working set.
 
 ## Setup
 - **Python**: 3.9+ | **Venv**: `.venv/` (pre-created)
