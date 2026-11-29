@@ -1,7 +1,9 @@
 # Network Optimization: Plan & Status
 
+> Historical plan doc (May 27, 2026) — describes the pre-SQLite era. Kept as a record; the live architecture is `README.md` + `docs/PLAN_sqlite-national-scale.md`.
+
 **Date:** May 27, 2026
-**Repo:** TensorEspresso/network_optimization
+**Repo:** TensorEspresso/roster_optimizer
 **Status:** Phase 2-3 complete, Phase 4 in progress
 
 ---
@@ -90,7 +92,7 @@ Binary coverage: member has access if **any** provider of matching specialty is 
 ## Target Structure
 
 ```
-network_optimization/
+roster_optimizer/
 ├── AGENTS.md
 ├── README.md
 ├── pyproject.toml
@@ -100,7 +102,7 @@ network_optimization/
 │       ├── members.csv          # Member locations
 │       ├── network.csv          # Initial network (subset of candidates)
 │       └── thresholds.json      # County/specialty distance thresholds
-├── src/network_optimizer/
+├── src/roster_optimizer/
 │   ├── __init__.py
 │   ├── config.py                # OptimizerConfig dataclass + validation
 │   ├── data.py                  # Load pool/members/thresholds, validate columns

@@ -2,20 +2,20 @@
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 9 5 L 0 9 z" fill="#55606e"/></marker></defs>
 <rect width="1280" height="1000" fill="#fafaf8"/>
 <rect x="0" y="0" width="1280" height="64" rx="0" fill="#16243d" stroke="none"/>
-<text x="30" y="30" font-size="20" font-weight="800" fill="#ffffff" text-anchor="start">NETWORK OPTIMIZER — ARCHITECTURE</text>
-<text x="30" y="50" font-size="11.5" font-weight="400" fill="#b8c3d8" text-anchor="start">One umbrella repo · app on the left · GPU engine R&amp;D track on the right</text>
+<text x="30" y="30" font-size="20" font-weight="800" fill="#ffffff" text-anchor="start">ROSTER OPTIMIZER — ARCHITECTURE</text>
+<text x="30" y="50" font-size="11.5" font-weight="400" fill="#b8c3d8" text-anchor="start">One umbrella repo · app on the left · GPU engine R&amp;D track on the right · historical — see the interactive explainer at /docs</text>
 <text x="1250" y="30" font-size="10" font-weight="400" fill="#8d99ae" text-anchor="end">merged 2026-11-28</text>
-<text x="1250" y="50" font-size="10" font-weight="400" fill="#8d99ae" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">network_optimization/</text>
+<text x="1250" y="50" font-size="10" font-weight="400" fill="#8d99ae" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">roster_optimizer/</text>
 <rect x="16" y="78" width="784" height="856" rx="14" fill="#ffffff" stroke="#e5e5e0" stroke-width="1.5"/>
 <rect x="16" y="78" width="784" height="6" rx="3" fill="#0e7a6f" stroke="none"/>
 <text x="40" y="116" font-size="15" font-weight="800" fill="#0e7a6f" text-anchor="start">PILLAR 1 — THE APPLICATION</text>
-<text x="40" y="134" font-size="10.5" font-weight="400" fill="#55606e" text-anchor="start">interactive network builder (macOS now · CUDA on Basement PC later)</text>
+<text x="40" y="134" font-size="10.5" font-weight="400" fill="#55606e" text-anchor="start">interactive roster builder (macOS now · CUDA on Basement PC later)</text>
 <rect x="34" y="148" width="374" height="116" rx="10" fill="#f6f7fb" stroke="#e3e7f0" stroke-width="1.5"/>
 <text x="48" y="172" font-size="12.5" font-weight="700" fill="#1e2a4a" text-anchor="start">CLI  ·  main.py</text>
-<text x="48" y="192" font-size="10" font-weight="400" fill="#55606e" text-anchor="start">argparse · --engine native|balltree</text>
+<text x="48" y="192" font-size="10" font-weight="400" fill="#55606e" text-anchor="start">argparse · --db (SQLite)</text>
 <text x="48" y="209" font-size="10" font-weight="400" fill="#55606e" text-anchor="start">--quick · --web · --enable-swaps</text>
-<text x="48" y="226" font-size="10" font-weight="400" fill="#55606e" text-anchor="start">--min/--max-entity-size · JSON output</text>
-<text x="48" y="256" font-size="8.5" font-weight="400" fill="#8a93a3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">run-optimizer / python -m network_optimizer</text>
+<text x="48" y="226" font-size="10" font-weight="400" fill="#55606e" text-anchor="start">--min/--max-entity-size · --output</text>
+<text x="48" y="256" font-size="8.5" font-weight="400" fill="#8a93a3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">run-optimizer / python -m roster_optimizer</text>
 <rect x="422" y="148" width="374" height="116" rx="10" fill="#f6f7fb" stroke="#e3e7f0" stroke-width="1.5"/>
 <text x="436" y="172" font-size="12.5" font-weight="700" fill="#1e2a4a" text-anchor="start">WEB UI  ·  web_app.py</text>
 <text x="436" y="192" font-size="10" font-weight="400" fill="#55606e" text-anchor="start">stdlib HTTP + vanilla JS single-page app</text>
@@ -26,15 +26,14 @@
 <line x1="221" y1="268" x2="221" y2="286" stroke="#55606e" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="34" y="288" width="748" height="122" rx="10" fill="#fbf8f3" stroke="#eadfc8" stroke-width="1.5"/>
 <text x="48" y="314" font-size="13" font-weight="800" fill="#8a5a17" text-anchor="start">SEARCH LOOP  ·  search.py</text>
-<text x="48" y="331" font-size="10" font-weight="400" fill="#8a6b3d" text-anchor="start">NetworkOptimizer — same loop for both backends</text>
+<text x="48" y="331" font-size="10" font-weight="400" fill="#8a6b3d" text-anchor="start">RosterOptimizer — native engine only</text>
 <text x="48" y="352" font-size="10.5" font-weight="700" fill="#1a1a1a" text-anchor="start">PHASE 1 — greedy additions</text>
 <text x="48" y="369" font-size="10" font-weight="400" fill="#55606e" text-anchor="start">best Δ candidate each round · commit · patience + convergence stop</text>
 <text x="48" y="388" font-size="10.5" font-weight="700" fill="#1a1a1a" text-anchor="start">PHASE 2 — swap refinement</text>
 <text x="48" y="405" font-size="10" font-weight="400" fill="#55606e" text-anchor="start">in×out pairs · first-improvement | steepest ascent · swap_only mode</text>
 <text x="536" y="352" font-size="10" font-weight="700" fill="#0e7a6f" text-anchor="start">NativeScorer adapter</text>
-<text x="536" y="369" font-size="9" font-weight="400" fill="#55606e" text-anchor="start">wraps NativeEngine with</text>
-<text x="536" y="383" font-size="9" font-weight="400" fill="#55606e" text-anchor="start">the same per-candidate API</text>
-<text x="536" y="397" font-size="9" font-weight="400" fill="#55606e" text-anchor="start">as the BallTree path</text>
+<text x="536" y="369" font-size="9" font-weight="400" fill="#55606e" text-anchor="start">wraps NativeEngine —</text>
+<text x="536" y="383" font-size="9" font-weight="400" fill="#55606e" text-anchor="start">the only scoring path</text>
 <line x1="221" y1="414" x2="221" y2="432" stroke="#55606e" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="34" y="436" width="362" height="178" rx="10" fill="#eef7f6" stroke="#b9d8d2" stroke-width="1.5"/>
 <rect x="34" y="436" width="362" height="5" rx="2" fill="#0e7a6f" stroke="none"/>
@@ -48,24 +47,24 @@
 <text x="48" y="602" font-size="8.5" font-weight="700" fill="#0e7a6f" text-anchor="start">0.2s CLI · 4.0s w/ swaps · 0.0005 pt parity</text>
 <rect x="414" y="436" width="362" height="178" rx="10" fill="#f4f6f9" stroke="#dde3ec" stroke-width="1.5"/>
 <rect x="414" y="436" width="362" height="5" rx="2" fill="#1e2a4a" stroke="none"/>
-<text x="428" y="460" font-size="10.5" font-weight="800" fill="#1e2a4a" text-anchor="start">BALLTREE PATH (--engine balltree)</text>
+<text x="428" y="460" font-size="10.5" font-weight="800" fill="#1e2a4a" text-anchor="start">BALLTREE PATH — REMOVED 2026-11-28 (superseded)</text>
 <text x="428" y="476" font-size="9.5" font-weight="400" fill="#3c4a63" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">scoring.py + ranking.py → sklearn</text>
 <text x="428" y="496" font-size="10" font-weight="400" fill="#1a1a1a" text-anchor="start">compute_coverage: per-specialty</text>
 <text x="428" y="512" font-size="10" font-weight="400" fill="#1a1a1a" text-anchor="start">BallTree → county-member queries</text>
 <text x="428" y="528" font-size="10" font-weight="400" fill="#1a1a1a" text-anchor="start">CandidateRanker: uncovered extract</text>
 <text x="428" y="544" font-size="10" font-weight="400" fill="#1a1a1a" text-anchor="start">specialty prefilter → weighted rank</text>
 <text x="428" y="560" font-size="10" font-weight="400" fill="#1a1a1a" text-anchor="start">ThreadPoolExecutor (n_jobs)</text>
-<text x="428" y="602" font-size="8.5" font-weight="700" fill="#1e2a4a" text-anchor="start">5.4s phase 1 · ~36s w/ swaps · 0.79s per coverage</text>
+<text x="428" y="602" font-size="8.5" font-weight="700" fill="#1e2a4a" text-anchor="start">removed — native engine is the only path</text>
 <line x1="221" y1="618" x2="221" y2="636" stroke="#55606e" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="34" y="640" width="748" height="68" rx="10" fill="#ffffff" stroke="#e5e5e0" stroke-width="1.5"/>
-<text x="48" y="664" font-size="12" font-weight="800" fill="#1e2a4a" text-anchor="start">DATA LAYER  ·  data.py</text>
-<text x="48" y="684" font-size="10.5" font-weight="400" fill="#55606e" text-anchor="start">load_all: pool · members · thresholds · weights · initial network</text>
+<text x="48" y="664" font-size="12" font-weight="800" fill="#1e2a4a" text-anchor="start">DATA LAYER  ·  database.py</text>
+<text x="48" y="684" font-size="10.5" font-weight="400" fill="#55606e" text-anchor="start">load_all: pool · members · thresholds · weights · initial roster</text>
 <text x="48" y="701" font-size="10.5" font-weight="400" fill="#55606e" text-anchor="start">validate required columns · normalize coords · lowercase · filter NaN</text>
 <line x1="221" y1="712" x2="221" y2="730" stroke="#55606e" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="34" y="734" width="748" height="88" rx="10" fill="#f6f7fb" stroke="#e3e7f0" stroke-width="1.5"/>
 <text x="48" y="758" font-size="12" font-weight="800" fill="#1e2a4a" text-anchor="start">INPUTS  ·  data/</text>
-<text x="48" y="778" font-size="9.5" font-weight="400" fill="#55606e" text-anchor="start">pool.csv — providers (entity·specialty·lat·lon)  ·  members.csv — id·county·lat·lon</text>
-<text x="48" y="794" font-size="9.5" font-weight="400" fill="#55606e" text-anchor="start">thresholds.json — state→county→specialty→radius (mi)  ·  weights.json</text>
+<text x="48" y="778" font-size="9.5" font-weight="400" fill="#55606e" text-anchor="start">roster.db — 8 tables: entities · providers · members · cells · weights · roster · runs · build_info</text>
+<text x="48" y="794" font-size="9.5" font-weight="400" fill="#55606e" text-anchor="start">thresholds + weights live in SQLite — no JSON/CSV files at runtime</text>
 <text x="48" y="810" font-size="9.5" font-weight="400" fill="#55606e" text-anchor="start">synthetic: 1,601 providers · 1,000 members · 33 cells across 3 counties</text>
 <rect x="34" y="836" width="748" height="64" rx="10" fill="#0f1c2e" stroke="none"/>
 <text x="48" y="862" font-size="11.5" font-weight="800" fill="#ffffff" text-anchor="start">THE INTERACTIVE LOOP — why the native engine exists</text>

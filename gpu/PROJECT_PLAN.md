@@ -1,6 +1,6 @@
 # Project Plan: Distributed GPU-Accelerated Healthcare Provider Access Engine
 
-> **Umbrella repo:** this is one subproject of the combined `network_optimization/` repository.
+> **Umbrella repo:** this is one subproject of the combined `roster_optimizer/` repository.
 > The app (Python + bitset native engine, in `src/roster_optimizer/` + `engine/native/`) is the
 > consumer of this engine's results. Code lives in `engine/phase1/` (Phase 1) and later `engine/cuda/`.
 > See `README.md` at repo root for the full layout.

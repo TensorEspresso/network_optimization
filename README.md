@@ -216,7 +216,7 @@ result = optimizer.optimize()
 ## Project Structure
 
 ```
-roster_optimization/
+roster_optimizer/
 ├── src/roster_optimizer/     # Package
 │   ├── config.py              # OptimizerConfig dataclass + validation
 │   ├── schema.py              # SQLite schema + DDL (entities/providers/members/cells/weights/roster/runs)
