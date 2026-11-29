@@ -38,9 +38,49 @@ HTML = """<!DOCTYPE html>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-         margin: 0; padding: 24px; background: #fafaf8; color: #1a1a1a; }
+         margin: 0; background: #fafaf8; color: #1a1a1a; display: flex; min-height: 100vh; }
   h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.2px; }
   .sub { color: #666; font-size: 13px; margin-bottom: 20px; }
+  .sidebar { width: 244px; flex-shrink: 0; background: #0f1c2e; color: #b8c3d8;
+             position: sticky; top: 0; height: 100vh; overflow-y: auto;
+             display: flex; flex-direction: column; }
+  .sidebar .brand { padding: 22px 20px 16px; border-bottom: 1px solid #22304d; }
+  .sidebar .brand h1 { color: #fff; font-size: 17px; letter-spacing: -0.3px; margin: 0 0 3px; }
+  .sidebar .brand .brand-sub { color: #7f8fa8; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase; }
+  .sidebar .nav { padding: 12px 0; display: flex; flex-direction: column; gap: 2px; }
+  .sidebar .nav-item { display: flex; align-items: center; gap: 11px; padding: 11px 20px;
+                       color: #b8c3d8; cursor: pointer; text-decoration: none; font-size: 14px;
+                       border-left: 3px solid transparent; user-select: none; }
+  .sidebar .nav-item:hover { background: #1a2a44; color: #fff; }
+  .sidebar .nav-item.active { background: #1e2a4a; color: #5eead4; border-left-color: #5eead4; }
+  .sidebar .nav-item .icon { width: 18px; text-align: center; font-size: 15px; opacity: 0.9; }
+  .sidebar .nav-item .badge { margin-left: auto; font-size: 9.5px; font-weight: 700; letter-spacing: 0.6px;
+                              text-transform: uppercase; color: #8d99ae; background: #2a3a58;
+                              padding: 2px 6px; border-radius: 4px; }
+  .sidebar .nav-item.active .badge { color: #0f1c2e; background: #5eead4; }
+  .sidebar .side-foot { margin-top: auto; padding: 16px 20px; border-top: 1px solid #22304d; font-size: 11px; color: #6d7c96; line-height: 1.5; }
+  .main { flex: 1; min-width: 0; padding: 22px 28px; }
+  .main-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 16px; }
+  .main-head h1 { font-size: 22px; margin: 0; }
+  .main-head .sub { color: #777; font-size: 13px; margin: 0; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .soon { background: #fff; border: 1px dashed #d8d8d0; border-radius: 10px; padding: 28px 26px; max-width: 760px; }
+  .soon h2 { font-size: 17px; margin: 0 0 10px; color: #1e2a4a; }
+  .soon p { color: #4a5568; font-size: 13.5px; line-height: 1.65; margin: 0 0 8px; }
+  .soon .hint { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.9px; text-transform: uppercase;
+                color: #b45309; background: #fff6ea; border-radius: 5px; padding: 4px 10px; margin-bottom: 12px; }
+  .soon a { color: #0e7a6f; font-weight: 600; text-decoration: none; }
+  .soon a:hover { text-decoration: underline; }
+  @media (max-width: 900px) {
+    body { flex-direction: column; }
+    .sidebar { width: 100%; height: auto; position: static; }
+    .sidebar .nav { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+    .sidebar .nav-item { border-left: none; border-bottom: 3px solid transparent; padding: 10px 12px; }
+    .sidebar .nav-item.active { border-bottom-color: #5eead4; border-left-color: transparent; }
+    .sidebar .side-foot { display: none; }
+    .main { padding: 16px; }
+  }
   .docs-link { color: #0e7a6f; font-weight: 700; text-decoration: none; }
   .docs-link:hover { text-decoration: underline; }
   .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
@@ -138,9 +178,28 @@ HTML = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-  <h1>Roster Optimizer</h1>
-  <div class="sub">Native C++ engine · nationwide synthetic market · interactive set-aside &nbsp;·&nbsp; <a class="docs-link" href="/docs">How it works →</a></div>
+  <aside class="sidebar">
+    <div class="brand">
+      <h1>Roster Optimizer</h1>
+      <div class="brand-sub">Native C++ · coverage engine</div>
+    </div>
+    <nav class="nav">
+      <a class="nav-item active" data-view="roster" href="#"><span class="icon">◐</span>Roster</a>
+      <a class="nav-item" data-view="networks" href="#"><span class="icon">◎</span>Networks <span class="badge">planned</span></a>
+      <a class="nav-item" data-view="optimization" href="#"><span class="icon">⚙</span>Optimization</a>
+      <a class="nav-item" data-view="universe" href="#"><span class="icon">⚕</span>Healthcare Universe <span class="badge">planned</span></a>
+      <a class="nav-item" data-view="docs" href="/docs"><span class="icon">▤</span>Documentation</a>
+    </nav>
+    <div class="side-foot">Synthetic nationwide demo · 1M-member scale pending Phase 1</div>
+  </aside>
 
+  <main class="main">
+  <div class="main-head">
+    <h1 id="view-title">Roster</h1>
+    <p class="sub">Interactive set-aside · nationwide synthetic market</p>
+  </div>
+
+  <div class="view active" data-view="roster">
   <div class="geo-bar" id="geo-bar">
     <label for="geo-select">Geography</label>
     <select id="geo-select"></select>
@@ -170,27 +229,14 @@ HTML = """<!DOCTYPE html>
   <div class="cards" id="cards"></div>
   <div class="muted" id="sel-status" style="margin: 2px 0 10px; font-size: 11.5px; color: #999;"></div>
 
-  <div class="panel" id="objective-panel">
-    <h2 class="panel-title">Objectives <span class="muted" id="obj-total"></span></h2>
-    <div id="objective-rows"></div>
-    <div class="obj-total" id="objective-total"></div>
-  </div>
-
   <div class="panel" id="roster-panel">
     <h2 class="panel-title">Roster &amp; recommendations</h2>
-    <div class="panel-head">
-      <button id="optimize-btn">Optimize (Phase 1)</button>
-      <button id="clear-btn" class="ghost">Clear roster</button>
-      <button id="unaside-btn" class="ghost">Undo all set-asides</button>
-      <span class="muted" id="optimizing"></span>
-    </div>
-
     <details class="sec" id="roster-sec" open>
       <summary>
         <span class="sec-h">Current roster <span class="muted" id="roster-count">(0)</span></span>
         <span class="caret">▾</span>
       </summary>
-      <div id="roster-empty" class="muted">— empty · hit Optimize or the Add button —</div>
+      <div id="roster-empty" class="muted">— empty · hit Optimize in the Optimization view, or add entities below —</div>
       <table class="roster-table" id="roster-table">
         <thead>
           <tr><th>Entity</th><th>Providers</th><th>Specialties</th><th>Δ vs current</th><th></th></tr>
@@ -213,18 +259,6 @@ HTML = """<!DOCTYPE html>
       </table>
     </details>
 
-    <div id="plan-section">
-      <div class="sec-h">Optimized Roster Plan <span class="muted" id="plan-count"></span><span class="muted" id="plan-updating" style="display:none">— re-optimizing…</span></div>
-      <div class="muted" id="plan-hint">— click Optimize (or any add / remove / set-aside) to see the recommended roster in order —</div>
-      <table class="plan-table" id="plan-table" style="display:none">
-        <thead>
-          <tr><th class="num">#</th><th>Entity</th><th>Providers</th><th>Specialties</th><th>Δ added</th><th>Running</th><th></th></tr>
-        </thead>
-        <tbody id="plan-rows"></tbody>
-      </table>
-      <div class="final-line" id="plan-final" style="display:none"></div>
-    </div>
-
     <details class="sec" id="pool-sec">
       <summary>
         <span class="sec-h">All pool entities <span class="muted" id="pool-count">(0)</span></span>
@@ -239,15 +273,88 @@ HTML = """<!DOCTYPE html>
     </details>
   </div>
 
-  <div class="panel">
-    <h2 class="panel-title">Status log</h2>
-    <div id="log">— nothing yet —</div>
-  </div>
+  </div><!-- /view[roster] -->
+
+  <div class="view" data-view="networks">
+    <div class="soon">
+      <div class="hint">Coming soon — planned direction</div>
+      <h2>Networks</h2>
+      <p>Health insurance providers keep a <strong>roster</strong> and create <strong>networks</strong> from it. The future feature is a collective optimizer: take the shared roster plus the N derived networks (each with its own thresholds and objective function) and return the roster that optimizes all of them — a weighted sum across networks.</p>
+      <p>Extending into a new line of business is cheaper than contracting a totally new entity — that's the motivation. Today's single-objective roster (this app) is the base case of that future.</p>
+      <p><a href="/docs">How it works →</a> &nbsp;·&nbsp; <a href="/docs">Design notes</a></p>
+    </div>
+  </div><!-- /view[networks] -->
+
+  <div class="view" data-view="optimization">
+    <div class="panel" id="objective-panel">
+      <h2 class="panel-title">Objectives <span class="muted" id="obj-total"></span></h2>
+      <div class="panel-head">
+        <button id="optimize-btn">Optimize (Phase 1)</button>
+        <button id="clear-btn" class="ghost">Clear roster</button>
+        <button id="unaside-btn" class="ghost">Undo all set-asides</button>
+        <span class="muted" id="optimizing"></span>
+      </div>
+      <div id="objective-rows"></div>
+      <div class="obj-total" id="objective-total"></div>
+    </div>
+
+    <div class="panel" id="plan-panel">
+      <div id="plan-section">
+        <div class="sec-h">Optimized Roster Plan <span class="muted" id="plan-count"></span><span class="muted" id="plan-updating" style="display:none">— re-optimizing…</span></div>
+        <div class="muted" id="plan-hint">— click Optimize (or any add / remove / set-aside) to see the recommended roster in order —</div>
+        <table class="plan-table" id="plan-table" style="display:none">
+          <thead>
+            <tr><th class="num">#</th><th>Entity</th><th>Providers</th><th>Specialties</th><th>Δ added</th><th>Running</th><th></th></tr>
+          </thead>
+          <tbody id="plan-rows"></tbody>
+        </table>
+        <div class="final-line" id="plan-final" style="display:none"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2 class="panel-title">Status log</h2>
+      <div id="log">— nothing yet —</div>
+    </div>
+  </div><!-- /view[optimization] -->
+
+  <div class="view" data-view="universe">
+    <div class="soon">
+      <div class="hint">Coming soon — planned direction</div>
+      <h2>Healthcare Universe</h2>
+      <p>The umbrella vision: the apps and services that share this roster — coverage, analytics, and network design across the healthcare ecosystem. The current app is the first working part: a provider-roster optimizer with a selection-bounded engine.</p>
+      <p>Not built yet — this is the roadmap, not a demo of it.</p>
+      <p><a href="/docs">How it works →</a></p>
+    </div>
+  </div><!-- /view[universe] -->
+
+  </main><!-- /main -->
 
 <script>
 const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [] };
 function pct(x) { return Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+const VIEW_TITLES = { roster: 'Roster', networks: 'Networks', optimization: 'Optimization', universe: 'Healthcare Universe' };
+
+function showView(name) {
+  document.querySelectorAll('.sidebar .nav-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.view === name);
+  });
+  document.querySelectorAll('.view').forEach(el => {
+    el.classList.toggle('active', el.dataset.view === name);
+  });
+  const title = document.getElementById('view-title');
+  if (title) title.textContent = VIEW_TITLES[name] || 'Roster';
+}
+
+document.querySelectorAll('.sidebar .nav-item').forEach(el => {
+  el.addEventListener('click', (e) => {
+    if (el.dataset.view === 'docs') return;   // real link to /docs
+    e.preventDefault();
+    showView(el.dataset.view);
+  });
+});
 
 async function api(path, body) {
   const res = await fetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : '{}' });
