@@ -1,4 +1,4 @@
-"""CLI entry point for the network optimizer."""
+"""CLI entry point for the roster optimizer."""
 
 from __future__ import annotations
 
@@ -8,16 +8,16 @@ from pathlib import Path
 
 from .config import OptimizerConfig
 from .database import load_all, load_weights_from
-from .search import NetworkOptimizer
+from .search import RosterOptimizer
 from .fast_engine import NativeEngine
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Provider network optimizer — two-phase local search"
+        description="Provider roster optimizer — two-phase local search"
     )
-    parser.add_argument("--db", type=Path, default=Path("data/network.db"),
-                        help="SQLite database built by tools/build_database.py (default: data/network.db)")
+    parser.add_argument("--db", type=Path, default=Path("data/roster.db"),
+                        help="SQLite database built by tools/build_database.py (default: data/roster.db)")
     parser.add_argument("--output", type=Path, default=None, help="Output JSON path (default: stdout)")
     parser.add_argument("--max-rounds", type=int, default=100, help="Max rounds per phase")
     parser.add_argument("--patience", type=int, default=5, help="Patience for early stopping")
@@ -44,7 +44,7 @@ def main() -> None:
     if not args.db.exists():
         parser.error(
             f"Database not found: {args.db} — build it first:\n"
-            "  python tools/build_database.py --output data/network.db"
+            "  python tools/build_database.py --output data/roster.db"
         )
 
     # Quick mode overrides
@@ -54,7 +54,7 @@ def main() -> None:
         args.enable_swaps = False
 
     print("Loading data...")
-    pool, members, thresholds, initial_network = load_all(args.db)
+    pool, members, thresholds, initial_roster = load_all(args.db)
     weights = load_weights_from(args.db)
     if len(weights) > 0:
         print(f"  Weights: {weights}")
@@ -63,26 +63,26 @@ def main() -> None:
     if args.min_entity_size is not None and len(pool) > 0:
         entity_sizes = pool.groupby("entity").size()
         qualifying = set(entity_sizes[entity_sizes >= args.min_entity_size].index)
-        # Preserve initial_network entities
-        if len(initial_network) > 0:
-            initial_entities = set(initial_network["entity"].unique())
+        # Preserve initial_roster entities
+        if len(initial_roster) > 0:
+            initial_entities = set(initial_roster["entity"].unique())
             qualifying |= initial_entities
         before = len(pool)
         pool = pool[pool["entity"].isin(qualifying)].reset_index(drop=True)
-        initial_network = initial_network[initial_network["entity"].isin(qualifying)].reset_index(drop=True)
+        initial_roster = initial_roster[initial_roster["entity"].isin(qualifying)].reset_index(drop=True)
         print(f"  Filtered pool: {before} -> {len(pool)} providers ({pool['entity'].nunique()} entities with >= {args.min_entity_size} providers)")
 
     # Filter pool to entities with max N providers
     if args.max_entity_size is not None:
         entity_sizes = pool.groupby("entity").size()
         qualifying = set(entity_sizes[entity_sizes <= args.max_entity_size].index)
-        # Preserve initial_network entities
-        if len(initial_network) > 0:
-            initial_entities = set(initial_network["entity"].unique())
+        # Preserve initial_roster entities
+        if len(initial_roster) > 0:
+            initial_entities = set(initial_roster["entity"].unique())
             qualifying |= initial_entities
         before = len(pool)
         pool = pool[pool["entity"].isin(qualifying)].reset_index(drop=True)
-        initial_network = initial_network[initial_network["entity"].isin(qualifying)].reset_index(drop=True)
+        initial_roster = initial_roster[initial_roster["entity"].isin(qualifying)].reset_index(drop=True)
         print(f"  Filtered pool: {before} -> {len(pool)} providers ({pool['entity'].nunique()} entities with <= {args.max_entity_size} providers)")
 
     config = OptimizerConfig(
@@ -101,7 +101,7 @@ def main() -> None:
     if args.web:
         # Web UI requires the native engine (live set-aside/add/remove)
         from .web_app import run_web_app
-        run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port, initial_network)
+        run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port, initial_roster)
         return
 
     # Build a native engine (default) — fall back to BallTree if unavailable
@@ -114,16 +114,16 @@ def main() -> None:
             print(f"  Native engine unavailable ({e}); falling back to BallTree")
             native = None
 
-    optimizer = NetworkOptimizer(pool, members, thresholds, initial_network, config, native=native)
+    optimizer = RosterOptimizer(pool, members, thresholds, initial_roster, config, native=native)
     result = optimizer.optimize()
 
     # Build output
     output = {
         "score": round(result.score, 2),
         "access_score": round(result.access_score, 2),
-        "network_entities": sorted(result.network_entities),
-        "num_entities": len(result.network_entities),
-        "num_providers": len(result.network),
+        "roster_entities": sorted(result.roster_entities),
+        "num_entities": len(result.roster_entities),
+        "num_providers": len(result.roster),
         "entities_added": result.entities_added,
         "entities_swapped": [list(s) for s in result.entities_swapped],
         "phases": optimizer.phases,

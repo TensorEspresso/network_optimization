@@ -6,7 +6,7 @@
 - Target scale: full national — **1M members · 6–10M providers**, both stratified across ~3,100 counties
 - Providers roll up to **entities** (~50–150K entities) — entities are a group-by, not a separate source
 - Data source: synthetic national dataset first (proves scale, cheap)
-- All data in SQLite — the initial network is a **roster** table in the DB (no CSV); thresholds are a SQLite-only `cells` table (JSON dropped)
+- All data in SQLite — the initial roster is a **roster** table in the DB (no CSV); thresholds are a SQLite-only `cells` table (JSON dropped)
 - The synthetic dataset is a dev-time precursor (`tools/synthetic_data.py`, seeded, in memory) — the database schema is the data layer, nothing else; no CSV or JSON fixtures exist anywhere
 **Goal:** Make the app's data canonical in SQLite and scale the pipeline to a national audience.
 
@@ -46,7 +46,7 @@ be pruned at build time.
 
 ## Phase 0 — SQLite storage layer
 
-**1.1 Schema** (`src/network_optimizer/schema.py` + `tools/build_database.py`):
+**1.1 Schema** (`src/roster_optimizer/schema.py` + `tools/build_database.py`):
 
 ```sql
 entities(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL)
@@ -77,30 +77,32 @@ runs(id INTEGER PRIMARY KEY, config TEXT, score REAL, created_at TEXT)
 - Input: nothing on disk — the seeded generator (`tools/synthetic_data.py`: pool, members,
   thresholds, weights) produces the dataset in memory; the tool writes it straight to SQLite. The generator is a
   dev-time convenience, not part of the project.
-- `--seed` / `--entities` / `--members` vary the dataset; `--roster` seeds the live network;
+- `--seed` / `--entities` / `--members` vary the dataset; `--roster` seeds the live roster;
   `--weights` overrides the default objective weights (default: 0.15 efficiency + 0.15 effectiveness).
 - Validates + reports: rows in/out, entities deduped, cells, fingerprint.
 - Fingerprints the generated data (SHA-256 over the canonical content) into a `build_info`
   row so the engine cache can tell when the DB must be rebuilt.
 
-**1.3 Loader** (`src/network_optimizer/database.py`):
+**1.3 Loader** (`src/roster_optimizer/database.py`):
 
-- `load_all(db_path)` returns the same `(pool, members, thresholds, initial_network)` tuple
+- `load_all(db_path)` returns the same `(pool, members, thresholds, initial_roster)` tuple
   the app always consumed — `main.py`, `search.py`, and `web_app.py` consume the DB, and the
-  CLI, web UI, and demo all read `data/network.db` through the same flag.
+  CLI, web UI, and demo all read `data/roster.db` through the same flag.
 - No CSV path exists anywhere — the loader is the only data source, and
   `tests/test_native_parity.py` builds the DB and loads it through the same path.
 
 **1.4 Wiring** — done 2026-11-28:
 
-- CLI: single `--db` flag (default `data/network.db`); no `--pool`/`--members`/`--thresholds`/
-  `--weights`/`--network` flags remain.
+- CLI: single `--db` flag (default `data/roster.db`); no `--pool`/`--members`/`--thresholds`
+  /`--weights`/`--roster` flags remain.
 - Web UI: same contract — `--db` is the only data source; the web UI seeds the native engine
   with the roster from the DB at startup.
 - `scripts/demo.py` consumes the DB the same way.
-- **Rename:** the live network is the **roster**. The DB table, CLI output key, and
-  explainer docs use "roster"; the search/engine API keeps the internal `network`
-  concept but no longer accepts a CSV initial-network input (roster lives in the DB).
+- **Rename (done 2026-11-28):** the live roster is the **roster** — full rename across
+  the package (`src/roster_optimizer/`), the engine C ABI (`engine_is_in_roster` /
+  `engine_clear_roster`), the CLI output keys (`roster_entities`, `roster`), the web UI
+  (panel title, buttons, badges, stats), and every doc. Roster is the one concept; the
+  future direction below builds on it.
 
 **1.5 Tests**
 
@@ -215,15 +217,23 @@ then swap in the real file.)
 6. **Score** — unweighted mean of per-cell coverage percentages (Phase 2 gate, locked 2026-11-28).
 7. **Stratification** — population-proportional across counties (Phase 2 gate, locked 2026-11-28).
 3. **Web UI at national scale** — kept, with the Phase 3 caps (plan top-50, pool search/pagination).
-4. **Roster** — lives in SQLite (`roster` table), not a CSV. App-wide wording switch from
-   "network" to "roster" for user-facing concepts; engine/search-layer code identifiers
-   can stay `network` internally but docs/UI use "roster".
+4. **Roster** — lives in SQLite (`roster` table), not a CSV; and the app is built around
+   the roster, not a network. **Full rename (done 2026-11-28):** the live selection is the
+   roster — package, engine ABI, CLI output keys, web UI, and every doc use "roster"
+   throughout. Health insurance providers keep a roster, then create networks from it;
+   the app optimizes the roster. Future direction: optimize the shared roster collectively
+   across N derived networks (per-network thresholds + objective functions, weighted sum) —
+   extending into a new line of business is cheaper than contracting a totally new entity.
 5. **Thresholds** — SQLite-only `cells` table. JSON is dropped entirely; existing JSON
    files are imported by `build_database.py` once, then retired.
 
-**Note for Phase 1:** the spatial-pruned engine is the biggest single change, and it
-touches the native C++ build + the parity test. It can be started independently of the
-SQLite work — the two are independent. Suggest running 1.1 in parallel with Phase 0.
+**Roster direction (locked 2026-11-28):** the app optimizes the roster, not a single network.
+Health insurance providers keep a roster and create networks from it; the future feature is a
+collective optimizer that takes the shared roster and the N derived networks (each with its own
+thresholds and objective function) and returns the roster that optimizes all of them — weighted
+sum across networks. Motivation: extending into a new line of business is cheaper than contracting
+a totally new entity. The current build is the groundwork — today's single-objective roster is
+the base case of that future.
 
 **Honesty checks — the unweighted mean.** The engine scores as a **mean of per-cell
 coverage percentages** (equal weight per county × specialty cell). At 1M members, a
@@ -251,7 +261,7 @@ counties (simplest; makes the unweighted mean meaningful) vs. population-proport
 
 ## Suggested order of operations
 
-1. Phase 0.1–0.2 (schema + build tool) — build `data/network.db` from the seeded synthetic generator.
+1. Phase 0.1–0.2 (schema + build tool) — build `data/roster.db` from the seeded synthetic generator.
 2. Phase 1.1 (pruned engine) in parallel — this is the risky one; get its parity + benchmark green early.
 3. Phase 0.3–0.4 (loader + CLI/web wiring) — the DB is the only data source.
 4. Phase 0.5 (parity test) — the DB contents == the generated dataset; the engine parity test loads via the DB path.

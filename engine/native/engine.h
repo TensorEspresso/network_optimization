@@ -1,7 +1,7 @@
 // Native scoring engine — C ABI.
 //
 // Design: one-time precomputation of per-entity, per-(county, specialty) cell
-// coverage bitsets. Scoring = OR of in-network entity bitsets per cell + popcount.
+// coverage bitsets. Scoring = OR of in-roster entity bitsets per cell + popcount.
 // Candidate scoring = same with candidate OR'd in. Set-aside entities are skipped.
 //
 // Distances: haversine, Earth radius 3958.8 mi (matches the Python reference).
@@ -37,19 +37,19 @@ void engine_free(Engine* e);
 int engine_entity_count(Engine* e);
 int engine_cell_count(Engine* e);
 
-int engine_is_in_network(Engine* e, int entity_idx);
+int engine_is_in_roster(Engine* e, int entity_idx);
 int engine_is_aside(Engine* e, int entity_idx);
 
 // Mean coverage % across all cells (0–100).
 double engine_score(Engine* e);
 
-// Score if `entity_idx` were added (ignores set-aside and already-in-network:
+// Score if `entity_idx` were added (ignores set-aside and already-in-roster:
 // returns current score).
 double engine_score_candidate(Engine* e, int entity_idx);
 
 void engine_add(Engine* e, int entity_idx);
 void engine_remove(Engine* e, int entity_idx);
-void engine_clear_network(Engine* e);
+void engine_clear_roster(Engine* e);
 void engine_set_aside(Engine* e, int entity_idx, int aside);
 
 #ifdef __cplusplus

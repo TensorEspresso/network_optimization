@@ -3,7 +3,7 @@
 The engine implements the same coverage semantics as the BallTree-based
 `compute_coverage` / `access_score` path, but precomputes per-entity,
 per-(county, specialty) coverage bitsets once at build time. Scoring then
-becomes OR-over-in-network + popcount — microseconds instead of BallTree
+becomes OR-over-in-roster + popcount — microseconds instead of BallTree
 rebuilds + query_radius.
 
 Parity is verified in tests/test_native_parity.py.
@@ -61,8 +61,8 @@ def _load_lib():
         lib.engine_entity_count.argtypes = [ctypes.c_void_p]
         lib.engine_cell_count.restype = ctypes.c_int
         lib.engine_cell_count.argtypes = [ctypes.c_void_p]
-        lib.engine_is_in_network.restype = ctypes.c_int
-        lib.engine_is_in_network.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.engine_is_in_roster.restype = ctypes.c_int
+        lib.engine_is_in_roster.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.engine_is_aside.restype = ctypes.c_int
         lib.engine_is_aside.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.engine_score.restype = ctypes.c_double
@@ -71,7 +71,7 @@ def _load_lib():
         lib.engine_score_candidate.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.engine_add.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.engine_remove.argtypes = [ctypes.c_void_p, ctypes.c_int]
-        lib.engine_clear_network.argtypes = [ctypes.c_void_p]
+        lib.engine_clear_roster.argtypes = [ctypes.c_void_p]
         lib.engine_set_aside.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
         _LIB_CACHE[lib_path] = lib
     return _LIB_CACHE[lib_path]
@@ -167,7 +167,7 @@ class NativeEngine:
         if not self._handle:
             raise RuntimeError("engine_build() failed")
 
-        self._in_network: set[int] = set()
+        self._in_roster: set[int] = set()
         self._aside: set[int] = set()
 
     # -- diagnostics --
@@ -207,17 +207,17 @@ class NativeEngine:
         return float(lib.engine_score_candidate(self._handle, idx))
 
     def delta_candidate(self, entity: str) -> float:
-        """Score delta of adding `entity` to the current network."""
+        """Score delta of adding `entity` to the current roster."""
         return self.score_candidate(entity) - self.score()
 
-    # -- network management --
+    # -- roster management --
     def add(self, entity: str) -> bool:
         idx = self._entity_index.get(entity.lower())
         if idx is None or idx in self._aside:
             return False
         lib = _load_lib()
         lib.engine_add(self._handle, idx)
-        self._in_network.add(idx)
+        self._in_roster.add(idx)
         return True
 
     def remove(self, entity: str) -> bool:
@@ -226,12 +226,12 @@ class NativeEngine:
             return False
         lib = _load_lib()
         lib.engine_remove(self._handle, idx)
-        self._in_network.discard(idx)
+        self._in_roster.discard(idx)
         return True
 
     def clear(self):
-        _load_lib().engine_clear_network(self._handle)
-        self._in_network.clear()
+        _load_lib().engine_clear_roster(self._handle)
+        self._in_roster.clear()
 
     def set_aside(self, entity: str, aside: bool = True) -> bool:
         idx = self._entity_index.get(entity.lower())
@@ -241,7 +241,7 @@ class NativeEngine:
         lib.engine_set_aside(self._handle, idx, 1 if aside else 0)
         if aside:
             self._aside.add(idx)
-            self._in_network.discard(idx)
+            self._in_roster.discard(idx)
         else:
             self._aside.discard(idx)
         return True
@@ -250,13 +250,13 @@ class NativeEngine:
         idx = self._entity_index.get(entity.lower())
         return idx is not None and idx in self._aside
 
-    def is_in_network(self, entity: str) -> bool:
+    def is_in_roster(self, entity: str) -> bool:
         idx = self._entity_index.get(entity.lower())
-        return idx is not None and idx in self._in_network
+        return idx is not None and idx in self._in_roster
 
     # -- introspection --
-    def network_entities(self) -> list[str]:
-        return [self._entity_list[i] for i in sorted(self._in_network)]
+    def roster_entities(self) -> list[str]:
+        return [self._entity_list[i] for i in sorted(self._in_roster)]
 
     def aside_entities(self) -> list[str]:
         return [self._entity_list[i] for i in sorted(self._aside)]

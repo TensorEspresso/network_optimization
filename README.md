@@ -1,17 +1,17 @@
-# Network Optimizer
+# Roster Optimizer
 
-Deterministic provider network optimization via two-phase local search.
+Deterministic provider roster optimization via two-phase local search.
 
-Given a pool of candidate contracting entities, a member population, and distance-based access thresholds per county/specialty, find the network that maximizes member access to adequate care.
+Given a pool of candidate contracting entities, a member population, and distance-based access thresholds per county/specialty, find the roster that maximizes member access to adequate care.
 
 This repository is the merged product of two projects:
 
-- **The application** — Python CLI + local web UI that interactively builds a provider network (`src/network_optimizer/` + `engine/native/`).
+- **The application** — Python CLI + local web UI that interactively builds a provider roster (`src/roster_optimizer/` + `engine/native/`).
 - **The GPU provider access engine R&D track** — a three-node design (MacBook host + RTX 5090 model inference + RTX 4080 Super worker) that benchmarks naive CPU vs. PyTorch vs. custom CUDA access scoring (`gpu/` + `engine/phase1/`).
 
 The app's native engine is the C++ half of that track: bitset-based delta scoring, the same one-time-precompute + delta-evaluation strategy the GPU kernel will use, proven on macOS before the Basement PC CUDA port.
 
-**New here? Read the interactive explainer** — a full flowchart-style walkthrough of the data layer (the database schema), the distance engine, the bitset itself (data structure, OR semantics, pruning, scale math), the search loop, and the web UI, served alongside the app: `http://<host>:8765/docs` (after `--web`) or `src/network_optimizer/explainer.html`. Regenerate it with `python tools/build_explainer.py`.
+**New here? Read the interactive explainer** — a full flowchart-style walkthrough of the data layer (the database schema), the distance engine, the bitset itself (data structure, OR semantics, pruning, scale math), the search loop, and the web UI, served alongside the app: `http://<host>:8765/docs` (after `--web`) or `src/roster_optimizer/explainer.html`. Regenerate it with `python tools/build_explainer.py`.
 
 ## Approach
 
@@ -29,7 +29,7 @@ The web UI (`--web`) lets you mark a recommended entity as **set aside** (down-v
 Two-phase local search with configurable strategy:
 
 1. **Phase 1 (Construct):** Greedy additions — add entities one at a time.
-2. **Phase 2 (Refine):** Fixed-network-size swap refinement — trade poorly-placed entities for better ones.
+2. **Phase 2 (Refine):** Fixed-roster-size swap refinement — trade poorly-placed entities for better ones.
 
 ### Search Modes
 
@@ -75,14 +75,14 @@ On Windows the same steps work with `cmake -B build -G "Visual Studio 17 2022" -
 
 ## Usage
 
-**The data layer is the database schema.** The CLI, the web UI and the engine consume `data/network.db` —
+**The data layer is the database schema.** The CLI, the web UI and the engine consume `data/roster.db` —
 one store, eight tables — through `database.load_all()`. No data files, no CSVs, no JSON, no ingestion step in the
 runtime path.
 
 ### Build the dev database (precursor)
 
 ```bash
-python tools/build_database.py                 # → data/network.db
+python tools/build_database.py                 # → data/roster.db
 ```
 
 A dev-time precondition — not part of the project. See [Precursor](#precursor--the-dataset-footnote) in Data
@@ -91,12 +91,12 @@ for the full footnote; the build is idempotent and fingerprints what it wrote in
 ### Run
 
 ```bash
-run-optimizer --quick                    # smoke test (defaults to data/network.db)
+run-optimizer --quick                    # smoke test (defaults to data/roster.db)
 run-optimizer --web                      # interactive web UI → http://127.0.0.1:8765/
 run-optimizer --enable-swaps --max-rounds 50   # full run
 ```
 
-The one data flag is `--db` (default `data/network.db`). Run with no flags at all
+The one data flag is `--db` (default `data/roster.db`). Run with no flags at all
 and the app loads that database.
 
 Interactive web UI:
@@ -112,7 +112,7 @@ The UI shows the live coverage score, a full table of all entities (providers, s
 
 | Option | Description |
 |---|---|
-| `--db` | SQLite database (default: `data/network.db`) |
+| `--db` | SQLite database (default: `data/roster.db`) |
 | `--search-mode` | `first-improvement` (default) or `steepest` |
 | `--min-entity-size` | Minimum providers per entity to include in pool |
 | `--max-entity-size` | Maximum providers per entity to include in pool |
@@ -137,7 +137,7 @@ The UI shows the live coverage score, a full table of all entities (providers, s
 Everything the app knows about data is these tables — `entities`, `providers`, `members`, `cells`, `weights`,
 `roster`, `runs`, `build_info`. Nothing else is the app's source of truth.
 
-**Pool / Network** — provider-level data with entity grouping:
+**Pool / Roster** — provider-level data with entity grouping:
 - Required: `id`, `entity`, `specialty`, `lat`, `lon`, `state`, `effectiveness`, `efficiency`
 - Optional: `county`, `city`, `location_confidence`, claims volume/amount columns
 
@@ -164,7 +164,7 @@ the schema is. Swapping in real data means replacing the generator and rebuildin
 
 The build is idempotent (drop + recreate) and fingerprints what it wrote into `build_info`. Vary the dataset
 with `--seed` (default 42) / `--entities` / `--members`; override the default objective weights with `--weights`
-(e.g. `--weights '{"efficiency": 0.3, "effectiveness": 0.2}'`); seed the live network with `--roster` (e.g.
+(e.g. `--weights '{"efficiency": 0.3, "effectiveness": 0.2}'`); seed the live roster with `--roster` (e.g.
 `--roster entity_000_macomb_family_practice,entity_001_oakland_family_practice`).
 
 The original Michigan reference data (`mi_market_data.csv`, `MedicareSampleCensus2023Q4.csv`,
@@ -183,7 +183,7 @@ real data is sourced (it needs a format decision, not a CSV shortcut).
 
 Same search loop, same objective — native is ~32x faster on Phase 1. (Phase 2 is dominated by Python loop overhead on both paths; the native swap scoring is the same microsecond operation and is not the bottleneck.)
 
-Native scoring parity vs the BallTree oracle: **0.0005 percentage points** (see `tests/test_native_parity.py`). Native score for the same 5-entity network matches the sklearn BallTree oracle exactly.
+Native scoring parity vs the BallTree oracle: **0.0005 percentage points** (see `tests/test_native_parity.py`). Native score for the same 5-entity roster matches the sklearn BallTree oracle exactly.
 
 Score = mean coverage % across all (county, specialty) thresholds.
 
@@ -211,19 +211,19 @@ Available columns depend on your pool data — typically `effectiveness` and `ef
 For programmatic use (native engine + web UI):
 
 ```python
-from network_optimizer import NetworkOptimizer, OptimizerConfig, NativeEngine
+from roster_optimizer import RosterOptimizer, OptimizerConfig, NativeEngine
 
 config = OptimizerConfig(metric_weights={"efficiency": 0.3})
 engine = NativeEngine(members, pool, thresholds)
-optimizer = NetworkOptimizer(pool, members, thresholds, initial_network, config, native=engine)
+optimizer = RosterOptimizer(pool, members, thresholds, initial_roster, config, native=engine)
 result = optimizer.optimize()
 ```
 
 ## Project Structure
 
 ```
-network_optimization/
-├── src/network_optimizer/     # Package
+roster_optimization/
+├── src/roster_optimizer/     # Package
 │   ├── config.py              # OptimizerConfig dataclass + validation
 │   ├── schema.py              # SQLite schema + DDL (entities/providers/members/cells/weights/roster/runs)
 │   ├── database.py            # SQLite loader — the canonical tuple
@@ -248,14 +248,14 @@ network_optimization/
 │   └── docs/                  # Architecture diagrams (mental-model, single-vs-distributed, what-it-looks-like)
 ├── data/                      # the dataset — lives in SQLite only
 │   ├── thresholds_se_mi.json  # legacy real-market radius reference (unwired)
-│   └── network.db             # gitignored build artifact — the SQLite store, rebuilt from the precursor
+│   └── roster.db             # gitignored build artifact — the SQLite store, rebuilt from the precursor
 ├── docs/                      # Historical app docs (AUDIT.md, PLAN.md, network_report.md)
 ├── notebooks/                 # Dev notebooks (dev.ipynb, test_optimizer.ipynb)
 ├── scripts/
 │   └── demo.py                # Demo script
 ├── tools/
 │   ├── synthetic_data.py     # Precursor: seeded in-memory synthetic dataset generator (dev only)
-│   ├── build_database.py     # Precursor: builds data/network.db from the generator (drop + recreate)
+│   ├── build_database.py     # Precursor: builds data/roster.db from the generator (drop + recreate)
 │   └── build_explainer.py    # Regenerates explainer.html (/docs)
 └── tests/
     ├── test_native_parity.py  # Native vs BallTree parity (0.0005 pt diff)
@@ -266,7 +266,7 @@ network_optimization/
 
 ```bash
 ruff check .                   # Lint (use --fix --unsafe-fixes)
-mypy src/network_optimizer     # Type check (disallow_untyped_defs = false)
+mypy src/roster_optimizer     # Type check (disallow_untyped_defs = false)
 ```
 
 ## License

@@ -21,8 +21,8 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "tools"))
 
-from network_optimizer.database import load_all as load_all_db, load_weights_from  # noqa: E402
-from network_optimizer.schema import SCHEMA_VERSION, TABLES  # noqa: E402
+from roster_optimizer.database import load_all as load_all_db, load_weights_from  # noqa: E402
+from roster_optimizer.schema import SCHEMA_VERSION, TABLES  # noqa: E402
 from synthetic_data import generate  # noqa: E402
 
 
@@ -39,7 +39,7 @@ def _build(db_path: Path, extra_args: list[str] | None = None):
 
 
 def test_build_creates_complete_database(tmp_path):
-    db = tmp_path / "network.db"
+    db = tmp_path / "roster.db"
     _build(db)
     conn = sqlite3.connect(str(db))
     try:
@@ -56,7 +56,7 @@ def test_build_creates_complete_database(tmp_path):
 
 
 def test_db_matches_generated_dataset(tmp_path):
-    db = tmp_path / "network.db"
+    db = tmp_path / "roster.db"
     _build(db)
     data = generate(seed=42, n_entities=150, n_members=1000)
 
@@ -96,7 +96,7 @@ def test_rebuild_is_idempotent(tmp_path):
 
 
 def test_reload_is_stable(tmp_path):
-    db = tmp_path / "network.db"
+    db = tmp_path / "roster.db"
     _build(db)
     pool1, members1, thresh1, initial1 = load_all_db(db)
     pool2, members2, thresh2, initial2 = load_all_db(db)
@@ -107,7 +107,7 @@ def test_reload_is_stable(tmp_path):
 
 
 def test_roster_roundtrip(tmp_path):
-    db = tmp_path / "network.db"
+    db = tmp_path / "roster.db"
     _build(db, extra_args=["--roster", "entity_000_macomb_family_practice,entity_001_oakland_family_practice"])
 
     conn = sqlite3.connect(str(db))
@@ -117,17 +117,17 @@ def test_roster_roundtrip(tmp_path):
         conn.close()
     assert roster == 2
 
-    pool, _, _, initial_network = load_all_db(db)
-    assert set(initial_network["entity"].unique()) == {
+    pool, _, _, initial_roster = load_all_db(db)
+    assert set(initial_roster["entity"].unique()) == {
         "entity_000_macomb_family_practice",
         "entity_001_oakland_family_practice",
     }
     # Roster entities must be present in the pool
-    assert set(initial_network["id"]).issubset(set(pool["id"]))
+    assert set(initial_roster["id"]).issubset(set(pool["id"]))
 
 
 def test_unknown_roster_entity_warns(tmp_path):
-    db = tmp_path / "network.db"
+    db = tmp_path / "roster.db"
     result = _build(db, extra_args=["--roster", "entity_000_macomb_family_practice,nope_not_real"])
     assert "WARNING" in result.stdout
     conn = sqlite3.connect(str(db))

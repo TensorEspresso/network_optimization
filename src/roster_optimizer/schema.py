@@ -1,8 +1,8 @@
-"""SQLite schema for the network optimizer.
+"""SQLite schema for the roster optimizer.
 
 One canonical store for the optimizer inputs: providers, members, cells
-(thresholds), weights, roster (live network), runs and a build fingerprint.
-The app reads from it via :mod:`network_optimizer.database`;
+(thresholds), weights, roster (live roster), runs and a build fingerprint.
+The app reads from it via :mod:`roster_optimizer.database`;
 ``tools/build_database.py`` builds it from the seeded synthetic dataset
 (rebuild-safe, idempotent — tables are dropped and recreated on every build).
 """

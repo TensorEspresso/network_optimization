@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Build docs/explainer.html — a self-contained, flowchart-style walkthrough of
-how the Network Optimizer actually works.
+how the Roster Optimizer actually works.
 
 The page is generated, not hand-edited — this script is the source of truth.
-Output: src/network_optimizer/explainer.html (committed; served at /docs).
+Output: src/roster_optimizer/explainer.html (committed; served at /docs).
 """
 
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "src" / "network_optimizer" / "explainer.html"
+OUT = ROOT / "src" / "roster_optimizer" / "explainer.html"
 
 # ── palette (matches docs/architecture.svg + the app) ──────────────────────────
 INK = "#1a2438"
@@ -129,11 +129,11 @@ def d_master():
     B.append(rect(28, 180, 1124, 112, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
     B.append(bar(28, 180, 1124, 5, NAVY))
     B.append(txt(48, 208, "DATA LAYER — THE DATABASE SCHEMA", size=11, fill=NAVY, weight="800", ls="1.5"))
-    B.append(txt(48, 229, "data/network.db — database.load_all()", size=12.5, fill=INK, weight="700"))
+    B.append(txt(48, 229, "data/roster.db — database.load_all()", size=12.5, fill=INK, weight="700"))
     acts = [
         ("SCHEMA", "8 tables · build_info fingerprint"),
         ("LOAD", "load_all() → the same tuple"),
-        ("ROSTER", "initial network · live state"),
+        ("ROSTER", "initial roster · live state"),
         ("ENGINE", "no data file is read at runtime"),
     ]
     x0 = 48
@@ -148,7 +148,7 @@ def d_master():
     B.append(txt(48, 354, "NATIVE ENGINE (default)", size=10.5, fill=TEAL, weight="800", ls="1"))
     B.append(txt(48, 374, "fast_engine.py → libengine.dylib", size=11, fill=INK, weight="700", mono=True))
     B.append(txt(48, 394, "C ABI · ctypes · one-time bitset precompute", size=9.5, fill=MUTED))
-    B.append(txt(48, 412, "score = OR in-network masks + popcount", size=9.5, fill=MUTED, mono=True))
+    B.append(txt(48, 412, "score = OR in-roster masks + popcount", size=9.5, fill=MUTED, mono=True))
     B.append(txt(48, 430, "candidate / swap / set-aside: delta in µs — no rebuild", size=9.5, fill=MUTED))
     B.append(pill(48, 448, 300, "~32× faster than BallTree", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
     B.append(rect(604, 326, 548, 168, fill=NAVY_LIGHT, stroke=NAVY_STROKE, rx=12))
@@ -164,7 +164,7 @@ def d_master():
     B.append(rect(28, 528, 1124, 104, fill="#ffffff", stroke=LINE, rx=12))
     B.append(bar(28, 528, 1124, 5, "#16243d"))
     B.append(txt(48, 556, "SEARCH LOOP · search.py", size=11, fill=NAVY, weight="800", ls="1.5"))
-    B.append(txt(48, 576, "NetworkOptimizer — same loop for both backends", size=12, fill=INK, weight="700"))
+    B.append(txt(48, 576, "RosterOptimizer — same loop for both backends", size=12, fill=INK, weight="700"))
     B.append(pill(48, 592, 300, "PHASE 1 — greedy additions", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
     B.append(txt(48, 626, "best Δ candidate each round · patience + convergence stop", size=9.5, fill=MUTED))
     B.append(pill(410, 592, 300, "PHASE 2 — swap refinement", "#b45309", "#b45309", "#ffffff", fs=8.5, h=22))
@@ -176,7 +176,7 @@ def d_master():
     B.append(rect(28, 666, 548, 104, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
     B.append(bar(28, 666, 548, 5, TEAL))
     B.append(txt(48, 694, "CLI · main.py", size=13, fill=INK, weight="800"))
-    B.append(txt(48, 714, "python -m network_optimizer (or run-optimizer)", size=9.5, fill=MUTED, mono=True))
+    B.append(txt(48, 714, "python -m roster_optimizer (or run-optimizer)", size=9.5, fill=MUTED, mono=True))
     B.append(txt(48, 734, "JSON output · per-invocation", size=9.5, fill=MUTED))
     B.append(txt(48, 752, "no server — one-shot run", size=9, fill=MUTED, opacity=0.8))
     B.append(rect(604, 666, 548, 104, fill="#faf7f2", stroke="#eadfc8", rx=12))
@@ -199,10 +199,10 @@ def d_data_layer():
     # the schema band — the dominant element
     B.append(rect(28, 126, 1124, 186, fill="#0f1c2e", stroke="#1e3355", rx=12))
     B.append(bar(28, 126, 1124, h=5, fill=TEAL))
-    B.append(txt(48, 152, "data/network.db — the canonical store", size=13, fill="#ffffff", weight="800", mono=True))
+    B.append(txt(48, 152, "data/roster.db — the canonical store", size=13, fill="#ffffff", weight="800", mono=True))
     B.append(txt(48, 172, "the project owns the schema — this is what the app reads", size=9, fill="#a9b6cc"))
     col1 = [("entities", "150"), ("providers", "1,601"), ("members", "1,000"), ("cells", "33")]
-    col2 = [("weights", "2"), ("roster", "live network"), ("runs", "placeholder"), ("build_info", "fingerprint · counts")]
+    col2 = [("weights", "2"), ("roster", "live roster"), ("runs", "placeholder"), ("build_info", "fingerprint · counts")]
     for i, (label, value) in enumerate(col1):
         y = 198 + i * 28
         B.append(txt(48, y, label, size=10, fill="#7dd3c8", weight="700", mono=True))
@@ -214,7 +214,7 @@ def d_data_layer():
     # bottom band
     B.append(rect(28, 322, 1124, 52, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
     B.append(bar(28, 322, 1124, h=5, fill=TEAL))
-    B.append(txt(48, 346, "database.load_all() → (pool, members, thresholds, initial_network)", size=11, fill=TEAL, weight="800", mono=True))
+    B.append(txt(48, 346, "database.load_all() → (pool, members, thresholds, initial_roster)", size=11, fill=TEAL, weight="800", mono=True))
     B.append(txt(48, 364, "the SAME tuple the app consumes — CLI, web UI, engine, demo · the only data source", size=9, fill=MUTED))
     return f'<svg viewBox="0 0 1180 384" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Data layer">{defs()}<rect width="1180" height="384" fill="#fafaf8"/>{"".join(B)}</svg>'
 
@@ -257,12 +257,12 @@ def d_engine_query():
     B.append(txt(28, 96, "EVERY SCORING CALL — microseconds instead of a BallTree rebuild", size=9, fill=TEAL, weight="800", ls="1.2"))
     B.append(rect(28, 108, 540, 96, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(48, 132, "score()", size=14, fill=NAVY, weight="800", mono=True))
-    B.append(txt(48, 152, "current network state — in-network entity flags", size=10, fill=MUTED))
+    B.append(txt(48, 152, "current roster state — in-roster entity flags", size=10, fill=MUTED))
     B.append(txt(48, 172, "no rebuild — just the flags", size=9, fill=MUTED, opacity=0.8))
     B.append(arrow(568, 156, 620, 156))
     B.append(rect(624, 108, 528, 96, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(644, 132, "cell loop — 33 cells", size=14, fill=NAVY, weight="800"))
-    B.append(txt(644, 152, "for each cell: OR masks of in-network entities", size=10, fill=MUTED))
+    B.append(txt(644, 152, "for each cell: OR masks of in-roster entities", size=10, fill=MUTED))
     B.append(txt(644, 170, "covered = popcount(OR)   ·   acc = covered ÷ members-in-cell-county", size=10, fill=MUTED, mono=True))
     B.append(txt(28, 232, "★", size=16, fill=TEAL, weight="800"))
     B.append(txt(56, 234, "the mask already only sets bits for the cell's county — OR + popcount is the entire computation", size=10.5, fill=INK))
@@ -275,7 +275,7 @@ def d_engine_query():
     B.append(rect(28, 340, 540, 132, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(48, 364, "score_candidate(entity)", size=14, fill=NAVY, weight="800", mono=True))
     B.append(txt(48, 384, "same cell loop, with the candidate's mask OR'd in", size=10, fill=MUTED))
-    B.append(txt(48, 402, "ignored if entity is already in network or set aside", size=10, fill=MUTED))
+    B.append(txt(48, 402, "ignored if entity is already in roster or set aside", size=10, fill=MUTED))
     B.append(txt(48, 424, "delta = candidate_score − current score", size=11, fill=TEAL, weight="700", mono=True))
     B.append(rect(604, 340, 548, 132, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(624, 364, "score_candidate / swaps", size=14, fill=NAVY, weight="800", mono=True))
@@ -357,7 +357,7 @@ def d_engine_geometry():
     B.append(rect(28, 470, 1124, 114, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
     B.append(bar(28, 470, 1124, 5, TEAL))
     B.append(txt(48, 496, "3 · THE OR — HOW THE CELL'S ACCESS SCORE IS BUILT", size=10, fill=NAVY, weight="800", ls="0.8"))
-    B.append(txt(48, 514, "OR of the in-network entity masks for this cell — then popcount", size=8.5, fill=MUTED, mono=True))
+    B.append(txt(48, 514, "OR of the in-roster entity masks for this cell — then popcount", size=8.5, fill=MUTED, mono=True))
     # entity 042 strip
     B.append(txt(48, 534, "entity 042", size=8.5, fill=TEAL, weight="800", mono=True))
     flags_042 = [False, True, True, False, False, False, True, True, True, False, True, True, True, False]
@@ -439,7 +439,7 @@ def d_balltree():
     B.append(rect(28, 108, 540, 130, fill="#ffffff", stroke=LINE, rx=10))
     B.append(bar(28, 108, 540, 5, "#1e2a4a"))
     B.append(txt(48, 134, "compute_coverage()", size=13, fill=NAVY, weight="800", mono=True))
-    B.append(txt(48, 154, "per-specialty BallTree (1 per specialty in the network)", size=10, fill=MUTED))
+    B.append(txt(48, 154, "per-specialty BallTree (1 per specialty in the roster)", size=10, fill=MUTED))
     B.append(txt(48, 172, "per (county, specialty): query_radius(county members, radius_rad)", size=10, fill=MUTED, mono=True))
     B.append(txt(48, 190, "coverage % per cell — the oracle's unit of measurement", size=9, fill=MUTED, opacity=0.85))
     B.append(arrow(568, 172, 620, 172))
@@ -475,7 +475,7 @@ def d_search():
         ("", "score each candidate", "native: engine_score_candidate − current  ·  balltree: weighted objective"),
         ("", "pick the best", "steepest = argmax  ·  first-improvement = first that improves"),
         ("", "stop checks", "convergence: relative improvement < threshold → stop  ·  no improvement → patience++ → stop at limit"),
-        ("", "commit", "add entity to network → new score → next round"),
+        ("", "commit", "add entity to roster → new score → next round"),
     ]
     y = 112
     top_y = y
@@ -493,12 +493,12 @@ def d_search():
     B.append(txt(640, 96, "PHASE 2 — swap refinement", size=12, fill=AMBER, weight="800", ls="1"))
     B.append(rect(640, 108, 512, 66, fill="#ffffff", stroke=LINE, rx=9))
     B.append(txt(656, 132, "in × out pairs", size=12, fill=INK, weight="700"))
-    B.append(txt(656, 150, "every network entity × every candidate — same stop rules, commit = remove insider + add outsider", size=9.5, fill=MUTED))
+    B.append(txt(656, 150, "every roster entity × every candidate — same stop rules, commit = remove insider + add outsider", size=9.5, fill=MUTED))
     B.append(arrow(896, 174, 896, 196, sw=1.6))
     B.append(rect(640, 200, 512, 192, fill="#ffffff", stroke=LINE, rx=9))
     B.append(txt(656, 224, "same loop, different commit", size=12, fill=INK, weight="700"))
-    B.append(txt(656, 244, "swap = replace a network entity that underperforms", size=10, fill=MUTED))
-    B.append(txt(656, 262, "with a better outsider — network size stays fixed", size=10, fill=MUTED))
+    B.append(txt(656, 244, "swap = replace a roster entity that underperforms", size=10, fill=MUTED))
+    B.append(txt(656, 262, "with a better outsider — roster size stays fixed", size=10, fill=MUTED))
     B.append(pill(656, 282, 240, "enable_swaps (default off)", "#b45309", "#b45309", "#ffffff", fs=8.5, h=22))
     B.append(pill(908, 282, 240, "swap_only mode", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
     B.append(txt(656, 330, "first improvement or steepest — same as phase 1", size=9.5, fill=MUTED))
@@ -526,7 +526,7 @@ def d_webui():
     B.append(rect(348, 108, 400, 66, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(364, 134, "optimizer runs — preview only", size=11.5, fill=NAVY, weight="700"))
     B.append(txt(364, 152, "engine is reverted after the run", size=10, fill=MUTED))
-    B.append(txt(364, 167, "(clear + re-add pre-run network) — network unchanged", size=9, fill=MUTED, opacity=0.85, mono=True))
+    B.append(txt(364, 167, "(clear + re-add pre-run roster) — roster unchanged", size=9, fill=MUTED, opacity=0.85, mono=True))
     B.append(arrow(752, 141, 800, 141, color="#55606e", sw=2))
     # step 3
     B.append(rect(804, 108, 348, 66, fill="#ffffff", stroke=LINE, rx=10))
@@ -539,12 +539,12 @@ def d_webui():
     # action grid
     B.append(txt(28, 236, "THE SIX ACTIONS", size=9, fill=MUTED, weight="800", ls="1.5"))
     acts = [
-        ("Add", "plan row or pool row — commits entity into the network", TEAL, "#0e7a6f"),
+        ("Add", "plan row or pool row — commits entity into the roster", TEAL, "#0e7a6f"),
         ("Set aside", "remove + exclude — the down-vote that re-drives re-optimization", AMBER, "#b45309"),
-        ("Remove", "roster row — hard drop from the network", NAVY, "#16243d"),
-        ("Clear", "empty the network — start from scratch", MUTED, "#55606e"),
-        ("Undo set-asides", "restore every aside — network comes back untouched", MUTED, "#55606e"),
-        ("Add back", "aside row — restore + add the entity to the network", TEAL, "#0e7a6f"),
+        ("Remove", "roster row — hard drop from the roster", NAVY, "#16243d"),
+        ("Clear", "empty the roster — start from scratch", MUTED, "#55606e"),
+        ("Undo set-asides", "restore every aside — roster comes back untouched", MUTED, "#55606e"),
+        ("Add back", "aside row — restore + add the entity to the roster", TEAL, "#0e7a6f"),
     ]
     for i, (t, d, color, cvar) in enumerate(acts):
         x = 28 + (i % 3) * 380
@@ -559,7 +559,7 @@ def d_webui():
     B.append(txt(48, 456, "WHY IT IS FAST", size=10, fill=TEAL, weight="800", ls="1.2"))
     B.append(txt(48, 478, "a set-aside is a flag flip + an OR — the engine never rebuilds a BallTree", size=12, fill=INK, weight="700"))
     B.append(txt(48, 502, "the whole re-optimize lands in ~0.6–4 s, so the user can push the edge and see the effect immediately", size=10.5, fill=MUTED))
-    B.append(txt(48, 518, "the roster stays in the network; the plan is a preview; the network and score only change when the user commits", size=9, fill=MUTED, opacity=0.8))
+    B.append(txt(48, 518, "the roster stays in the roster; the plan is a preview; the roster and score only change when the user commits", size=9, fill=MUTED, opacity=0.8))
     return f'<svg viewBox="0 0 1180 546" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Web UI interactive loop">{defs()}<rect width="1180" height="546" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 7: CLI ────────────────────────────────────────────────────────────
@@ -583,7 +583,7 @@ def d_cli():
     B.append(arrow(554, 174, 554, 208, color="#55606e", sw=2))
     B.append(rect(28, 214, 1124, 96, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
     B.append(txt(48, 242, "THE RESULT", size=10, fill=NAVY, weight="800", ls="1.2"))
-    B.append(txt(48, 266, "score · access · phases · additions · swaps · network entities", size=12, fill=INK, weight="700"))
+    B.append(txt(48, 266, "score · access · phases · additions · swaps · roster entities", size=12, fill=INK, weight="700"))
     B.append(txt(48, 290, "→ JSON (--output) or stdout log — reusable, CI-friendly, diffable", size=10, fill=MUTED))
     # args table
     B.append(rect(28, 330, 1124, 40, fill="#ffffff", stroke=LINE, rx=9))
@@ -592,7 +592,7 @@ def d_cli():
     B.append(txt(660, 356, "--enable-swaps · --swap-only · --search-mode steepest", size=10.5, fill=AMBER, weight="800", mono=True))
     B.append(rect(28, 382, 1124, 40, fill="#ffffff", stroke=LINE, rx=9))
     B.append(txt(48, 408, "--db", size=10.5, fill=TEAL, weight="800", mono=True))
-    B.append(txt(176, 408, "SQLite store — defaults to data/network.db", size=10, fill=MUTED))
+    B.append(txt(176, 408, "SQLite store — defaults to data/roster.db", size=10, fill=MUTED))
     B.append(txt(660, 408, "--min/--max-entity-size", size=10.5, fill=AMBER, weight="800", mono=True))
     B.append(rect(28, 434, 1124, 40, fill="#ffffff", stroke=LINE, rx=9))
     B.append(txt(48, 460, "--time-budget", size=10.5, fill=TEAL, weight="800", mono=True))
@@ -743,7 +743,7 @@ CSS = """
 
 BODY = """<body>
 <header class="topbar"><div class="topbar-inner">
-  <a class="brand" href="/">Network Optimizer<small>· how it works</small></a>
+  <a class="brand" href="/">Roster Optimizer<small>· how it works</small></a>
   <nav class="nav" id="nav">
     <a href="#big-picture">Big picture</a>
     <a href="#hardware">Hardware</a>
@@ -766,10 +766,11 @@ BODY = """<body>
 
 <section class="hero" style="margin:0 -20px 30px -20px; padding:64px 20px 52px; border-radius:0 0 18px 18px;">
   <div class="hero-kicker">How it works</div>
-  <h1>The Network Optimizer, in detail</h1>
-  <p class="sub">A provider-network optimizer for a SE-Michigan market. This page walks through every
-  element — the data layer, the distance engine, the search loop, the web UI — in flowchart form,
-  so the whole system can be understood at a glance and read at full depth.</p>
+  <h1>The Roster Optimizer, in detail</h1>
+  <p class="sub">A provider-roster optimizer for a SE-Michigan market. Health insurance providers
+  keep a roster, then create networks from it — this app optimizes the roster. This page walks
+  through every element — the data layer, the distance engine, the search loop, the web UI —
+  in flowchart form, so the whole system can be understood at a glance and read at full depth.</p>
   <div class="hero-stats">
     <div class="hero-stat"><b>1,601</b><span>providers</span></div>
     <div class="hero-stat"><b>1,000</b><span>members</span></div>
@@ -783,9 +784,11 @@ BODY = """<body>
 <section id="big-picture" class="doc">
   <div class="kicker">The big picture</div>
   <h2>Five layers, one journey</h2>
-  <p class="lede">A member walks into a plan, and the optimizer answers with the roster that covers the
-  most members within the access thresholds. The journey never repeats: <b>load → score →
-  search → surface</b>. Everything below exists to make that journey fast.</p>
+  <p class="lede">A provider keeps a roster of contracting entities, then creates networks from
+  that roster. The optimizer answers with the roster that covers the most members within the
+  access thresholds — networks are derived from it, not the object we optimize. The journey
+  never repeats: <b>load → score → search → surface</b>. Everything below exists to make that
+  journey fast.</p>
   @@MASTER@@
   <div class="note">
     <div class="n-kicker">Why a native engine</div>
@@ -832,7 +835,7 @@ BODY = """<body>
   data layer</b>: there is no CSV, no JSON, no data file and no ingestion step in the runtime path. The
   CLI, the web UI, the engine and the demo all consume the same store through the same
   <code>database.load_all</code>, through the same
-  <code>(pool, members, thresholds, initial_network)</code> tuple.</p>
+  <code>(pool, members, thresholds, initial_roster)</code> tuple.</p>
   @@DATA_LAYER@@
 
   <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">The schema</h3>
@@ -853,7 +856,7 @@ BODY = """<body>
       <tr><td><code>weights</code></td><td>metric</td><td>value</td>
           <td>One row per metric</td></tr>
       <tr><td><code>roster</code></td><td>(entity_id, session)</td><td>role</td>
-          <td>The live network</td></tr>
+          <td>The live roster</td></tr>
       <tr><td><code>runs</code></td><td>id</td><td>config, score, created_at</td>
           <td>Placeholder — nothing writes yet</td></tr>
       <tr><td><code>build_info</code></td><td>key</td><td>value</td>
@@ -875,7 +878,7 @@ BODY = """<body>
     and the engine's entity index becomes <code>entities.id</code> (Phase 1) — one table, no double bookkeeping.</li>
     <li><b><code>cells</code> holds the thresholds.</b> One row per (state × county × specialty) — every radius
     the app uses, stored as data, not config.</li>
-    <li><b><code>roster</code> holds the live network</b> — loaded as the initial network, seeded at build time via
+    <li><b><code>roster</code> holds the live roster</b> — loaded as the initial roster, seeded at build time via
     <code>--roster</code> (a dev convenience, not a runtime input). The CLI runs phase 1 against it; the web UI seeds the engine with it. Write-through
     session persistence (web UI → DB) is Phase 3.</li>
     <li><b><code>build_info</code> fingerprints the DB.</b> Every build stores a SHA-256 of what it wrote, so the app
@@ -904,7 +907,7 @@ BODY = """<body>
   @@ENGINE_BUILD@@
 
   <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Query time — every scoring call</h3>
-  <p class="lede" style="font-size:14px; margin-bottom:14px;">Scoring means OR-ing the in-network bitsets together per cell and
+  <p class="lede" style="font-size:14px; margin-bottom:14px;">Scoring means OR-ing the in-roster bitsets together per cell and
   counting covered bits. Candidate scoring is the same loop with the candidate's mask OR'd in — that is
   the only arithmetic behind a greedy step.</p>
   @@ENGINE_QUERY@@
@@ -920,7 +923,7 @@ BODY = """<body>
 
   <div class="note">
     <div class="n-kicker">Set aside is a flag flip</div>
-    <p>Set-aside and remove never touch the bitsets. A set-aside entity is removed from the network and
+    <p>Set-aside and remove never touch the bitsets. A set-aside entity is removed from the roster and
     excluded from candidate scoring — a boolean, not a rebuild. That is what makes the whole interactive
     loop instant.</p>
   </div>
@@ -980,7 +983,7 @@ BODY = """<body>
   @@BALLTREE@@
   <div class="cols two">
     <div class="tile"><span class="tag">compute_coverage</span><h3>Coverage the slow way</h3>
-      <p>Per-specialty BallTree of network providers; per (county, specialty) it queries only that county's members
+      <p>Per-specialty BallTree of roster providers; per (county, specialty) it queries only that county's members
       (<code>query_radius</code>). O(M log P) instead of O(M × P).</p></div>
     <div class="tile"><span class="tag">CandidateRanker</span><h3>Lossless prefilter</h3>
       <p>Two conditions — specialty gap and geographic reach — drop 80–90% of entities before scoring, and never
@@ -998,8 +1001,8 @@ BODY += """
 <section id="search" class="doc">
   <div class="kicker">6 · The search loop</div>
   <h2>Two phases, one objective</h2>
-  <p class="lede"><code>NetworkOptimizer</code> is a two-phase local search. Phase 1 <b>builds</b> the
-  network greedily; phase 2 <b>refines</b> it by swapping. Both phases stop on the same three rules —
+  <p class="lede"><code>RosterOptimizer</code> is a two-phase local search. Phase 1 <b>builds</b> the
+  roster greedily; phase 2 <b>refines</b> it by swapping. Both phases stop on the same three rules —
   max rounds, a convergence threshold, and patience.</p>
   @@SEARCH@@
   <div class="cols three">
@@ -1007,7 +1010,7 @@ BODY += """
       <p>Every round: rank outside entities by delta → score the best → commit. Stops at patience (default 5) or when the
       best improvement is under the convergence threshold.</p></div>
     <div class="tile"><span class="tag">phase 2 · refine</span><h3>Swap refinement</h3>
-      <p>Network-size stays fixed: trade a network entity for an outsider. <code>enable_swaps</code> is off by default;
+      <p>Roster-size stays fixed: trade a roster entity for an outsider. <code>enable_swaps</code> is off by default;
       <code>swap_only</code> runs phase 2 alone.</p></div>
     <div class="tile"><span class="tag">search mode</span><h3>First-improvement vs steepest</h3>
       <p>First-improvement (default) commits the first improving candidate; steepest evaluates the whole ranked list and
@@ -1030,7 +1033,7 @@ BODY += """
 
   <div class="cols three">
     <div class="tile"><span class="tag">non-destructive</span><h3>Optimize is a preview</h3>
-      <p>After each run the engine is reverted to the pre-run network (clear + re-add started entities) — the network and score
+      <p>After each run the engine is reverted to the pre-run roster (clear + re-add started entities) — the roster and score
       never move until the user commits with the buttons.</p></div>
     <div class="tile"><span class="tag">plan</span><h3>Ordered recommendations</h3>
       <p>The plan is a live roster projected forward: per-row Δ added + a running total chained to the projected final score,
@@ -1043,11 +1046,11 @@ BODY += """
   <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">API surface</h3>
   <ul class="tight" style="columns: 2; gap: 24px; margin-top: 8px;">
     <li><code>GET /</code> — the app</li>
-    <li><code>GET /api/state</code> — network, score, aside, plan-ready payload + log</li>
+    <li><code>GET /api/state</code> — roster, score, aside, plan-ready payload + log</li>
     <li><code>POST /api/add</code> — commit an entity</li>
     <li><code>POST /api/remove</code> — drop an entity</li>
     <li><code>POST /api/set_aside</code> — down-vote / restore</li>
-    <li><code>POST /api/clear</code> — empty the network</li>
+    <li><code>POST /api/clear</code> — empty the roster</li>
     <li><code>POST /api/reset_aside</code> — undo all set-asides</li>
     <li><code>POST /api/optimize</code> — run the optimizer as a preview</li>
   </ul>
@@ -1063,7 +1066,7 @@ BODY += """
   @@CLI@@
   <div class="cols three">
     <div class="tile"><span class="tag">main.py</span><h3>argparse → run</h3>
-      <p><code>--db</code> is the one data flag — it defaults to <code>data/network.db</code>. Everything else is optional polish.</p></div>
+      <p><code>--db</code> is the one data flag — it defaults to <code>data/roster.db</code>. Everything else is optional polish.</p></div>
     <div class="tile"><span class="tag">--engine</span><h3>Default native</h3>
       <p><code>native</code> (default) or <code>balltree</code>. The web UI always requires the native engine.</p></div>
     <div class="tile"><span class="tag">--quick</span><h3>Smoke test</h3>
@@ -1091,7 +1094,7 @@ BODY += """
   <ol class="steps">
     <li><strong>Load the market</strong><p>The web UI starts: <code>database.load_all()</code> loads the SQLite store —
       pool · members · thresholds · roster — and <code>engine_build()</code> sweeps every provider × every cell — one haversine pass, ~0.07 s.</p></li>
-    <li><strong>Optimize — the preview</strong><p>The user clicks Optimize. The optimizer runs <b>non-destructively</b>: the network is the same as
+    <li><strong>Optimize — the preview</strong><p>The user clicks Optimize. The optimizer runs <b>non-destructively</b>: the roster is the same as
       before; the plan is a projected future. ~0.6 s for phase 1.</p></li>
     <li><strong>Read the plan</strong><p>The ordered list shows each entity, its Δ, and the running total — chained to the projected score
       (e.g. 99.88%). The roster stays at its current score.</p></li>
@@ -1130,8 +1133,8 @@ BODY += """
 <section id="layout" class="doc">
   <div class="kicker">12 · Repo layout</div>
   <h2>Where everything lives</h2>
-  <pre class="cmdline">network_optimization/
-├── src/network_optimizer/      <span class="c"># the app</span>
+  <pre class="cmdline">roster_optimization/
+├── src/roster_optimizer/      <span class="c"># the app</span>
 │   ├── main.py                 <span class="c"># CLI entry — args, engine selection</span>
 │   ├── search.py               <span class="c"># two-phase local search + score tracking</span>
 │   ├── scoring.py              <span class="c"># coverage + access (BallTree oracle)</span>
@@ -1146,7 +1149,7 @@ BODY += """
 │   └── CMakeLists.txt          <span class="c"># cmake build → libengine.dylib / .so / .dll</span>
 ├── engine/phase1/              <span class="c"># GPU track — CPU reference (C++)</span>
 ├── gpu/                        <span class="c"># three-node R&amp;D track (docs, plans, benchmarks)</span>
-├── data/                       <span class="c"># the dataset lives here — SQLite only (network.db, gitignored)</span>
+├── data/                       <span class="c"># the dataset lives here — SQLite only (roster.db, gitignored)</span>
 ├── tests/                      <span class="c"># parity + native engine tests</span>
 ├── tools/                      <span class="c"># docs build + DB build (precursor — synthetic_data.py, build_database.py)</span>
 ├── docs/                       <span class="c"># architecture diagram + audit</span>
@@ -1155,7 +1158,7 @@ BODY += """
 
 </main>
 <footer>
-  <b>Network Optimizer</b> — one repo, two pillars: the application and the GPU engine R&amp;D track.
+  <b>Roster Optimizer</b> — one repo, two pillars: the application and the GPU engine R&amp;D track.
   <div class="footer-chips">
     <span class="chip teal">native C++ engine · bitset scoring</span>
     <span class="chip amber">GPU track · sm_89 · native Windows</span>
@@ -1197,7 +1200,7 @@ def main():
     html = html.replace("@@WEBUI@@", d_webui())
     html = html.replace("@@CLI@@", d_cli())
     html = html.replace("@@GPU@@", d_gpu())
-    html = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>How the Network Optimizer Works</title>\n<meta name=\"description\" content=\"A detailed, flowchart-style walkthrough of the Network Optimizer — data layer, distance engine, search loop, web UI.\">\n<style>" + CSS + "</style>\n</head>\n" + html + "\n"
+    html = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>How the Roster Optimizer Works</title>\n<meta name=\"description\" content=\"A detailed, flowchart-style walkthrough of the Roster Optimizer — data layer, distance engine, search loop, web UI.\">\n<style>" + CSS + "</style>\n</head>\n" + html + "\n"
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(html)
     print(f"wrote {OUT} ({len(html)} chars)")

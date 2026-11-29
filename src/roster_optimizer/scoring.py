@@ -1,6 +1,6 @@
 """Scoring — coverage computation and access scoring.
 
-Provides building blocks for network access evaluation and
+Provides building blocks for roster access evaluation and
 supports custom objective functions via composition.
 """
 
@@ -26,7 +26,7 @@ def normalize_to_100(value: float, min_val: float, max_val: float) -> float:
 def weighted_objective(
     members: pd.DataFrame,
     thresholds: dict,
-    network: pd.DataFrame,
+    roster: pd.DataFrame,
     weights: dict[str, float],
     pool_stats: dict[str, dict[str, float]],
 ) -> float:
@@ -37,17 +37,17 @@ def weighted_objective(
     Column metrics normalized to 0-100 using pool min/max from pool_stats.
     """
     if not weights:
-        return access_score(members, thresholds, network)
+        return access_score(members, thresholds, roster)
 
-    if network.empty:
+    if roster.empty:
         return 0.0
 
     access_w = 1.0 - sum(weights.values())
-    score = access_w * access_score(members, thresholds, network)
+    score = access_w * access_score(members, thresholds, roster)
 
     for col, w in weights.items():
-        if col in network.columns:
-            col_mean = network[col].mean()
+        if col in roster.columns:
+            col_mean = roster[col].mean()
             norm = normalize_to_100(col_mean, pool_stats[col]["min"], pool_stats[col]["max"])
             score += w * norm
 
@@ -57,7 +57,7 @@ def weighted_objective(
 def compute_coverage(
     members: pd.DataFrame,
     thresholds: dict,
-    network: pd.DataFrame,
+    roster: pd.DataFrame,
 ) -> list[dict]:
     """Compute per-county-and-specialty member coverage.
 
@@ -68,7 +68,7 @@ def compute_coverage(
 
     Returns list of coverage result dicts matching agent format.
     """
-    if network.empty:
+    if roster.empty:
         return [
             {
                 "state": state, "county": county, "specialty": specialty,
@@ -83,10 +83,10 @@ def compute_coverage(
     # Pre-compute per-(state, county) member index groups
     county_groups = members.groupby(["state", "county"], sort=False).groups
     member_pts = members[["lat", "lon"]].values * (np.pi / 180.0)
-    provider_specialty = network["specialty"].astype(str).str.lower().values
+    provider_specialty = roster["specialty"].astype(str).str.lower().values
 
     # Build per-specialty BallTrees
-    provider_pts = network[["lat", "lon"]].values * (np.pi / 180.0)
+    provider_pts = roster[["lat", "lon"]].values * (np.pi / 180.0)
     spec_trees: dict[str, BallTree] = {}
     for spec in np.unique(provider_specialty):
         spec_pts = provider_pts[provider_specialty == spec]
@@ -148,13 +148,13 @@ def compute_coverage(
 def access_score(
     members: pd.DataFrame,
     thresholds: dict,
-    network: pd.DataFrame,
+    roster: pd.DataFrame,
 ) -> float:
-    """Compute overall access score for a given network.
+    """Compute overall access score for a given roster.
 
     Score = mean coverage percentage across all (county, specialty) thresholds.
     """
-    coverage_results = compute_coverage(members, thresholds, network)
+    coverage_results = compute_coverage(members, thresholds, roster)
     if not coverage_results:
         return 0.0
     return sum(r["coverage_percentage"] for r in coverage_results) / len(coverage_results)

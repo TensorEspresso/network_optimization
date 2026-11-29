@@ -1,7 +1,7 @@
 """Two-phase local search optimizer.
 
 Phase 1: Greedy additions — add entities one at a time, picking the best scorer.
-Phase 2: Swap refinement — swap one network entity for one outside entity.
+Phase 2: Swap refinement — swap one roster entity for one outside entity.
 
 Two scoring paths, same semantics:
   - BallTree (default): rebuild per-specialty BallTrees and query per candidate.
@@ -25,7 +25,7 @@ from .fast_engine import NativeEngine
 
 def _score_candidate(
     pool: pd.DataFrame,
-    base_network: pd.DataFrame,
+    base_roster: pd.DataFrame,
     candidate_entity: str,
     remove_entity: str | None,
     members: pd.DataFrame,
@@ -34,11 +34,11 @@ def _score_candidate(
     pool_stats: dict[str, dict[str, float]],
 ) -> tuple[str, float]:
     """Score a candidate entity addition (or swap) in isolation (BallTree path)."""
-    network_df = base_network.copy()
+    roster_df = base_roster.copy()
     if remove_entity is not None:
-        network_df = network_df[network_df["entity"] != remove_entity]
-    network_df = pd.concat([network_df, pool[pool["entity"] == candidate_entity]], ignore_index=True)
-    score = weighted_objective(members, thresholds, network_df, weights, pool_stats)
+        roster_df = roster_df[roster_df["entity"] != remove_entity]
+    roster_df = pd.concat([roster_df, pool[pool["entity"] == candidate_entity]], ignore_index=True)
+    score = weighted_objective(members, thresholds, roster_df, weights, pool_stats)
     return (candidate_entity, score)
 
 
@@ -64,8 +64,8 @@ class NativeScorer:
             self.engine.remove(outsider)
             self.engine.add(insider)
 
-    def is_in_network(self, entity: str) -> bool:
-        return self.engine.is_in_network(entity)
+    def is_in_roster(self, entity: str) -> bool:
+        return self.engine.is_in_roster(entity)
 
     def is_aside(self, entity: str) -> bool:
         return self.engine.is_aside(entity)
@@ -86,27 +86,27 @@ class NativeScorer:
 @dataclass
 class SearchResult:
     """Result from the optimization run."""
-    network: pd.DataFrame
+    roster: pd.DataFrame
     score: float
     access_score: float = 0.0
     phases: list[dict] = field(default_factory=list)
     elapsed: float = 0.0
     entities_added: list[str] = field(default_factory=list)
     entities_swapped: list[tuple[str, str]] = field(default_factory=list)
-    network_entities: set[str] = field(default_factory=set)
+    roster_entities: set[str] = field(default_factory=set)
     additions: list[tuple[str, float]] = field(default_factory=list)   # (entity, delta) in order
     swaps: list[tuple[str, str, float]] = field(default_factory=list)  # (in_e, out_e, delta) in order
 
 
-class NetworkOptimizer:
-    """Two-phase local search for provider network optimization."""
+class RosterOptimizer:
+    """Two-phase local search for provider roster optimization."""
 
     def __init__(
         self,
         pool: pd.DataFrame,
         members: pd.DataFrame,
         thresholds: dict,
-        initial_network: pd.DataFrame,
+        initial_roster: pd.DataFrame,
         config: OptimizerConfig | None = None,
         native: NativeEngine | None = None,
     ):
@@ -116,11 +116,11 @@ class NetworkOptimizer:
         self.config = config or OptimizerConfig()
         self.native = NativeScorer(native) if native is not None else None
 
-        # Current network state (entity names)
-        self.network = initial_network.copy()
-        self.network_entities = set(self.network["entity"].dropna().str.lower().unique())
+        # Current roster state (entity names)
+        self.roster = initial_roster.copy()
+        self.roster_entities = set(self.roster["entity"].dropna().str.lower().unique())
         all_entities = set(pool["entity"].dropna().str.lower().unique())
-        self.outside_entities = all_entities - self.network_entities
+        self.outside_entities = all_entities - self.roster_entities
 
         # Pre-compute pool stats for weighted metrics
         self.pool_stats = self._build_pool_stats(self.config.metric_weights, pool)
@@ -128,9 +128,9 @@ class NetworkOptimizer:
         # Candidate ranker (BallTree path — only used when native is absent)
         self.ranker = CandidateRanker(members, thresholds, self.pool, self.config, self.pool_stats)
 
-        # Pre-sync the native engine with the Python-side network
+        # Pre-sync the native engine with the Python-side roster
         if self.native is not None:
-            for entity in sorted(self.network_entities):
+            for entity in sorted(self.roster_entities):
                 if not self.native.is_aside(entity):
                     self.native.add(entity)
 
@@ -139,7 +139,7 @@ class NetworkOptimizer:
         self._last_swaps: list[tuple[str, str, float]] = []
 
     def score(self) -> float:
-        """Weighted score of the current network."""
+        """Weighted score of the current roster."""
         return self._score()
 
     # ------------------------------------------------------------------
@@ -158,18 +158,18 @@ class NetworkOptimizer:
                 stats[col] = {"min": pool[col].min(), "max": pool[col].max()}
         return stats
 
-    def _weighted_from_access(self, access: float, network: pd.DataFrame) -> float:
+    def _weighted_from_access(self, access: float, roster: pd.DataFrame) -> float:
         weights = self.config.metric_weights
         if not weights:
             return access
-        if network.empty:
+        if roster.empty:
             return 0.0
         total_w = sum(weights.values())
         access_w = 1.0 - total_w
         score = access_w * access
         for col, w in weights.items():
-            if col in network.columns:
-                col_mean = network[col].mean()
+            if col in roster.columns:
+                col_mean = roster[col].mean()
                 norm = normalize_to_100(col_mean, self.pool_stats[col]["min"], self.pool_stats[col]["max"])
                 score += w * norm
         return score
@@ -179,35 +179,35 @@ class NetworkOptimizer:
     # ------------------------------------------------------------------
 
     def _score(self) -> float:
-        """Score current network."""
+        """Score current roster."""
         if self.native is not None:
-            return self._weighted_from_access(self.native.score(), self.network)
+            return self._weighted_from_access(self.native.score(), self.roster)
         return weighted_objective(
-            self.members, self.thresholds, self.network,
+            self.members, self.thresholds, self.roster,
             self.config.metric_weights, self.pool_stats,
         )
 
     def _coverage(self) -> list[dict]:
-        """Compute coverage results for current network (BallTree path)."""
-        return compute_coverage(self.members, self.thresholds, self.network)
+        """Compute coverage results for current roster (BallTree path)."""
+        return compute_coverage(self.members, self.thresholds, self.roster)
 
     def _access(self) -> float:
-        """Compute access score for current network."""
+        """Compute access score for current roster."""
         if self.native is not None:
             return self.native.score()
-        return access_score(self.members, self.thresholds, self.network)
+        return access_score(self.members, self.thresholds, self.roster)
 
     def _add_entity(self, entity: str) -> None:
-        self.network_entities.add(entity.lower())
+        self.roster_entities.add(entity.lower())
         self.outside_entities.discard(entity.lower())
-        self.network = pd.concat([self.network, self.pool[self.pool["entity"] == entity]], ignore_index=True)
+        self.roster = pd.concat([self.roster, self.pool[self.pool["entity"] == entity]], ignore_index=True)
         if self.native is not None:
             self.native.add(entity)
 
     def _remove_entity(self, entity: str) -> None:
-        self.network_entities.discard(entity.lower())
+        self.roster_entities.discard(entity.lower())
         self.outside_entities.add(entity.lower())
-        self.network = self.network[self.network["entity"] != entity]
+        self.roster = self.roster[self.roster["entity"] != entity]
         if self.native is not None:
             self.native.remove(entity)
 
@@ -247,13 +247,13 @@ class NetworkOptimizer:
     def _eval_addition(self, entity: str) -> float:
         """Weighted score after adding entity (no commit)."""
         entity_df = self.pool[self.pool["entity"] == entity]
-        network_df = pd.concat([self.network, entity_df], ignore_index=True)
+        roster_df = pd.concat([self.roster, entity_df], ignore_index=True)
         if self.native is not None:
             score = self.native.candidate_score(entity)
             if not self.config.metric_weights:
                 return score
-            return self._weighted_from_access(score, network_df)
-        return weighted_objective(self.members, self.thresholds, network_df,
+            return self._weighted_from_access(score, roster_df)
+        return weighted_objective(self.members, self.thresholds, roster_df,
                                   self.config.metric_weights, self.pool_stats)
 
     def _eval_swap(self, outsider: str, insider: str) -> float:
@@ -262,14 +262,14 @@ class NetworkOptimizer:
             score = self.native.swap_score(outsider, insider)
             if not self.config.metric_weights:
                 return score
-            network_df = self.network[self.network["entity"] != insider]
+            roster_df = self.roster[self.roster["entity"] != insider]
             outsider_df = self.pool[self.pool["entity"] == outsider]
-            network_df = pd.concat([network_df, outsider_df], ignore_index=True)
-            return self._weighted_from_access(score, network_df)
-        network_df = self.network[self.network["entity"] != insider]
+            roster_df = pd.concat([roster_df, outsider_df], ignore_index=True)
+            return self._weighted_from_access(score, roster_df)
+        roster_df = self.roster[self.roster["entity"] != insider]
         outsider_df = self.pool[self.pool["entity"] == outsider]
-        network_df = pd.concat([network_df, outsider_df], ignore_index=True)
-        return weighted_objective(self.members, self.thresholds, network_df,
+        roster_df = pd.concat([roster_df, outsider_df], ignore_index=True)
+        return weighted_objective(self.members, self.thresholds, roster_df,
                                   self.config.metric_weights, self.pool_stats)
 
     # ------------------------------------------------------------------
@@ -316,7 +316,7 @@ class NetworkOptimizer:
                     futures = [
                         executor.submit(
                             _score_candidate,
-                            self.pool, self.network, entity, None,
+                            self.pool, self.roster, entity, None,
                             self.members, self.thresholds,
                             self.config.metric_weights, self.pool_stats,
                         )
@@ -395,14 +395,14 @@ class NetworkOptimizer:
     def phase2_swaps(self) -> list[tuple[str, str]]:
         """Phase 2: Swap refinement.
 
-        Iteratively swap one network entity for one outside entity.
+        Iteratively swap one roster entity for one outside entity.
         Stops when no swap improves the score or max_rounds is reached.
         """
         if not self.config.enable_swaps:
             self._log("\n--- Phase 2: Swaps disabled ---")
             return []
 
-        if not self.network_entities or not self.outside_entities:
+        if not self.roster_entities or not self.outside_entities:
             self._log("\n--- Phase 2: Skipped (no entities to swap) ---")
             return []
 
@@ -424,7 +424,7 @@ class NetworkOptimizer:
             best_score = initial_score
             best_improvement = 0.0
 
-            in_entities = sorted(self.network_entities)
+            in_entities = sorted(self.roster_entities)
             out_entities = self._candidates()
 
             use_parallel = (
@@ -439,7 +439,7 @@ class NetworkOptimizer:
                     futures = [
                         executor.submit(
                             _score_candidate,
-                            self.pool, self.network, out_e, in_e,
+                            self.pool, self.roster, out_e, in_e,
                             self.members, self.thresholds,
                             self.config.metric_weights, self.pool_stats,
                         )
@@ -531,24 +531,24 @@ class NetworkOptimizer:
 
         entities_swapped = self.phase2_swaps()
 
-        final_network = self.network
+        final_roster = self.roster
         final_score = self._score()
         elapsed = time.time() - overall_start
 
         final_access = self._access()
         self._log(f"\n=== Final Score: {final_score:.2f}% (access: {final_access:.2f}%) ===")
-        self._log(f"  Entities in network: {len(self.network_entities)}")
-        self._log(f"  Providers in network: {len(final_network)}")
+        self._log(f"  Entities in roster: {len(self.roster_entities)}")
+        self._log(f"  Providers in roster: {len(final_roster)}")
         self._log(f"  Time: {elapsed:.1f}s")
 
         return SearchResult(
-            network=final_network,
+            roster=final_roster,
             score=final_score,
             access_score=final_access,
             elapsed=elapsed,
             entities_added=entities_added,
             entities_swapped=entities_swapped,
-            network_entities=set(self.network_entities),
+            roster_entities=set(self.roster_entities),
             additions=list(self._last_additions),
             swaps=list(self._last_swaps),
         )

@@ -1,6 +1,6 @@
 """Load optimizer inputs from a SQLite database.
 
-``load_all`` returns the ``(pool, members, thresholds, initial_network)``
+``load_all`` returns the ``(pool, members, thresholds, initial_roster)``
 tuple the app consumes. ``tools/build_database.py`` builds the database from
 the seeded synthetic dataset — no CSVs anywhere.
 """
@@ -96,14 +96,14 @@ def load_roster(conn: sqlite3.Connection, session: str = "default") -> pd.DataFr
 def load_all(db_path: str | Path):
     """Load everything the CLI/UI consume, mirroring data.load_all.
 
-    Returns (pool, members, thresholds, initial_network).
+    Returns (pool, members, thresholds, initial_roster).
     """
     conn = _connect(db_path)
     try:
         pool = load_pool(conn)
         members = load_members(conn)
         thresholds = load_thresholds(conn)
-        initial_network = load_roster(conn)
+        initial_roster = load_roster(conn)
     finally:
         conn.close()
 
@@ -126,11 +126,11 @@ def load_all(db_path: str | Path):
     print(f"  Pool: {len(pool)} providers, {pool['entity'].nunique()} entities, "
           f"{pool['specialty'].nunique()} specialties, {pool_counties} counties")
     print(f"  Members: {len(members)} across {members['county'].nunique()} counties")
-    print(f"  Initial roster: {len(initial_network)} providers, {initial_network['entity'].nunique()} entities")
+    print(f"  Initial roster: {len(initial_roster)} providers, {initial_roster['entity'].nunique()} entities")
     total_cells = sum(len(specs) for counties in thresholds.values() for specs in counties.values())
     print(f"  Cells: {total_cells} across {len(thresholds)} states")
 
-    return pool, members, thresholds, initial_network
+    return pool, members, thresholds, initial_roster
 
 
 def load_weights_from(db_path: str | Path) -> dict:

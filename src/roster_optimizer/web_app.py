@@ -1,4 +1,4 @@
-"""Local single-page web UI for the network optimizer.
+"""Local single-page web UI for the roster optimizer.
 
 Stdlib http.server + vanilla JS. The optimizer engine is held in-process and
 guarded by a lock; every mutating endpoint is serialized through the lock so
@@ -21,14 +21,14 @@ from urllib.parse import urlparse
 import pandas as pd
 
 from .fast_engine import NativeEngine
-from .search import NetworkOptimizer
+from .search import RosterOptimizer
 from .config import OptimizerConfig
 
 HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Network Optimizer</title>
+<title>Roster Optimizer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { color-scheme: light; }
@@ -93,16 +93,16 @@ HTML = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-  <h1>Network Optimizer</h1>
+  <h1>Roster Optimizer</h1>
   <div class="sub">Native C++ engine · synthetic SE-Michigan market · interactive set-aside &nbsp;·&nbsp; <a class="docs-link" href="/docs">How it works →</a></div>
 
   <div class="cards" id="cards"></div>
 
-  <div class="panel" id="network-panel">
-    <h2 class="panel-title">Network — roster &amp; recommendations</h2>
+  <div class="panel" id="roster-panel">
+    <h2 class="panel-title">Roster &amp; recommendations</h2>
     <div class="panel-head">
       <button id="optimize-btn">Optimize (Phase 1)</button>
-      <button id="clear-btn" class="ghost">Clear network</button>
+      <button id="clear-btn" class="ghost">Clear roster</button>
       <button id="unaside-btn" class="ghost">Undo all set-asides</button>
       <span class="muted" id="optimizing"></span>
     </div>
@@ -167,7 +167,7 @@ HTML = """<!DOCTYPE html>
   </div>
 
 <script>
-const state = { score: 0, plan: null, network: [], aside: [], rows: [], providers: 0, log: '' };
+const state = { score: 0, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '' };
 function pct(x) { return Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
@@ -186,7 +186,7 @@ function render() {
   const cards = document.getElementById('cards');
   cards.innerHTML = '';
   const entries = [['Coverage', pct(state.score), 'mean coverage across 33 cells'],
-                   ['Network', state.network ? state.network.length : 0, 'entities in network'],
+                   ['Roster', state.roster ? state.roster.length : 0, 'entities in roster'],
                    ['Set aside', state.aside ? state.aside.length : 0, 'entities excluded for now'],
                    ['Providers', state.providers || 0, 'total providers in engine']];
   for (const [n, v, l] of entries) {
@@ -209,17 +209,17 @@ function renderRoster() {
   const empty = document.getElementById('roster-empty');
   const table = document.getElementById('roster-table');
   const count = document.getElementById('roster-count');
-  const network = state.network || [];
+  const roster = state.roster || [];
   const m = rowMap();
-  count.textContent = `(${network.length})`;
-  empty.style.display = network.length ? 'none' : 'block';
-  table.style.display = network.length ? 'table' : 'none';
+  count.textContent = `(${roster.length})`;
+  empty.style.display = roster.length ? 'none' : 'block';
+  table.style.display = roster.length ? 'table' : 'none';
   tbody.innerHTML = '';
-  for (const e of network) {
+  for (const e of roster) {
     const r = m[e] || { providers: 0, specialties: [] };
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><span class="badge">in network</span><strong>${esc(e)}</strong></td>
+      <td><span class="badge">in roster</span><strong>${esc(e)}</strong></td>
       <td>${r.providers}</td>
       <td>${esc(r.specialties.join(' · '))}</td>
       <td><span class="muted">—</span></td>
@@ -336,9 +336,9 @@ function renderPlan() {
 function renderPool() {
   const tbody = document.getElementById('pool-rows');
   const count = document.getElementById('pool-count');
-  const network = state.network || [];
+  const roster = state.roster || [];
   const aside = state.aside || [];
-  const rows = (state.rows || []).filter(r => !network.includes(r.entity));
+  const rows = (state.rows || []).filter(r => !roster.includes(r.entity));
   count.textContent = `(${rows.length})`;
   tbody.innerHTML = '';
   for (const row of rows) {
@@ -367,7 +367,7 @@ async function refresh() {
   const res = await fetch('/api/state');
   const data = await res.json();
   state.score = data.score;
-  state.network = data.network;
+  state.roster = data.roster;
   state.aside = data.aside;
   state.providers = data.providers;
   state.rows = data.rows;
@@ -438,7 +438,7 @@ refresh();
 class _State:
     """In-process app state (single-threaded via a lock)."""
 
-    def __init__(self, pool, members, thresholds, weights=None, initial_network=None):
+    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None):
         self.pool = pool.copy()
         self.pool["entity"] = self.pool["entity"].astype(str).str.lower()
         self.members = members
@@ -446,14 +446,14 @@ class _State:
         self.weights = weights or {}
         self.engine = NativeEngine(members, self.pool, thresholds)
         # Seed the live roster (from the database) into the engine
-        if initial_network is not None and len(initial_network) > 0:
-            for entity in initial_network["entity"].astype(str).str.lower().unique():
+        if initial_roster is not None and len(initial_roster) > 0:
+            for entity in initial_roster["entity"].astype(str).str.lower().unique():
                 self.engine.add(entity)
 
     def rebuild_optimizer(self, max_rounds=60, patience=5, enable_swaps=False):
-        """Create a fresh optimizer over the current engine network + set-asides."""
-        network_entities = self.engine.network_entities()
-        net_df = self.pool[self.pool["entity"].isin(network_entities)].copy()
+        """Create a fresh optimizer over the current engine roster + set-asides."""
+        roster_entities = self.engine.roster_entities()
+        roster_df = self.pool[self.pool["entity"].isin(roster_entities)].copy()
         aside = self.engine.aside_entities()
         config = OptimizerConfig(
             max_rounds=max_rounds,
@@ -462,8 +462,8 @@ class _State:
             metric_weights=self.weights,
             verbosity=0,
         )
-        optimizer = NetworkOptimizer(
-            self.pool, self.members, self.thresholds, net_df, config,
+        optimizer = RosterOptimizer(
+            self.pool, self.members, self.thresholds, roster_df, config,
             native=self.engine,
         )
         return optimizer
@@ -475,7 +475,7 @@ class _State:
         for entity in self.engine.entity_list:
             st = stats.get(entity, {"providers": 0, "specialties": []})
             delta = None
-            if not self.engine.is_aside(entity) and not self.engine.is_in_network(entity):
+            if not self.engine.is_aside(entity) and not self.engine.is_in_roster(entity):
                 delta = self.engine.delta_candidate(entity)
             rows.append({
                 "entity": entity,
@@ -486,7 +486,7 @@ class _State:
         rows.sort(key=lambda r: (-(r["delta"] or 0)))
         return {
             "score": round(current, 2),
-            "network": self.engine.network_entities(),
+            "roster": self.engine.roster_entities(),
             "aside": self.engine.aside_entities(),
             "providers": int(len(self.pool)),
             "members": int(len(self.members)),
@@ -506,7 +506,7 @@ def _load_explainer() -> str | None:
 
 
 class OptimizerHandler(BaseHTTPRequestHandler):
-    server_version = "NetworkOptimizer/1.0"
+    server_version = "RosterOptimizer/1.0"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format, *args):  # noqa: A002
@@ -578,7 +578,7 @@ class OptimizerHandler(BaseHTTPRequestHandler):
 
             if path == "/api/add":
                 ok = entity and state.engine.add(entity)
-                self._send_json(200, state.state_json(log=f"Added '{entity}' to network" if ok else f"Could not add '{entity}'"))
+                self._send_json(200, state.state_json(log=f"Added '{entity}' to roster" if ok else f"Could not add '{entity}'"))
                 return
             if path == "/api/remove":
                 ok = entity and state.engine.remove(entity)
@@ -592,7 +592,7 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/clear":
                 state.engine.clear()
-                self._send_json(200, state.state_json(log="Network cleared"))
+                self._send_json(200, state.state_json(log="Roster cleared"))
                 return
             if path == "/api/reset_aside":
                 for ent in state.engine.aside_entities():
@@ -606,11 +606,11 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                     patience=int(body.get("patience", 5)),
                     enable_swaps=bool(body.get("enable_swaps", False)),
                 )
-                started = sorted(optimizer.network_entities)
+                started = sorted(optimizer.roster_entities)
                 started_score = optimizer.score()
                 result = optimizer.optimize()
                 elapsed = time.time() - start
-                # Revert the engine back to the pre-run network — the plan is a
+                # Revert the engine back to the pre-run roster — the plan is a
                 # preview; the user applies it via the per-row buttons.
                 state.engine.clear()
                 for e in started:
@@ -626,7 +626,7 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                     "score": round(result.score, 2),
                     "access_score": round(result.access_score, 2),
                     "entities_added": len(result.entities_added),
-                    "network_entities": sorted(result.network_entities),
+                    "roster_entities": sorted(result.roster_entities),
                     "elapsed": round(result.elapsed, 1),
                 }
                 payload["plan"] = {
@@ -634,7 +634,7 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                     "started_score": started_score,
                     "added": [{"entity": e, "delta": d} for e, d in result.additions],
                     "swapped": [{"removed": i, "added": o, "delta": d} for i, o, d in result.swaps],
-                    "final": sorted(result.network_entities),
+                    "final": sorted(result.roster_entities),
                     "final_score": result.score,
                 }
                 self._send_json(200, payload)
@@ -650,13 +650,13 @@ def run_web_app(
     weights: dict[str, float] | None = None,
     host: str = "127.0.0.1",
     port: int = 8765,
-    initial_network: pd.DataFrame | None = None,
+    initial_roster: pd.DataFrame | None = None,
 ):
-    state = _State(pool, members, thresholds, weights, initial_network)
+    state = _State(pool, members, thresholds, weights, initial_roster)
     server = ThreadingHTTPServer((host, port), OptimizerHandler)
     server.app_state = state  # type: ignore[attr-defined]
     server.app_lock = threading.Lock()  # type: ignore[attr-defined]
-    print(f"Network Optimizer UI → http://{host}:{port}/")
+    print(f"Roster Optimizer UI → http://{host}:{port}/")
     print(f"  {len(pool)} providers · {pool['entity'].nunique()} entities · "
           f"{len(members)} members · {state.engine.cell_count} cells")
     try:

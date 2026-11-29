@@ -15,15 +15,15 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from network_optimizer.database import load_all
-from network_optimizer.scoring import access_score, compute_coverage
-from network_optimizer.fast_engine import NativeEngine
+from roster_optimizer.database import load_all
+from roster_optimizer.scoring import access_score, compute_coverage
+from roster_optimizer.fast_engine import NativeEngine
 
 
 def main() -> int:
     repo = Path(__file__).resolve().parent.parent
     with tempfile.TemporaryDirectory() as tmp:
-        db = Path(tmp) / "network.db"
+        db = Path(tmp) / "roster.db"
         result = subprocess.run(
             [sys.executable, str(repo / "tools" / "build_database.py"), "--output", str(db)],
             capture_output=True, text=True,
@@ -50,7 +50,7 @@ def _run(repo: Path, db: Path) -> int:
 
     native_score = eng.score()
 
-    # Build the same network in the oracle path
+    # Build the same roster in the oracle path
     net = pool[pool["entity"].isin(picks)].reset_index(drop=True)
     oracle_score = access_score(members, thresholds, net)
 

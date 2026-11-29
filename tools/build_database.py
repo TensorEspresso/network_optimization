@@ -6,7 +6,7 @@ every run. The dataset is generated in memory (tools/synthetic_data.py) —
 no CSVs, no JSON inputs. SQLite is the only data store.
 
 Usage:
-    python tools/build_database.py [--output data/network.db] [--seed 42]
+    python tools/build_database.py [--output data/roster.db] [--seed 42]
         [--entities 150] [--members 1000] [--roster "entity_a,entity_b"]
         [--weights '{"efficiency": 0.3}']
 """
@@ -27,7 +27,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "tools"))
 
-from network_optimizer.schema import (  # noqa: E402
+from roster_optimizer.schema import (  # noqa: E402
     SCHEMA_VERSION,
     create_schema,
     drop_schema,
@@ -194,8 +194,8 @@ def main() -> None:
         description="Build the SQLite database from the seeded synthetic dataset "
                     "(in-memory — no CSVs, no JSON inputs)"
     )
-    parser.add_argument("--output", type=Path, default=Path("data/network.db"),
-                        help="Output SQLite path (default: data/network.db)")
+    parser.add_argument("--output", type=Path, default=Path("data/roster.db"),
+                        help="Output SQLite path (default: data/roster.db)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
     parser.add_argument("--entities", type=int, default=150, help="Entities to generate (default: 150)")
     parser.add_argument("--members", type=int, default=1000, help="Members to generate (default: 1000)")

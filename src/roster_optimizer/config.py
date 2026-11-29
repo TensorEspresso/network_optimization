@@ -15,7 +15,7 @@ MEMBER_REQUIRED = frozenset({"id", "state", "county", "lat", "lon"})
 
 @dataclass
 class OptimizerConfig:
-    """Configuration for the network optimizer."""
+    """Configuration for the roster optimizer."""
 
     # Search control
     max_rounds: int = 100

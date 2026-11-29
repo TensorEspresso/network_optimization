@@ -39,7 +39,7 @@ struct EngineImpl {
     std::vector<int> members_of_county;  // flat concatenated member indices
     std::vector<int> county_start;       // members_of_county[county_start[c] .. county_start[c+1])
 
-    std::vector<bool> in_network;
+    std::vector<bool> in_roster;
     std::vector<bool> aside;
 
     static int num_words(int n) { return (n + 63) / 64; }
@@ -62,13 +62,13 @@ struct EngineImpl {
         std::vector<uint64_t> or_mask(words, 0ULL);
 
         for (int e = 0; e < entity_count; ++e) {
-            if (!in_network[e]) continue;
+            if (!in_roster[e]) continue;
             const std::vector<uint64_t>& m = entity_cell_mask[e][c];
             for (int w = 0; w < words; ++w) or_mask[w] |= m[w];
         }
         if (extra_entity && !extra_entity->empty()) {
             const int extra = (*extra_entity)[0];
-            if (!in_network[extra] && !aside[extra]) {
+            if (!in_roster[extra] && !aside[extra]) {
                 const std::vector<uint64_t>& m = entity_cell_mask[extra][c];
                 for (int w = 0; w < words; ++w) or_mask[w] |= m[w];
             }
@@ -207,7 +207,7 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
         }
     }
 
-    e->in_network.assign(e->entity_count, false);
+    e->in_roster.assign(e->entity_count, false);
     e->aside.assign(e->entity_count, false);
 
     return (Engine*)e;
@@ -225,10 +225,10 @@ int engine_cell_count(Engine* e) {
     return ((EngineImpl*)e)->cell_count;
 }
 
-int engine_is_in_network(Engine* e, int entity_idx) {
+int engine_is_in_roster(Engine* e, int entity_idx) {
     auto* p = (EngineImpl*)e;
     if (entity_idx < 0 || entity_idx >= p->entity_count) return 0;
-    return p->in_network[entity_idx] ? 1 : 0;
+    return p->in_roster[entity_idx] ? 1 : 0;
 }
 
 int engine_is_aside(Engine* e, int entity_idx) {
@@ -254,18 +254,18 @@ void engine_add(Engine* e, int entity_idx) {
     auto* p = (EngineImpl*)e;
     if (entity_idx < 0 || entity_idx >= p->entity_count) return;
     if (p->aside[entity_idx]) return;
-    p->in_network[entity_idx] = true;
+    p->in_roster[entity_idx] = true;
 }
 
 void engine_remove(Engine* e, int entity_idx) {
     auto* p = (EngineImpl*)e;
     if (entity_idx < 0 || entity_idx >= p->entity_count) return;
-    p->in_network[entity_idx] = false;
+    p->in_roster[entity_idx] = false;
 }
 
-void engine_clear_network(Engine* e) {
+void engine_clear_roster(Engine* e) {
     auto* p = (EngineImpl*)e;
-    std::fill(p->in_network.begin(), p->in_network.end(), false);
+    std::fill(p->in_roster.begin(), p->in_roster.end(), false);
 }
 
 void engine_set_aside(Engine* e, int entity_idx, int aside) {
@@ -273,8 +273,8 @@ void engine_set_aside(Engine* e, int entity_idx, int aside) {
     if (entity_idx < 0 || entity_idx >= p->entity_count) return;
     p->aside[entity_idx] = (aside != 0);
     if (p->aside[entity_idx]) {
-        // An entity that is set aside must not be in the network.
-        p->in_network[entity_idx] = false;
+        // An entity that is set aside must not be in the roster.
+        p->in_roster[entity_idx] = false;
     }
 }
 

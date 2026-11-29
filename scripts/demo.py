@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from network_optimizer import (
-    NetworkOptimizer,
+from roster_optimizer import (
+    RosterOptimizer,
     OptimizerConfig,
     compute_coverage,
     load_all,
@@ -37,7 +37,7 @@ def run_optimizer(
     weights: dict[str, float],
     min_entity_size: int | None,
     max_rounds: int,
-    initial_network: pd.DataFrame | None = None,
+    initial_roster: pd.DataFrame | None = None,
     max_entity_size: int | None = None,
 ) -> dict:
     """Run the optimizer and return structured results."""
@@ -47,19 +47,19 @@ def run_optimizer(
         entity_sizes = filtered_pool.groupby("entity").size()
         qualifying = set(entity_sizes[entity_sizes >= min_entity_size].index)
         filtered_pool = filtered_pool[filtered_pool["entity"].isin(qualifying)].reset_index(drop=True)
-        if initial_network is not None:
-            initial_network = initial_network[initial_network["entity"].isin(qualifying)].reset_index(drop=True)
+        if initial_roster is not None:
+            initial_roster = initial_roster[initial_roster["entity"].isin(qualifying)].reset_index(drop=True)
 
     if max_entity_size is not None:
         entity_sizes = filtered_pool.groupby("entity").size()
         qualifying = set(entity_sizes[entity_sizes <= max_entity_size].index)
-        # Preserve entities already in initial_network
-        if initial_network is not None:
-            existing = set(initial_network["entity"].unique())
+        # Preserve entities already in initial_roster
+        if initial_roster is not None:
+            existing = set(initial_roster["entity"].unique())
             qualifying = qualifying | existing
         filtered_pool = filtered_pool[filtered_pool["entity"].isin(qualifying)].reset_index(drop=True)
 
-    net = initial_network if initial_network is not None else filtered_pool.iloc[:0].copy()
+    roster = initial_roster if initial_roster is not None else filtered_pool.iloc[:0].copy()
 
     config = OptimizerConfig(
         max_rounds=max_rounds,
@@ -71,18 +71,18 @@ def run_optimizer(
         verbosity=0,
     )
 
-    optimizer = NetworkOptimizer(filtered_pool, members, thresholds, net, config)
+    optimizer = RosterOptimizer(filtered_pool, members, thresholds, roster, config)
     result = optimizer.optimize()
 
     # Get final coverage
-    coverage = compute_coverage(members, thresholds, result.network)
+    coverage = compute_coverage(members, thresholds, result.roster)
 
     return {
         "score": round(result.score, 2),
         "access_score": round(result.access_score, 2),
-        "network_entities": sorted(result.network_entities),
-        "num_entities": len(result.network_entities),
-        "num_providers": len(result.network),
+        "roster_entities": sorted(result.roster_entities),
+        "num_entities": len(result.roster_entities),
+        "num_providers": len(result.roster),
         "entities_added": result.entities_added,
         "elapsed": round(result.elapsed, 1),
         "num_candidates": filtered_pool["entity"].nunique(),
@@ -95,7 +95,7 @@ def format_table(anchor: dict, additions: list[dict], total_time: float) -> str:
     """Format results as a console table."""
     lines = []
     lines.append("")
-    lines.append("=== Network Build Demo ===")
+    lines.append("=== Roster Build Demo ===")
     lines.append("")
 
     # Anchor
@@ -182,9 +182,9 @@ def build_report(anchor: dict, additions: list[dict], coverage: list[dict]) -> d
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Network build demo: anchor + 5 optimal additions")
-    parser.add_argument("--db", type=Path, default=Path("data/network.db"),
-                        help="SQLite database built by tools/build_database.py (default: data/network.db)")
+    parser = argparse.ArgumentParser(description="Roster build demo: anchor + 5 optimal additions")
+    parser.add_argument("--db", type=Path, default=Path("data/roster.db"),
+                        help="SQLite database built by tools/build_database.py (default: data/roster.db)")
     parser.add_argument("--output", type=Path, default=None, help="Output JSON path")
     parser.add_argument("--anchor-min", type=int, default=1,
                         help="Minimum providers per entity for anchor selection (default: 1)")
@@ -222,7 +222,7 @@ def main() -> None:
     # Stage 2: Add 5 entities (min 25, max 249 providers)
     print(f"\n--- Stage 2: Add 5 Entities (min {args.addition_min} providers) ---")
     additions = []
-    current_network = anchor_df
+    current_roster = anchor_df
     prev_score = anchor_result["score"]
 
     for i in range(5):
@@ -231,7 +231,7 @@ def main() -> None:
             pool, members, thresholds, weights,
             min_entity_size=args.addition_min,
             max_rounds=1,
-            initial_network=current_network,
+            initial_roster=current_roster,
             max_entity_size=args.addition_max,
         )
         if not r["entities_added"]:
@@ -245,16 +245,16 @@ def main() -> None:
         additions.append(r)
         print(f"  Round {i + 2}: +{entity} ({r['num_providers']} providers) → score {r['score']}% (+{delta})")
 
-        # Update network
+        # Update roster
         entity_df = pool[pool["entity"].str.lower() == entity].reset_index(drop=True)
-        current_network = pd.concat([current_network, entity_df], ignore_index=True)
+        current_roster = pd.concat([current_roster, entity_df], ignore_index=True)
         prev_score = r["score"]
 
     # Output
     print(format_table(anchor_result, additions, round(time.time() - overall_start, 1)))
 
     # Coverage details
-    final_coverage = compute_coverage(members, thresholds, current_network)
+    final_coverage = compute_coverage(members, thresholds, current_roster)
     report = build_report(anchor_result, additions, final_coverage)
 
     if args.output:
