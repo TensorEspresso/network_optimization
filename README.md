@@ -25,7 +25,7 @@ The native engine owns the **full weighted objective** — coverage, distance, a
 
 ### Interactive set-aside
 
-The web UI (`--web`) is organized around a left sidebar with five sections: **Roster** (default — the interactive demo), **Networks** (planned), **Optimization** (objectives + the plan), **Healthcare Universe** (planned), and **Documentation** (/docs). The Roster view gives you geography + selection-bounded building, the live roster/set-asides/pool; the Optimization view holds the objectives, the optimize/clear/undo controls and the recommended plan.
+The web UI (`--web`) is organized around a left sidebar with five sections: **Roster** (default — the payer-level master roster + the interactive demo lens), **Networks** (planned), **Optimization** (objectives + the plan), **Healthcare Universe** (planned), and **Documentation** (/docs). The Roster view leads with the **payer roster** — the payer's contracted entities with their line-of-business (LOB) tags, provider counts, specialties and counties, plus a roll-up (entities · providers · counties · specialties · LOBs · in-scope count) — and then the demo lens (geography picker + selection panel + the live roster/set-asides/pool). The Optimization view holds the objectives, the optimize/clear/undo controls and the recommended plan.
 
 The roster view lets you set objective weights (access remainder, distance, column metrics) in a live **Objectives** panel, mark a recommended entity as **set aside** (down-vote / exclude) and re-run the search — the engine's per-cell bitset state makes this a microsecond operation instead of recomputing haversine distances. This is the interactive re-optimization loop the app is built for. Changing an objective re-scores the current roster instantly; re-optimizing stays an explicit click.
 
@@ -128,7 +128,7 @@ The UI shows the live coverage score, a **Geography** picker (SE Michigan 3 coun
 ### The schema
 
 Everything the app knows about data is these tables — `entities`, `providers`, `members`, `cells`, `weights`,
-`roster`, `runs`, `build_info`. Nothing else is the app's source of truth.
+`roster`, `runs`, `build_info`. Nothing else is the app's source of truth. Entities carry a `lobs` column — a JSON array of their contracted lines of business (e.g. `["commercial"]`). The roster table (session `default`) holds the payer's contracted entities; the payer-level roster view renders that with LOB badges, and the engine seeds the live roster from it.
 
 **Pool / Roster** — provider-level data with entity grouping:
 - Required: `id`, `entity`, `specialty`, `lat`, `lon`, `state`, `effectiveness`, `efficiency`
@@ -170,7 +170,8 @@ The build is idempotent (drop + recreate) and fingerprints what it wrote into `b
 with `--seed` (default 42) / `--entities` / `--members`; override the default objective weights with `--weights`
 (e.g. `--weights '{"efficiency": 0.3, "effectiveness": 0.2}'`) or set the distance weight with `--distance-weight 0.3`;
 seed the live roster with `--roster` (e.g.
-`--roster entity_000_macomb_family_practice,entity_001_oakland_family_practice`).
+`--roster entity_000_macomb_family_practice,entity_001_oakland_family_practice`) and tag LOBs with `--lobs` (e.g.
+`--lobs entity_000_macomb_family_practice:commercial,entity_001_oakland_family_practice:commercial|medicare`).
 
 The original Michigan reference data (`mi_market_data.csv`, `MedicareSampleCensus2023Q4.csv`,
 `mi_members_sample.csv`, `thresholds.json`) is gitignored and not wired into the

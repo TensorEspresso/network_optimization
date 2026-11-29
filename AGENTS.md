@@ -5,11 +5,19 @@
 national-scale validation, and the NPD deferral. This file is commands + architecture.
 
 **Product model (locked 2026-11-29):** the roster is the payer-level master set of
-contracted entities (each with a *set* of lines of business). Networks are derived
+contracted entities (each with a *set* of lines of business — the `lobs` column,
+JSON array on `entities`). Networks are derived
 from the roster (geography × specialties × thresholds × objective × target LOB).
 Optimization is done at the roster level — suite-weighted across the network suite,
 with two action economics (add entity = new contract; extend entity = amendment).
 Per-network breakdowns are evidence, not the optimized quantity.
+
+**Payer roster (built 2026-11-29):** the roster table (session `default`) is the payer's
+contracted set. The web UI leads the Roster view with the **payer roster** — LOB badges,
+provider counts, specialties, counties + a roll-up (entities · providers · counties ·
+specialties · LOBs · in-scope count) — then the demo lens (scope picker + selection panel +
+live roster/pool tables), which is the optimizer's working view. The engine seeds the
+live roster from the roster table at startup.
 
 ## Setup
 - **Python**: 3.9+ | **Venv**: `.venv/` (pre-created)

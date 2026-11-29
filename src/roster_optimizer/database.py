@@ -176,3 +176,52 @@ def load_weights_from(db_path: str | Path) -> dict:
         return load_weights(conn)
     finally:
         conn.close()
+
+
+def load_payer_roster(db_path: str | Path, session: str = "default") -> pd.DataFrame:
+    """Load the payer-level roster: the contracted entities + their LOB tags.
+
+    Returns one row per roster entity (from the roster table), with:
+      entity_id, name, lobs (parsed list), state, counties (sorted unique),
+      specialties (sorted unique), providers
+    """
+    import json
+
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT e.id AS entity_id, e.name AS name, e.lobs AS lobs,
+                   p.state AS state, p.county AS county, p.specialty AS specialty
+            FROM entities e
+            JOIN roster r ON r.entity_id = e.id AND r.session = ?
+            JOIN providers p ON p.entity_id = e.id
+            ORDER BY e.name
+            """,
+            (session,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    by_id: dict = {}
+    for entity_id, name, lobs_json, state, county, specialty in rows:
+        try:
+            lobs = json.loads(lobs_json or "[]")
+        except json.JSONDecodeError:
+            lobs = []
+        rec = by_id.setdefault((entity_id, name), {
+            "entity_id": entity_id, "name": name, "lobs": lobs,
+            "state": state, "counties": set(), "specialties": set(),
+            "providers": 0,
+        })
+        rec["counties"].add(county)
+        rec["specialties"].add(specialty)
+        rec["providers"] += 1
+
+    data = [{
+        "entity_id": v["entity_id"], "name": v["name"], "lobs": v["lobs"],
+        "state": v["state"], "counties": sorted(v["counties"]),
+        "specialties": sorted(v["specialties"]), "providers": v["providers"],
+    } for (_, _), v in sorted(by_id.items(), key=lambda item: item[1]["name"])]
+
+    return pd.DataFrame(data, columns=["entity_id", "name", "lobs", "state", "counties", "specialties", "providers"])

@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "tools"))
 
-from roster_optimizer.database import load_all as load_all_db, load_weights_from  # noqa: E402
+from roster_optimizer.database import load_all as load_all_db, load_weights_from, load_payer_roster  # noqa: E402
 from roster_optimizer.schema import SCHEMA_VERSION, TABLES  # noqa: E402
 from synthetic_data import generate  # noqa: E402
 
@@ -133,6 +133,27 @@ def test_roster_roundtrip(tmp_path):
     assert set(initial_roster["entity"].unique()) == set(names)
     # Roster entities must be present in the pool
     assert set(initial_roster["id"]).issubset(set(pool["id"]))
+
+
+def test_payer_roster_loads_lobs_and_metadata(tmp_path):
+    """The payer-level roster: lobs, specialties, counties, provider counts."""
+    db = tmp_path / "roster.db"
+    _build(db)  # build first so we can pick real entity names
+    names = _first_two_entities(db)
+    _build(db, extra_args=[
+        "--roster", ",".join(names),
+        "--lobs", f"{names[0]}:commercial,{names[1]}:commercial|medicare",
+    ])
+
+    payer = load_payer_roster(db)
+    assert len(payer) == 2
+    by_name = payer.set_index("name")
+    assert by_name.loc[names[0], "lobs"] == ["commercial"]
+    assert by_name.loc[names[1], "lobs"] == ["commercial", "medicare"]
+    assert all(n in payer["name"].values for n in names)
+    assert (payer["providers"] > 0).all()
+    assert all(len(s) > 0 for s in payer["specialties"])
+    assert all(len(c) > 0 for c in payer["counties"])
 
 
 def test_unknown_roster_entity_warns(tmp_path):

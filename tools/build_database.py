@@ -79,6 +79,24 @@ def _parse_weights(raw: str | None, seed_weights: dict) -> dict:
     return {k: float(v) for k, v in parsed.items()}
 
 
+def _parse_lobs(raw: str) -> dict:
+    """Parse 'entity_a:commercial,entity_b:commercial|medicare' -> {name: [lob, ...]}."""
+    out: dict = {}
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        name, sep, lob_list = part.partition(":")
+        name = name.strip().lower()
+        if not sep or not name:
+            raise SystemExit(f"Invalid --lobs entry (expected 'entity_name:lob,lob'): {part!r}")
+        lobs = [lob.strip().lower() for lob in lob_list.split("|") if lob.strip()]
+        if not lobs:
+            raise SystemExit(f"Empty LOB list for entity {name!r}")
+        out[name] = lobs
+    return out
+
+
 def build(args) -> None:
     data = generate(seed=args.seed, n_entities=args.entities, n_members=args.members,
                     layout=args.layout)
@@ -92,6 +110,10 @@ def build(args) -> None:
         roster_entities = set(
             part.strip().lower() for part in args.roster.split(",") if part.strip()
         )
+
+    entity_lobs: dict = {}
+    if args.lobs is not None:
+        entity_lobs = _parse_lobs(args.lobs)
 
     # --- entities: dedup by name, stable ids (sorted order) ---
     entity_names = sorted(set(pool["entity"].unique()))
@@ -125,8 +147,8 @@ def build(args) -> None:
         drop_schema(conn)
         create_schema(conn)
 
-        conn.executemany("INSERT INTO entities (id, name) VALUES (?, ?)", [
-            (entity_id[name], name) for name in entity_names
+        conn.executemany("INSERT INTO entities (id, name, lobs) VALUES (?, ?, ?)", [
+            (entity_id[name], name, json.dumps(entity_lobs.get(name, []))) for name in entity_names
         ])
 
         conn.executemany(
@@ -192,6 +214,8 @@ def build(args) -> None:
     print(f"  Cells: {len(cells)} across {len(thresholds)} states")
     print(f"  Weights: {len(weights)} ({', '.join(weights)})")
     print(f"  Roster: {len(roster_entity_ids)} entities (default session)")
+    lobbed = {n: lobs for n, lobs in entity_lobs.items() if n in entity_id}
+    print(f"  Tagged LOBs: {len(lobbed)} entities ({', '.join(sorted(lobbed))})")
     print(f"  Fingerprint: {fingerprint[:16]}...")
 
 
@@ -211,6 +235,9 @@ def main() -> None:
                         help="Members to generate (default: 1000 for se_michigan, 80000 for national)")
     parser.add_argument("--roster", type=str, default=None,
                         help='Comma-separated entity names to seed the roster table (default: empty)')
+    parser.add_argument("--lobs", type=str, default=None,
+                        help="Entity LOB tags, e.g. 'entity_a:commercial,entity_b:commercial|medicare' "
+                             "(default: no tags)")
     parser.add_argument("--weights", type=str, default=None,
                         help='JSON object of metric weights, e.g. \'{"efficiency": 0.3}\' (default: dataset defaults)')
     args = parser.parse_args()

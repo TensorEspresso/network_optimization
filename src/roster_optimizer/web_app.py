@@ -25,7 +25,7 @@ from .fast_engine import NativeEngine
 from .search import RosterOptimizer
 from .config import OptimizerConfig
 from .geography import SCOPES, get_scope
-from .database import load_all as _load_all
+from .database import load_all as _load_all, load_payer_roster as _load_payer_roster
 from .selection import Selection, apply_selection, selection_options, validate as _validate_selection
 
 HTML = """<!DOCTYPE html>
@@ -152,6 +152,20 @@ HTML = """<!DOCTYPE html>
   .obj-row.readonly .obj-val { color: #0f1c2e; }
   .obj-row input[type=range] { width: 100%; accent-color: #1e2a4a; }
   .obj-row.off input[type=range], .obj-row.off .obj-val, .obj-row.off .obj-label { opacity: 0.4; }
+  .payer-roster { background: #fbf9f2; border: 1px solid #ece5d3; border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+  .payer-roster .panel-title { margin-bottom: 10px; }
+  .payer-rollup { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  .payer-rollup .card { flex: 1 1 130px; background: #fff; border-radius: 10px; }
+  .payer-rollup .n { color: #0e7a6f; }
+  .payer-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .payer-table th { text-align: left; color: #999; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; padding: 6px 8px 6px 0; border-bottom: 1px solid #e8e0cd; }
+  .payer-table td { padding: 7px 8px 7px 0; border-bottom: 1px solid #f2ecdf; vertical-align: middle; }
+  .payer-table tr:last-child td { border-bottom: none; }
+  .lob-badge { display: inline-block; background: #eef7f6; color: #0e7a6f; border: 1px solid #b8e2dc; border-radius: 999px; padding: 2px 9px; font-size: 10.5px; font-weight: 600; margin-right: 4px; margin-bottom: 2px; }
+  .lob-badge.no-lob { background: #f5f5f3; color: #999; border-color: #e2e2de; font-weight: 400; }
+  .muted.in-scope-note { color: #0e7a6f; font-weight: 600; }
+  .muted.out-scope-note { color: #c2410c; font-weight: 600; }
+  .demo-lens-label { text-align: center; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: #b8b0a0; margin: 18px 0 10px; }
   .obj-total { display: flex; gap: 16px; align-items: center; font-size: 11.5px; color: #777; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e5e5e0; }
   .obj-total b { color: #0e7a6f; }
   details.sec { border-bottom: 1px solid #f0f0ec; padding-bottom: 12px; margin-bottom: 12px; }
@@ -200,6 +214,17 @@ HTML = """<!DOCTYPE html>
   </div>
 
   <div class="view active" data-view="roster">
+  <div class="payer-roster" id="payer-roster">
+    <h2 class="panel-title">Payer roster <span class="muted" id="payer-count"></span></h2>
+    <div class="payer-rollup" id="payer-rollup"></div>
+    <table class="payer-table" id="payer-table">
+      <thead><tr><th>Entity</th><th>LOBs</th><th>Providers</th><th>Specialties</th><th>Counties</th></tr></thead>
+      <tbody id="payer-rows"></tbody>
+    </table>
+    <div class="muted" id="payer-empty" style="padding: 8px 0;">— no payer roster contracted yet —</div>
+  </div>
+
+  <div class="demo-lens-label">Demo scope · working view</div>
   <div class="geo-bar" id="geo-bar">
     <label for="geo-select">Geography</label>
     <select id="geo-select"></select>
@@ -331,7 +356,7 @@ HTML = """<!DOCTYPE html>
   </main><!-- /main -->
 
 <script>
-const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [] };
+const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null };
 function pct(x) { return Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
@@ -382,6 +407,7 @@ function render() {
     cards.appendChild(c);
   }
   renderObjectivePanel();
+  renderPayerRoster();
 
   const log = document.getElementById('log');
   if (state.log) log.textContent = state.log;
@@ -389,6 +415,57 @@ function render() {
   renderAside();
   renderPlan();
   renderPool();
+}
+
+function renderPayerRoster() {
+  const rollup = state.payer_rollup || { entities: 0, providers: 0, counties: [], specialties: [], lobs: [], in_scope: 0 };
+  const rows = state.payer_roster || [];
+
+  const count = document.getElementById('payer-count');
+  if (count) count.textContent = `(${rows.length})`;
+
+  const rollupEl = document.getElementById('payer-rollup');
+  if (rollupEl) {
+    rollupEl.innerHTML = '';
+    const entries = [['Entities', rows.length, 'contracted'],
+                     ['Providers', rollup.providers || 0, 'across the payer roster'],
+                     ['Counties', (rollup.counties || []).length, (rollup.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · ')],
+                     ['Specialties', (rollup.specialties || []).length, (rollup.specialties || []).join(' · ')]];
+    for (const [n, v, l] of entries) {
+      const c = document.createElement('div');
+      c.className = 'card';
+      c.innerHTML = `<div class="n">${v}</div><div class="l">${n} — ${esc(l)}</div>`;
+      rollupEl.appendChild(c);
+    }
+    const lobs = (rollup.lobs || []);
+    if (lobs.length) {
+      const c = document.createElement('div');
+      c.className = 'card';
+      c.innerHTML = `<div class="n">${lobs.length}</div><div class="l">LOB${lobs.length > 1 ? 's' : ''} — ${lobs.map(esc).join(' · ')}</div>`;
+      rollupEl.appendChild(c);
+    }
+  }
+
+  const table = document.getElementById('payer-table');
+  const empty = document.getElementById('payer-empty');
+  const tbody = document.getElementById('payer-rows');
+  table.style.display = rows.length ? 'table' : 'none';
+  empty.style.display = rows.length ? 'none' : 'block';
+  tbody.innerHTML = '';
+  for (const r of rows) {
+    const lobBadges = r.lobs && r.lobs.length
+      ? r.lobs.map(lob => `<span class="lob-badge">${esc(lob)}</span>`).join('')
+      : `<span class="lob-badge no-lob">no LOB tag</span>`;
+    const inView = state.roster && state.roster.includes(r.entity);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${esc(r.entity)}</strong>${inView ? ' <span class="muted">· in live roster</span>' : ''}</td>
+      <td>${lobBadges}</td>
+      <td>${r.providers}</td>
+      <td>${esc((r.specialties || []).join(' · '))}</td>
+      <td>${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}</td>`;
+    tbody.appendChild(tr);
+  }
 }
 
 function renderRoster() {
@@ -631,6 +708,7 @@ async function applySelection() {
     state.access_weight = data.access_weight; state.distance_weight = data.distance_weight;
     state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
     state.providers = data.providers || 0; state.rows = data.rows || [];
+    state.payer_roster = data.payer_roster || []; state.payer_rollup = data.payer_rollup || null;
     state.plan = null;
     state.log = data.log || state.log;
     render();
@@ -656,6 +734,7 @@ document.getElementById('sel-reset').addEventListener('click', async () => {
     state.access_weight = data.access_weight; state.distance_weight = data.distance_weight;
     state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
     state.providers = data.providers || 0; state.rows = data.rows || [];
+    state.payer_roster = data.payer_roster || []; state.payer_rollup = data.payer_rollup || null;
     state.plan = null;
     state.log = data.log || state.log;
     render();
@@ -695,6 +774,8 @@ async function refresh() {
   state.aside = data.aside;
   state.providers = data.providers;
   state.rows = data.rows;
+  state.payer_roster = data.payer_roster || [];
+  state.payer_rollup = data.payer_rollup || null;
   render();
 }
 
@@ -885,6 +966,7 @@ document.getElementById('geo-select').addEventListener('change', async (e) => {
     state.access_weight = data.access_weight; state.distance_weight = data.distance_weight;
     state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
     state.providers = data.providers || 0; state.rows = data.rows || [];
+    state.payer_roster = data.payer_roster || []; state.payer_rollup = data.payer_rollup || null;
     state.plan = null;
     state.log = data.log || state.log;
     render();
@@ -904,8 +986,9 @@ refresh();
 class _State:
     """In-process app state (single-threaded via a lock)."""
 
-    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None, selection=None, options=None):
+    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None, selection=None, options=None, payer_roster=None):
         self.scope = scope
+        self.payer_roster = payer_roster if payer_roster is not None else pd.DataFrame()
         self.scope_info = None
         if scope:
             self.scope_info = {"id": scope["id"], "label": scope["label"], "description": scope["description"], "enabled": scope["enabled"]}
@@ -965,8 +1048,32 @@ class _State:
             })
         rows.sort(key=lambda r: (-(r["delta"] or 0)))
         non_access_w = self.distance_weight + sum(self.weights.values())
+        payer_roster = []
+        in_scope = 0
+        scope_entities = set(self.pool["entity"].astype(str).str.lower().unique())
+        for _, r in self.payer_roster.iterrows():
+            payer_roster.append({
+                "entity": r["name"],
+                "lobs": list(r["lobs"]),
+                "providers": int(r["providers"]),
+                "specialties": list(r["specialties"]),
+                "counties": list(r["counties"]),
+                "state": r["state"],
+            })
+            # How much of this entity is visible in the current (scope/selection) view?
+            in_scope += 1 if r["name"].lower() in scope_entities else 0
+        payer_rollup = {
+            "entities": len(payer_roster),
+            "providers": sum(r["providers"] for r in payer_roster),
+            "specialties": sorted({sp for r in payer_roster for sp in r["specialties"]}),
+            "counties": sorted({c for r in payer_roster for c in r["counties"]}),
+            "lobs": sorted({lob for r in payer_roster for lob in r["lobs"]}),
+            "in_scope": in_scope,
+        }
         return {
             "scope": getattr(self, "scope_info", None),
+            "payer_roster": payer_roster,
+            "payer_rollup": payer_rollup,
             "scopes": [{"id": sc["id"], "label": sc["label"], "description": sc["description"], "enabled": sc["enabled"]} for sc in SCOPES],
             "selection": {
                 "counties": (list(self.selection.counties) if self.selection and self.selection.counties else None),
@@ -1141,7 +1248,8 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                                    weights=self.app_state.weights,
                                    initial_roster=None,
                                    distance_weight=self.app_state.distance_weight,
-                                   scope=new_scope)
+                                   scope=new_scope,
+                                   payer_roster=self.app_state.payer_roster)
                 new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
                 added = 0
                 for e in old_roster:
@@ -1194,7 +1302,8 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                                    distance_weight=state.distance_weight,
                                    scope=state.scope,
                                    selection=sel,
-                                   options=options)
+                                   options=options,
+                                   payer_roster=state.payer_roster)
                 new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
                 carried = 0
                 for e in old_roster:
@@ -1263,8 +1372,9 @@ def run_web_app(
     distance_weight: float = 0.0,
     db_path=None,
     scope=None,
+    payer_roster=None,
 ):
-    state = _State(pool, members, thresholds, weights, initial_roster, distance_weight, scope=scope)
+    state = _State(pool, members, thresholds, weights, initial_roster, distance_weight, scope=scope, payer_roster=payer_roster)
     server = ThreadingHTTPServer((host, port), OptimizerHandler)
     server.app_state = state  # type: ignore[attr-defined]
     server.app_db_path = db_path  # type: ignore[attr-defined]
@@ -1275,6 +1385,10 @@ def run_web_app(
         print(f"  Geography: {scope['label']} ({scope['description']})")
     print(f"  {len(pool)} providers · {pool['entity'].nunique()} entities · "
           f"{len(members)} members · {state.engine.cell_count} cells")
+    if len(state.payer_roster) > 0:
+        print(f"  Payer roster: {len(state.payer_roster)} entities · "
+              f"{state.payer_roster['providers'].sum()} providers · "
+              f"LOBs: {sorted({lob for lobs in state.payer_roster['lobs'] for lob in lobs})}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

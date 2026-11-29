@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from .config import OptimizerConfig
-from .database import load_all, load_weights_from
+from .database import load_all, load_weights_from, load_payer_roster
 from .geography import get_scope, SCOPES
 from .search import RosterOptimizer
 from .fast_engine import NativeEngine
@@ -109,9 +109,11 @@ def main() -> None:
     if args.web:
         # Web UI requires the native engine (live set-aside/add/remove)
         from .web_app import run_web_app
+        payer_roster = load_payer_roster(args.db)
         run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port,
                     initial_roster, distance_weight=args.distance_weight,
-                    db_path=args.db, scope=scope)
+                    db_path=args.db, scope=scope,
+                    payer_roster=payer_roster)
         return
 
     try:
