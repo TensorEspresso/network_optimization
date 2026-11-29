@@ -26,6 +26,9 @@ class OptimizerConfig:
     # Search strategy
     search_mode: str = "first_improvement"  # "steepest" | "first_improvement"
     metric_weights: dict[str, float] = field(default_factory=dict)  # {"efficiency": 0.3}
+    # Explicit weight for the county-scoped mean-distance objective (0 = off).
+    # Access always gets the remainder weight.
+    distance_weight: float = 0.0
 
     # Phase control
     enable_swaps: bool = False
@@ -54,11 +57,13 @@ class OptimizerConfig:
             raise ValueError("verbosity must be 0, 1, or 2")
         if self.search_mode not in ("steepest", "first_improvement"):
             raise ValueError("search_mode must be 'steepest' or 'first_improvement'")
+        if not 0.0 <= self.distance_weight < 1.0:
+            raise ValueError("distance_weight must be in [0, 1)")
         if self.metric_weights:
             if any(v < 0 or v > 1 for v in self.metric_weights.values()):
                 raise ValueError("metric_weights values must be in [0, 1]")
-            if sum(self.metric_weights.values()) >= 1.0:
-                raise ValueError("sum of metric_weights must be < 1.0 (access gets remainder)")
+            if sum(self.metric_weights.values()) + self.distance_weight >= 1.0:
+                raise ValueError("sum of metric_weights plus distance_weight must be < 1.0 (access gets remainder)")
 
     @classmethod
     def quick(cls) -> OptimizerConfig:

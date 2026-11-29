@@ -30,6 +30,8 @@ def main() -> None:
     parser.add_argument("--max-entity-size", type=int, default=None, help="Max providers per entity (filters pool)")
     parser.add_argument("--search-mode", choices=["steepest", "first-improvement"], default="first-improvement",
                         help="Search strategy (default: first-improvement)")
+    parser.add_argument("--distance-weight", type=float, default=0.0,
+                        help="Weight for the county-scoped mean-distance objective (0 = off; access gets remainder)")
     parser.add_argument("--quick", action="store_true", help="Quick test mode (10 rounds, no swaps)")
     parser.add_argument("--web", action="store_true", help="Launch the local web UI instead of a CLI run")
     parser.add_argument("--web-host", type=str, default="127.0.0.1",
@@ -92,12 +94,14 @@ def main() -> None:
         verbosity=args.verbosity,
         search_mode=args.search_mode.replace("-", "_"),
         metric_weights=weights,
+        distance_weight=args.distance_weight,
     )
 
     if args.web:
         # Web UI requires the native engine (live set-aside/add/remove)
         from .web_app import run_web_app
-        run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port, initial_roster)
+        run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port,
+                    initial_roster, distance_weight=args.distance_weight)
         return
 
     try:
@@ -113,6 +117,7 @@ def main() -> None:
     output = {
         "score": round(result.score, 2),
         "access_score": round(result.access_score, 2),
+        "distance_score": round(result.distance_score, 2) if result.distance_score else None,
         "roster_entities": sorted(result.roster_entities),
         "num_entities": len(result.roster_entities),
         "num_providers": len(result.roster),

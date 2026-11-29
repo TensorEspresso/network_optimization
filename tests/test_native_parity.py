@@ -16,7 +16,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from roster_optimizer.database import load_all
-from roster_optimizer.scoring import access_score, compute_coverage
+from roster_optimizer.scoring import access_score, compute_coverage, distance_score, weighted_score
 from roster_optimizer.fast_engine import NativeEngine
 
 
@@ -69,7 +69,28 @@ def _run(repo: Path, db: Path) -> int:
     native_delta = eng.delta_candidate(cand)
     print(f"Native delta for {cand!r}: {native_delta:+.4f} points")
 
-    passed = diff < 0.5 and native_delta > 0
+    # ── distance objective parity: native vs numpy reference ──
+    native_dist = eng.distance_score()
+    reference_dist = distance_score(members, pool, thresholds, net)
+    print(f"Native distance:    {native_dist:.4f}%")
+    print(f"Reference distance: {reference_dist:.4f}%")
+    dist_diff = abs(native_dist - reference_dist)
+    print(f"Absolute distance diff: {dist_diff:.4f} percentage points")
+
+    # Distance delta sanity: a non-picked entity's distance delta should be >= 0
+    native_dist_delta = eng.delta_distance_candidate(cand)
+    print(f"Native distance delta for {cand!r}: {native_dist_delta:+.4f} points")
+
+    # ── weighted composition sanity: native inputs → weighted score ──
+    ref_weighted = weighted_score(
+        native_score, net, {"efficiency": 0.15, "effectiveness": 0.15},
+        {"efficiency": {"min": pool["efficiency"].min(), "max": pool["efficiency"].max()},
+         "effectiveness": {"min": pool["effectiveness"].min(), "max": pool["effectiveness"].max()}},
+        distance=native_dist, distance_weight=0.3,
+    )
+    print(f"Weighted score (distance 0.3): {ref_weighted:.4f}%")
+
+    passed = diff < 0.5 and native_delta > 0 and dist_diff < 0.5 and native_dist_delta >= -0.5
     print("PASS" if passed else "FAIL")
     return 0 if passed else 1
 

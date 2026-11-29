@@ -23,6 +23,7 @@ import pandas as pd
 from .fast_engine import NativeEngine
 from .search import RosterOptimizer
 from .config import OptimizerConfig
+from .scoring import weighted_score
 
 HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -69,6 +70,17 @@ HTML = """<!DOCTYPE html>
   .muted { color: #777; font-size: 11.5px; }
   .sec-h { font-size: 12px; font-weight: 700; color: #333; text-transform: uppercase; letter-spacing: 0.5px; }
   .sec-h .muted { font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+  .obj-row { display: grid; grid-template-columns: minmax(150px, 220px) 1fr 84px 26px; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid #f0f0ec; }
+  .obj-row:last-child { border-bottom: none; }
+  .obj-row.readonly { grid-template-columns: minmax(150px, 220px) 1fr; }
+  .obj-row .obj-label { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+  .obj-row .obj-label input[type=checkbox] { width: 15px; height: 15px; accent-color: #0e7a6f; }
+  .obj-row .obj-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: #0e7a6f; font-weight: 700; text-align: right; }
+  .obj-row.readonly .obj-val { color: #0f1c2e; }
+  .obj-row input[type=range] { width: 100%; accent-color: #1e2a4a; }
+  .obj-row.off input[type=range], .obj-row.off .obj-val, .obj-row.off .obj-label { opacity: 0.4; }
+  .obj-total { display: flex; gap: 16px; align-items: center; font-size: 11.5px; color: #777; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e5e5e0; }
+  .obj-total b { color: #0e7a6f; }
   details.sec { border-bottom: 1px solid #f0f0ec; padding-bottom: 12px; margin-bottom: 12px; }
   details.sec:last-of-type { border-bottom: none; padding-bottom: 0; margin-bottom: 0; }
   details.sec summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0 8px; user-select: none; }
@@ -97,6 +109,12 @@ HTML = """<!DOCTYPE html>
   <div class="sub">Native C++ engine · synthetic SE-Michigan market · interactive set-aside &nbsp;·&nbsp; <a class="docs-link" href="/docs">How it works →</a></div>
 
   <div class="cards" id="cards"></div>
+
+  <div class="panel" id="objective-panel">
+    <h2 class="panel-title">Objectives <span class="muted" id="obj-total"></span></h2>
+    <div id="objective-rows"></div>
+    <div class="obj-total" id="objective-total"></div>
+  </div>
 
   <div class="panel" id="roster-panel">
     <h2 class="panel-title">Roster &amp; recommendations</h2>
@@ -167,7 +185,7 @@ HTML = """<!DOCTYPE html>
   </div>
 
 <script>
-const state = { score: 0, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '' };
+const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '' };
 function pct(x) { return Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
@@ -185,16 +203,17 @@ function rowMap() {
 function render() {
   const cards = document.getElementById('cards');
   cards.innerHTML = '';
-  const entries = [['Coverage', pct(state.score), 'mean coverage across 33 cells'],
-                   ['Roster', state.roster ? state.roster.length : 0, 'entities in roster'],
-                   ['Set aside', state.aside ? state.aside.length : 0, 'entities excluded for now'],
-                   ['Providers', state.providers || 0, 'total providers in engine']];
+  const entries = [['Objective', pct(state.score), 'weighted score'],
+                   ['Access', pct(state.access), 'mean coverage across cells'],
+                   ['Distance', pct(state.distance), 'mean county distance'],
+                   ['Roster', state.roster ? state.roster.length : 0, `${state.aside ? state.aside.length : 0} set aside · ${state.providers || 0} providers`]];
   for (const [n, v, l] of entries) {
     const c = document.createElement('div');
     c.className = 'card';
     c.innerHTML = `<div class="n">${v}</div><div class="l">${n} — ${l}</div>`;
     cards.appendChild(c);
   }
+  renderObjectivePanel();
 
   const log = document.getElementById('log');
   if (state.log) log.textContent = state.log;
@@ -367,10 +386,111 @@ async function refresh() {
   const res = await fetch('/api/state');
   const data = await res.json();
   state.score = data.score;
+  state.access = data.access;
+  state.distance = data.distance;
+  state.access_weight = data.access_weight;
+  state.distance_weight = data.distance_weight;
+  state.weights = data.weights || {};
   state.roster = data.roster;
   state.aside = data.aside;
   state.providers = data.providers;
   state.rows = data.rows;
+  render();
+}
+
+// ── objective control ──
+function objTotal() {
+  return (state.distance_weight || 0) + Object.values(state.weights || {}).reduce((a, b) => a + b, 0);
+}
+
+function objRemainder() {
+  return Math.max(0, 1 - objTotal());
+}
+
+function othersSum(key) {
+  let sum = 0;
+  if (key === 'distance') {
+    for (const w of Object.values(state.weights || {})) sum += w;
+  } else {
+    sum = state.distance_weight || 0;
+    for (const [k, w] of Object.entries(state.weights || {})) if (k !== key) sum += w;
+  }
+  return sum;
+}
+
+function renderObjectivePanel() {
+  const host = document.getElementById('objective-rows');
+  const total = document.getElementById('objective-total');
+  const columns = Object.keys(state.weights || {});
+  const maxFor = key => Math.max(0, Math.min(0.95, 0.95 - othersSum(key)));
+
+  let html = '';
+  // distance row
+  const d = state.distance_weight || 0;
+  const dOn = d > 0;
+  html += `<div class="obj-row ${dOn ? '' : 'off'}" data-key="distance">
+    <span class="obj-label"><input type="checkbox" id="obj-dist-toggle" ${dOn ? 'checked' : ''}> Distance</span>
+    <input type="range" id="obj-dist-slider" min="0" max="${maxFor('distance').toFixed(2)}" step="0.05" value="${d}">
+    <span class="obj-val" id="obj-dist-val">${Math.round(d * 100)}%</span>
+  </div>`;
+  for (const col of columns) {
+    const w = state.weights[col] || 0;
+    const on = w > 0;
+    const label = col.charAt(0).toUpperCase() + col.slice(1);
+    html += `<div class="obj-row ${on ? '' : 'off'}" data-key="${esc(col)}">
+      <span class="obj-label"><input type="checkbox" id="obj-col-${esc(col)}-toggle" ${on ? 'checked' : ''}> ${esc(label)}</span>
+      <input type="range" id="obj-col-${esc(col)}-slider" min="0" max="${maxFor(col).toFixed(2)}" step="0.05" value="${w}">
+      <span class="obj-val" id="obj-col-${esc(col)}-val">${Math.round(w * 100)}%</span>
+    </div>`;
+  }
+  html += `<div class="obj-row readonly" data-key="access">
+    <span class="obj-label">Access <span class="muted">— remainder</span></span>
+    <span class="obj-val" id="obj-access-val">${Math.round(objRemainder() * 100)}%</span>
+  </div>`;
+  host.innerHTML = html;
+
+  const distToggle = document.getElementById('obj-dist-toggle');
+  const distSlider = document.getElementById('obj-dist-slider');
+  distToggle.addEventListener('change', () => {
+    if (distToggle.checked) applyObjective('distance', Math.max(0.05, parseFloat(distSlider.value) || 0.3));
+    else applyObjective('distance', 0);
+  });
+  distSlider.addEventListener('change', () => { applyObjective('distance', parseFloat(distSlider.value) || 0); });
+
+  for (const col of columns) {
+    const toggle = document.getElementById(`obj-col-${col}-toggle`);
+    const slider = document.getElementById(`obj-col-${col}-slider`);
+    toggle.addEventListener('change', () => {
+      if (toggle.checked) applyObjective(col, Math.max(0.05, parseFloat(slider.value) || 0.15));
+      else applyObjective(col, 0);
+    });
+    slider.addEventListener('change', () => applyObjective(col, parseFloat(slider.value) || 0));
+  }
+
+  total.innerHTML = `non-access weights <b>${Math.round(objTotal() * 100)}%</b> · access remainder <b>${Math.round(objRemainder() * 100)}%</b> · instant re-score · re-optimize stays explicit above`;
+}
+
+async function applyObjective(key, newVal) {
+  const maxVal = Math.max(0, Math.min(0.95, 0.95 - othersSum(key)));
+  newVal = Math.min(Math.max(0, newVal), maxVal);
+  const newWeights = Object.assign({}, state.weights);
+  let newDistance = state.distance_weight || 0;
+  if (key === 'distance') newDistance = newVal;
+  else newWeights[key] = newVal;
+  const payload = { distance: newDistance, columns: newWeights };
+  const data = await api('/api/set_weights', payload);
+  if (data && data.error) {
+    state.log = data.error;
+  }
+  if (data && !data.error) {
+    state.distance_weight = data.distance_weight != null ? data.distance_weight : newDistance;
+    state.weights = data.weights || newWeights;
+    state.score = data.score != null ? data.score : state.score;
+    state.access = data.access != null ? data.access : state.access;
+    state.distance = data.distance != null ? data.distance : state.distance;
+    state.access_weight = data.access_weight != null ? data.access_weight : state.access_weight;
+    state.rows = data.rows || state.rows;
+  }
   render();
 }
 
@@ -438,12 +558,13 @@ refresh();
 class _State:
     """In-process app state (single-threaded via a lock)."""
 
-    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None):
+    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0):
         self.pool = pool.copy()
         self.pool["entity"] = self.pool["entity"].astype(str).str.lower()
         self.members = members
         self.thresholds = thresholds
-        self.weights = weights or {}
+        self.weights = dict(weights or {})
+        self.distance_weight = float(distance_weight)
         self.engine = NativeEngine(members, self.pool, thresholds)
         # Seed the live roster (from the database) into the engine
         if initial_roster is not None and len(initial_roster) > 0:
@@ -460,6 +581,7 @@ class _State:
             patience=patience,
             enable_swaps=enable_swaps,
             metric_weights=self.weights,
+            distance_weight=self.distance_weight,
             verbosity=0,
         )
         optimizer = RosterOptimizer(
@@ -468,15 +590,42 @@ class _State:
         )
         return optimizer
 
+    def _pool_stats(self):
+        stats: dict[str, dict[str, float]] = {}
+        for col in self.weights:
+            if col in self.pool.columns:
+                stats[col] = {"min": float(self.pool[col].min()), "max": float(self.pool[col].max())}
+        return stats
+
+    def roster_dataframe(self):
+        roster_entities = self.engine.roster_entities()
+        if not roster_entities:
+            return pd.DataFrame(columns=self.pool.columns)
+        return self.pool[self.pool["entity"].isin(roster_entities)].copy()
+
     def state_json(self, log=""):
         stats = self.engine.entity_stats()
         current = self.engine.score()
+        cur_distance = self.engine.distance_score()
+        pool_stats = self._pool_stats()
+        roster_df = self.roster_dataframe()
+        current_weighted = weighted_score(
+            current, roster_df, self.weights, pool_stats,
+            distance=cur_distance, distance_weight=self.distance_weight,
+        )
         rows = []
         for entity in self.engine.entity_list:
             st = stats.get(entity, {"providers": 0, "specialties": []})
             delta = None
             if not self.engine.is_aside(entity) and not self.engine.is_in_roster(entity):
-                delta = self.engine.delta_candidate(entity)
+                entity_df = self.pool[self.pool["entity"] == entity]
+                cand_df = pd.concat([roster_df, entity_df], ignore_index=True)
+                cand_weighted = weighted_score(
+                    self.engine.score_candidate(entity), cand_df, self.weights, pool_stats,
+                    distance=self.engine.distance_score_candidate(entity),
+                    distance_weight=self.distance_weight,
+                )
+                delta = cand_weighted - current_weighted
             rows.append({
                 "entity": entity,
                 "providers": st["providers"],
@@ -484,8 +633,14 @@ class _State:
                 "delta": round(delta, 2) if delta is not None else None,
             })
         rows.sort(key=lambda r: (-(r["delta"] or 0)))
+        non_access_w = self.distance_weight + sum(self.weights.values())
         return {
-            "score": round(current, 2),
+            "score": round(current_weighted, 2),
+            "access": round(current, 2),
+            "distance": round(cur_distance, 2),
+            "access_weight": round(max(0.0, 1.0 - non_access_w), 3),
+            "distance_weight": self.distance_weight,
+            "weights": dict(self.weights),
             "roster": self.engine.roster_entities(),
             "aside": self.engine.aside_entities(),
             "providers": int(len(self.pool)),
@@ -599,6 +754,28 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                     state.engine.set_aside(ent, False)
                 self._send_json(200, state.state_json(log="Set-asides cleared"))
                 return
+            if path == "/api/set_weights":
+                distance_w = float(body.get("distance", self.app_state.distance_weight))
+                raw_columns = body.get("columns") if isinstance(body.get("columns"), dict) else {}
+                columns = {}
+                for col, w in raw_columns.items():
+                    try:
+                        w = float(w)
+                    except (TypeError, ValueError):
+                        continue
+                    if 0.0 <= w < 1.0:
+                        columns[str(col)] = w
+                total = sum(columns.values()) + distance_w
+                if not 0.0 <= distance_w < 1.0:
+                    self._send_json(400, {"error": "distance weight must be in [0, 1)"})
+                    return
+                if total >= 1.0:
+                    self._send_json(400, {"error": f"weights sum to {total:.2f} (< 1.0 required; access gets remainder)"})
+                    return
+                state.weights = columns
+                state.distance_weight = distance_w
+                self._send_json(200, state.state_json(log="Objectives updated"))
+                return
             if path == "/api/optimize":
                 start = time.time()
                 optimizer = state.rebuild_optimizer(
@@ -651,8 +828,9 @@ def run_web_app(
     host: str = "127.0.0.1",
     port: int = 8765,
     initial_roster: pd.DataFrame | None = None,
+    distance_weight: float = 0.0,
 ):
-    state = _State(pool, members, thresholds, weights, initial_roster)
+    state = _State(pool, members, thresholds, weights, initial_roster, distance_weight)
     server = ThreadingHTTPServer((host, port), OptimizerHandler)
     server.app_state = state  # type: ignore[attr-defined]
     server.app_lock = threading.Lock()  # type: ignore[attr-defined]

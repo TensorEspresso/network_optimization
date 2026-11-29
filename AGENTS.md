@@ -26,12 +26,12 @@ Two pillars in one repo — see `README.md` for the full tree:
 
 | File | Purpose |
 |---|---|
-| `__init__.py` | Exports: `OptimizerConfig`, `RosterOptimizer`, `SearchResult`, `NativeEngine`, `access_score`, `compute_coverage`, `weighted_score`, `load_*` |
+| `__init__.py` | Exports: `OptimizerConfig`, `RosterOptimizer`, `SearchResult`, `NativeEngine`, `access_score`, `distance_score`, `compute_coverage`, `weighted_score`, `load_*` |
 | `__main__.py` | Enables `python -m roster_optimizer` |
 | `main.py` | CLI entry point (argparse; `--web`, `--quick`) — native engine required |
 | `config.py` | `OptimizerConfig` dataclass with `__post_init__` validation |
 | `database.py` | SQLite loader — `load_all(db)` → `(pool, members, thresholds, initial_roster)`; `load_weights_from(db)` |
-| `scoring.py` | numpy reference coverage + access scoring (`access_score`, `compute_coverage`, `weighted_score`, `normalize_to_100`, `miles_to_radians`) |
+| `scoring.py` | numpy reference coverage + distance + access scoring (`access_score`, `distance_score`, `compute_coverage`, `weighted_score`, `normalize_to_100`, `miles_to_radians`) |
 | `fast_engine.py` | ctypes bridge to the native C++ engine (`NativeEngine`): `score()`, `score_candidate()`, `swap_score()`, `set_aside()`, `roster_entities()`, `aside_entities()` |
 | `web_app.py` | Stdlib single-page web UI (`run_web_app`): state, entities table, set-aside toggle, optimize, clear |
 | `search.py` | `RosterOptimizer` — phase 1 (greedy adds), phase 2 (swaps), first-improvement or steepest ascent, native engine only |
@@ -52,7 +52,7 @@ The data layer is the database schema — that is all the app knows about data. 
 - **Roster tracking**: Roster maintained as a live DataFrame (append on add, filter on remove) instead of reconstructing from entity set. Eliminates `entity_map` pre-computation.
 - **Member filtering**: Members outside the service area defined by thresholds are filtered out before optimization, reducing query scope.
 - **numpy reference coverage**: per-cell haversine + min-over-providers in `scoring.py`. Used by the parity test and the demo; shares no code with the native engine.
-- **Weighted objectives**: `weighted_score()` combines access with column metrics. Columns normalized to 0-100 via pool min/max. Configured via `OptimizerConfig.metric_weights` or the stored `weights` table.
+- **Weighted objectives**: `weighted_score()` combines access (remainder weight) with the distance objective and column metrics. Columns normalized to 0-100 via pool min/max; the distance objective is normalized across all singleton rosters (computed at engine build), inverted, 0-100. Configured via `OptimizerConfig.metric_weights` + `distance_weight`, the stored `weights` table (build-time default) or the web UI's Objectives panel (session weights). Access is always the remainder: `1.0 - distance_weight - sum(metrics)`.
 - **Python 3.9**: Use `from __future__ import annotations` for `X | None`, `list[X]` syntax.
 - **Ruff isort**: `scripts` is `known-first-party` alongside `roster_optimizer`.
 

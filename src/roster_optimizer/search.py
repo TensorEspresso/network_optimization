@@ -42,6 +42,15 @@ class NativeScorer:
             self.engine.remove(outsider)
             self.engine.add(insider)
 
+    def swap_distance_score(self, outsider: str, insider: str) -> float:
+        self.engine.remove(insider)
+        try:
+            self.engine.add(outsider)
+            return self.engine.distance_score()
+        finally:
+            self.engine.remove(outsider)
+            self.engine.add(insider)
+
     def is_in_roster(self, entity: str) -> bool:
         return self.engine.is_in_roster(entity)
 
@@ -60,6 +69,12 @@ class NativeScorer:
     def set_aside(self, entity: str, aside: bool) -> bool:
         return self.engine.set_aside(entity, aside)
 
+    def distance_score(self) -> float:
+        return self.engine.distance_score()
+
+    def distance_score_candidate(self, entity: str) -> float:
+        return self.engine.distance_score_candidate(entity)
+
 
 @dataclass
 class SearchResult:
@@ -67,6 +82,7 @@ class SearchResult:
     roster: pd.DataFrame
     score: float
     access_score: float = 0.0
+    distance_score: float = 0.0
     phases: list[dict] = field(default_factory=list)
     elapsed: float = 0.0
     entities_added: list[str] = field(default_factory=list)
@@ -146,16 +162,25 @@ class RosterOptimizer:
         return weighted_score(
             self.native.score(), self.roster,
             self.config.metric_weights, self.pool_stats,
+            distance=self.native.distance_score(),
+            distance_weight=self.config.distance_weight,
         )
 
     def _access(self) -> float:
         """Native coverage score (0-100) for the current roster."""
         return self.native.score()
 
+    def _distance(self) -> float:
+        """Native distance score (0-100) for the current roster."""
+        return self.native.distance_score()
+
     def _add_entity(self, entity: str) -> None:
         self.roster_entities.add(entity.lower())
         self.outside_entities.discard(entity.lower())
-        self.roster = pd.concat([self.roster, self.pool[self.pool["entity"] == entity]], ignore_index=True)
+        entity_df = self.pool[self.pool["entity"] == entity]
+        parts = [self.roster] if len(self.roster) else []
+        parts.append(entity_df)
+        self.roster = pd.concat(parts, ignore_index=True)
         self.native.add(entity)
 
     def _remove_entity(self, entity: str) -> None:
@@ -175,27 +200,29 @@ class RosterOptimizer:
     # Candidate evaluation
     # ------------------------------------------------------------------
 
-    def _candidates(self) -> list[str]:
-        """Entities whose addition improves the score, sorted by delta desc."""
-        current = self._access()
+    def _candidates(self) -> list[tuple[str, float]]:
+        """(entity, weighted delta) for outside entities whose addition improves the
+        weighted score, sorted by delta desc."""
+        current_weighted = self._score()
         scored: list[tuple[str, float]] = []
         for entity in self.outside_entities:
             if self.native.is_aside(entity):
                 continue
-            delta = self.native.candidate_score(entity) - current
+            entity_df = self.pool[self.pool["entity"] == entity]
+            parts = [self.roster] if len(self.roster) else []
+            parts.append(entity_df)
+            roster_df = pd.concat(parts, ignore_index=True)
+            cand_score = weighted_score(
+                self.native.candidate_score(entity), roster_df,
+                self.config.metric_weights, self.pool_stats,
+                distance=self.native.distance_score_candidate(entity),
+                distance_weight=self.config.distance_weight,
+            )
+            delta = cand_score - current_weighted
             if delta > 0:
                 scored.append((entity, delta))
         scored.sort(key=lambda x: x[1], reverse=True)
-        return [entity for entity, _ in scored]
-
-    def _eval_addition(self, entity: str) -> float:
-        """Weighted score after adding entity (no commit)."""
-        entity_df = self.pool[self.pool["entity"] == entity]
-        roster_df = pd.concat([self.roster, entity_df], ignore_index=True)
-        return weighted_score(
-            self.native.candidate_score(entity), roster_df,
-            self.config.metric_weights, self.pool_stats,
-        )
+        return scored
 
     def _eval_swap(self, outsider: str, insider: str) -> float:
         """Weighted score after swapping outsider in for insider (no commit)."""
@@ -205,6 +232,8 @@ class RosterOptimizer:
         return weighted_score(
             self.native.swap_score(outsider, insider), roster_df,
             self.config.metric_weights, self.pool_stats,
+            distance=self.native.swap_distance_score(outsider, insider),
+            distance_weight=self.config.distance_weight,
         )
 
     # ------------------------------------------------------------------
@@ -224,7 +253,9 @@ class RosterOptimizer:
         start_time = time.time()
         initial_score = self._score()
         initial_access = self._access()
-        self._log(f"  Initial score: {initial_score:.2f}% (access: {initial_access:.2f}%)")
+        initial_distance = self._distance()
+        dist_note = f", distance: {initial_distance:.2f}%" if self.config.distance_weight > 0 else ""
+        self._log(f"  Initial score: {initial_score:.2f}% (access: {initial_access:.2f}%{dist_note})")
 
         for round_num in range(self.config.max_rounds):
             if self.config.time_budget and (time.time() - start_time) > self.config.time_budget:
@@ -240,19 +271,16 @@ class RosterOptimizer:
             if self.config.verbosity >= 2:
                 self._log(f"  Round {round_num + 1}: {len(candidates)} candidates (filtered from {len(self.outside_entities)})")
 
-            for entity in candidates:
-                score = self._eval_addition(entity)
-                improvement = score - initial_score
-
-                if self.config.search_mode == "first_improvement" and improvement > 0:
-                    best_improvement = improvement
-                    best_score = score
+            for entity, delta in candidates:
+                if self.config.search_mode == "first_improvement" and delta > 0:
+                    best_improvement = delta
+                    best_score = initial_score + delta
                     best_entity = entity
                     break
 
-                if improvement > best_improvement:
-                    best_improvement = improvement
-                    best_score = score
+                if delta > best_improvement:
+                    best_improvement = delta
+                    best_score = initial_score + delta
                     best_entity = entity
 
             # Check convergence
@@ -279,9 +307,12 @@ class RosterOptimizer:
 
             if self.config.verbosity >= 2:
                 cur_access = self._access()
-                self._log(f"  Round {round_num + 1}: Added '{best_entity}' → score {best_score:.2f}% (+{best_improvement:.2f}%), access {cur_access:.2f}%")
+                cur_distance = self._distance()
+                dist_note = f", distance {cur_distance:.2f}%" if self.config.distance_weight > 0 else ""
+                self._log(f"  Round {round_num + 1}: Added '{best_entity}' → score {best_score:.2f}% (+{best_improvement:.2f}%), access {cur_access:.2f}%{dist_note}")
 
         final_access = self._access()
+        final_distance = self._distance()
         self._log(f"  Phase 1 complete: {len(added)} entities added, score {initial_score:.2f}% (access: {final_access:.2f}%)")
 
         self.phases.append({
@@ -289,6 +320,7 @@ class RosterOptimizer:
             "entities_added": len(added),
             "final_score": initial_score,
             "final_access": round(final_access, 2),
+            "final_distance": round(final_distance, 2) if self.config.distance_weight > 0 else None,
             "elapsed": time.time() - start_time,
         })
         self._last_additions = additions
@@ -316,7 +348,9 @@ class RosterOptimizer:
         start_time = time.time()
         initial_score = self._score()
         initial_access = self._access()
-        self._log(f"  Starting score: {initial_score:.2f}% (access: {initial_access:.2f}%)")
+        initial_distance = self._distance()
+        dist_note = f", distance: {initial_distance:.2f}%" if self.config.distance_weight > 0 else ""
+        self._log(f"  Starting score: {initial_score:.2f}% (access: {initial_access:.2f}%{dist_note})")
 
         for round_num in range(self.config.max_rounds):
             if self.config.time_budget and (time.time() - start_time) > self.config.time_budget:
@@ -328,7 +362,7 @@ class RosterOptimizer:
             best_improvement = 0.0
 
             in_entities = sorted(self.roster_entities)
-            out_entities = self._candidates()
+            out_entities = [e for e, _ in self._candidates()]
 
             for in_entity in in_entities:
                 for out_entity in out_entities:
@@ -374,9 +408,12 @@ class RosterOptimizer:
 
             if self.config.verbosity >= 2:
                 cur_access = self._access()
-                self._log(f"  Round {round_num + 1}: Swapped '{in_e}' → '{out_e}' → score {best_score:.2f}% (+{best_improvement:.2f}%), access {cur_access:.2f}%")
+                cur_distance = self._distance()
+                dist_note = f", distance {cur_distance:.2f}%" if self.config.distance_weight > 0 else ""
+                self._log(f"  Round {round_num + 1}: Swapped '{in_e}' → '{out_e}' → score {best_score:.2f}% (+{best_improvement:.2f}%), access {cur_access:.2f}%{dist_note}")
 
         final_access = self._access()
+        final_distance = self._distance()
         self._log(f"  Phase 2 complete: {len(swapped)} swaps, score {initial_score:.2f}% (access: {final_access:.2f}%)")
 
         self.phases.append({
@@ -384,6 +421,7 @@ class RosterOptimizer:
             "swaps": len(swapped),
             "final_score": initial_score,
             "final_access": round(final_access, 2),
+            "final_distance": round(final_distance, 2) if self.config.distance_weight > 0 else None,
             "elapsed": time.time() - start_time,
         })
         self._last_swaps = swap_deltas
@@ -406,7 +444,9 @@ class RosterOptimizer:
         elapsed = time.time() - overall_start
 
         final_access = self._access()
-        self._log(f"\n=== Final Score: {final_score:.2f}% (access: {final_access:.2f}%) ===")
+        final_distance = self._distance()
+        dist_note = f", distance: {final_distance:.2f}%" if self.config.distance_weight > 0 else ""
+        self._log(f"\n=== Final Score: {final_score:.2f}% (access: {final_access:.2f}%{dist_note}) ===")
         self._log(f"  Entities in roster: {len(self.roster_entities)}")
         self._log(f"  Providers in roster: {len(final_roster)}")
         self._log(f"  Time: {elapsed:.1f}s")
@@ -415,6 +455,7 @@ class RosterOptimizer:
             roster=final_roster,
             score=final_score,
             access_score=final_access,
+            distance_score=final_distance,
             elapsed=elapsed,
             entities_added=entities_added,
             entities_swapped=entities_swapped,

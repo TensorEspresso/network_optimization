@@ -23,7 +23,7 @@ A pure-numpy reference implementation lives in `scoring.py` (`access_score` / `c
 
 ### Interactive set-aside
 
-The web UI (`--web`) lets you mark a recommended entity as **set aside** (down-vote / exclude) and re-run the search — the engine's per-cell bitset state makes this a microsecond operation instead of recomputing haversine distances. This is the interactive re-optimization loop the app is built for.
+The web UI (`--web`) lets you set objective weights (access remainder, distance, column metrics) in a live **Objectives** panel, mark a recommended entity as **set aside** (down-vote / exclude) and re-run the search — the engine's per-cell bitset state makes this a microsecond operation instead of recomputing haversine distances. This is the interactive re-optimization loop the app is built for. Changing an objective re-scores the current roster instantly; re-optimizing stays an explicit click.
 
 Two-phase local search with configurable strategy:
 
@@ -110,6 +110,7 @@ The UI shows the live coverage score, a full table of all entities (providers, s
 | `--verbosity` | 0=silent, 1=summary, 2=per-round (default: 1) |
 | `--output` | Write results to JSON file (default: stdout) |
 | `--quick` | Quick test mode (10 rounds, no swaps) |
+| `--distance-weight` | Weight for the mean-distance objective (default: 0; access gets the remainder) |
 | `--web` | Launch local web UI instead of a CLI run |
 | `--web-port` | Web UI port (default: 8765) |
 
@@ -133,9 +134,15 @@ from the table at load time.
 
 Binary coverage: member has access if **any** provider of matching specialty is within the distance threshold.
 
-**Weights** — the `weights` table, one row per metric (`metric`, `value`). Values must be in
-[0, 1], sum must be < 1.0. access gets the remaining weight (`1.0 - sum`). Column metrics are
-normalized to 0-100 using pool min/max, then combined as a weighted sum.
+**Objectives** — the weighted objective is: `access` (coverage), `distance` (county-scoped mean
+distance) and any column metric (`efficiency`, `effectiveness`, …). Access gets the remainder
+weight: `1.0 - distance - sum(column weights)`. The `distance` objective — per (county, specialty)
+cell: mean distance of county members to the nearest roster provider of that specialty, mean
+across scored cells, normalized across all singleton rosters (computed once at engine build),
+inverted — is enabled via `--distance-weight` on the CLI or the Objectives panel in the web UI
+(toggle + slider per objective; access always gets the remainder). Column metrics are normalized
+to 0-100 using pool min/max, then combined as a weighted sum. The `weights` table stores the
+build-time default (sum < 1.0); the UI keeps the active session weights in memory.
 
 ### Precursor — the dataset (footnote)
 
@@ -147,7 +154,8 @@ the schema is. Swapping in real data means replacing the generator and rebuildin
 
 The build is idempotent (drop + recreate) and fingerprints what it wrote into `build_info`. Vary the dataset
 with `--seed` (default 42) / `--entities` / `--members`; override the default objective weights with `--weights`
-(e.g. `--weights '{"efficiency": 0.3, "effectiveness": 0.2}'`); seed the live roster with `--roster` (e.g.
+(e.g. `--weights '{"efficiency": 0.3, "effectiveness": 0.2}'`) or set the distance weight with `--distance-weight 0.3`;
+seed the live roster with `--roster` (e.g.
 `--roster entity_000_macomb_family_practice,entity_001_oakland_family_practice`).
 
 The original Michigan reference data (`mi_market_data.csv`, `MedicareSampleCensus2023Q4.csv`,
@@ -186,7 +194,7 @@ The stored values are the objective; `access` is implicit — `1.0 - sum(weights
 build flag (e.g. `python tools/build_database.py --weights '{"efficiency": 0.3, "effectiveness": 0.2}'`) —
 that flag is a dev convenience, not a runtime input.
 
-The objective becomes: `0.5 * access + 0.3 * efficiency + 0.2 * effectiveness` (access gets the remaining weight).
+The objective becomes: `0.4 * access + 0.3 * distance + 0.15 * efficiency + 0.15 * effectiveness` (access gets the remaining weight).
 
 Available columns depend on your pool data — typically `effectiveness` and `efficiency` (1-5 scale).
 
@@ -209,7 +217,7 @@ roster_optimization/
 │   ├── config.py              # OptimizerConfig dataclass + validation
 │   ├── schema.py              # SQLite schema + DDL (entities/providers/members/cells/weights/roster/runs)
 │   ├── database.py            # SQLite loader — the canonical tuple
-│   ├── scoring.py             # numpy reference coverage + access + weighted combine
+│   ├── scoring.py             # numpy reference coverage + distance + access + weighted combine
 │   ├── search.py              # Two-phase local search (native engine only)
 │   ├── fast_engine.py         # ctypes bridge to the native C++ engine
 │   ├── web_app.py             # Stdlib single-page web UI (state, set-aside, optimize)

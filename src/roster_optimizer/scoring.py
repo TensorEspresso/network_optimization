@@ -1,17 +1,30 @@
 """Scoring — the numpy reference + the shared objective combine.
 
 This module is the independent reference implementation of the native
-engine: it computes the same per-cell coverage semantics with plain numpy,
-so tests can verify the native engine against an implementation that
-shares no code with it. It is NOT the production scoring path — the native
-C++ engine is. Nothing here is called per-candidate during a run.
+engine: it computes the same per-cell coverage AND county-scoped mean-
+distance semantics with plain numpy, so tests can verify the native engine
+against an implementation that shares no code with it. It is NOT the
+production scoring path — the native C++ engine is. Nothing here is called
+per-candidate during a run.
 
-Semantics (matches engine/native/engine.cpp):
+Coverage semantics (matches engine/native/engine.cpp):
   - per cell (state, county, specialty, radius_mi):
       members in that county; providers of the matching specialty in the roster
       covered = members within radius of ANY qualifying provider
       coverage_pct = covered / total * 100 (0 if the county is empty)
   - score = mean coverage_pct across all cells (0–100)
+
+Distance semantics (matches engine/native/engine.cpp):
+  - per cell (state, county, specialty):
+      mean over county members of the min haversine distance (miles) to any
+      roster provider of the cell's specialty (max_distance when the roster
+      has no provider of that specialty)
+  - raw = mean over cells with members of the per-cell means
+  - normalized across all singleton rosters (computed once at engine build):
+      raw_e = mean over scored cells of d_c({e}) for each entity e in the pool
+      min_raw = min(raw_e), max_raw = max(raw_e)
+      normalized = (max_raw - raw) / (max_raw - min_raw) * 100 (clamped 0–100)
+  - higher = closer/better (inverted distance)
 
 Distances: haversine, Earth radius 3958.8 mi (radians of arc).
 """
@@ -145,23 +158,153 @@ def weighted_score(
     roster: pd.DataFrame,
     weights: dict[str, float],
     pool_stats: dict[str, dict[str, float]],
+    distance: float | None = None,
+    distance_weight: float = 0.0,
 ) -> float:
-    """Combine access (0-100) with normalized column metrics.
+    """Combine access (0-100) with the distance objective (0-100, closer = higher)
+    and normalized column metrics.
 
-    Access gets `1.0 - sum(weights.values())`; each weighted column is
-    normalized to 0-100 by its pool min/max and added. This is the single
-    objective definition — the native path calls it with the native score.
+    Access gets the remainder weight: 1.0 - distance_weight - sum(weights).
+    Each weighted column is normalized to 0-100 by its pool min/max. If the
+    roster is empty, the score is 0. This is the single objective definition —
+    the native path calls it with the native access and distance scores.
     """
-    if not weights:
-        return access
     if roster.empty:
         return 0.0
-    total_w = sum(weights.values())
-    access_w = 1.0 - total_w
+    total_metric_w = sum(weights.values())
+    non_access_w = total_metric_w + distance_weight
+    if non_access_w <= 0.0:
+        return access
+    access_w = max(0.0, 1.0 - non_access_w)
     score = access_w * access
+    if distance_weight > 0.0 and distance is not None:
+        score += distance_weight * distance
     for col, w in weights.items():
         if col in roster.columns and col in pool_stats:
             col_mean = roster[col].mean()
             norm = normalize_to_100(col_mean, pool_stats[col]["min"], pool_stats[col]["max"])
             score += w * norm
     return score
+
+
+# ── county-scoped mean-distance objective (numpy reference) ────────────────
+
+def _cell_member_index_map(members):
+    member_state = members["state"].astype(str).str.lower().to_numpy()
+    member_county = members["county"].astype(str).str.lower().to_numpy()
+    pair_index = {}
+    for i, (s, c) in enumerate(zip(member_state, member_county)):
+        pair_index.setdefault((s, c), []).append(i)
+    return {k: np.array(v, dtype=np.int64) for k, v in pair_index.items()}
+
+
+def _singleton_cell_means(thresholds, entity_idx, entity_spec, D, member_index_map):
+    """Per-cell mean distance for singleton roster {entity_idx}."""
+    means = {}
+    for state, county_dict in thresholds.items():
+        for county, spec_dict in county_dict.items():
+            m_idx = member_index_map.get((str(state).lower(), str(county).lower()), np.array([], dtype=np.int64))
+            if len(m_idx) == 0:
+                continue
+            for specialty in spec_dict:
+                spec_key = str(specialty).lower()
+                if spec_key in entity_spec[entity_idx]:
+                    means[(str(state).lower(), str(county).lower(), spec_key)] = D[entity_idx][m_idx].mean()
+                else:
+                    means[(str(state).lower(), str(county).lower(), spec_key)] = None  # worst
+    return means
+
+
+def distance_score(members, pool, thresholds, roster):
+    """County-scoped mean-distance objective (0–100, higher = closer).
+
+    Semantics: per (state, county, specialty) cell with members:
+      d_c = mean over members of min distance to any roster provider of the
+      cell's specialty (max_distance if no roster provider matches)
+    raw = mean over scored cells of d_c
+    Normalized across all singleton rosters (one per entity in pool), inverted
+    and clamped to 0–100.
+    """
+    member_lat = members["lat"].to_numpy(dtype=np.float64)
+    member_lon = members["lon"].to_numpy(dtype=np.float64)
+
+    member_index_map = _cell_member_index_map(members)
+
+    entities = sorted(pool["entity"].astype(str).str.lower().unique())
+    entity_spec_by_name = {
+        e: set(str(s).lower() for s in pool.loc[pool["entity"].str.lower() == e, "specialty"])
+        for e in entities
+    }
+    entity_spec = {j: entity_spec_by_name[e] for j, e in enumerate(entities)}
+    entity_idx = {e: i for i, e in enumerate(entities)}
+
+    # dataset-wide worst-case distance (max over member × provider pairs)
+    if not pool.empty:
+        p_lat = pool["lat"].to_numpy(dtype=np.float64)
+        p_lon = pool["lon"].to_numpy(dtype=np.float64)
+        d_all = _haversine_rad(
+            member_lat[:, None], member_lon[:, None], p_lat[None, :], p_lon[None, :]
+        ) * EARTH_RADIUS_MI
+        max_distance = float(d_all.max()) if d_all.size else 1.0
+    else:
+        max_distance = 1.0
+
+    # D[entity][member] = min distance to any provider of the entity
+    D = np.full((len(entities), len(members)), max_distance, dtype=np.float64)
+    for e in entities:
+        g = pool[pool["entity"].str.lower() == e]
+        if g.empty:
+            continue
+        lat = g["lat"].to_numpy(dtype=np.float64)
+        lon = g["lon"].to_numpy(dtype=np.float64)
+        d = _haversine_rad(
+            member_lat[:, None], member_lon[:, None], lat[None, :], lon[None, :]
+        ) * EARTH_RADIUS_MI
+        D[entity_idx[e]] = d.min(axis=1)
+
+    # singleton-roster raw values (normalization) — computed once per call
+    raw_singletons = []
+    for j, e in enumerate(entities):
+        means = _singleton_cell_means(thresholds, j, entity_spec, D, member_index_map)
+        vals = [v if v is not None else max_distance for v in means.values()]
+        if vals:
+            raw_singletons.append(float(np.mean(vals)))
+        else:
+            raw_singletons.append(max_distance)
+
+    min_raw = min(raw_singletons) if raw_singletons else 0.0
+    max_raw = max(raw_singletons) if raw_singletons else 1.0
+
+    raw = _distance_raw(members, thresholds, roster, entities, entity_idx, entity_spec, D, member_index_map, max_distance)
+    if max_raw <= min_raw:
+        return 50.0
+    normalized = (max_raw - raw) / (max_raw - min_raw) * 100.0
+    return float(min(100.0, max(0.0, normalized)))
+
+
+def _distance_raw(members, thresholds, roster, entities, entity_idx, entity_spec, D, member_index_map, max_distance):
+    """Raw scalar mean over scored cells for the given roster (numpy reference)."""
+    roster_entities = sorted(set(str(e).lower() for e in roster["entity"].astype(str))) if not roster.empty else []
+    idx_list = [entity_idx[e] for e in roster_entities if e in entity_idx]
+
+    vals = []
+    for state, county_dict in thresholds.items():
+        for county, spec_dict in county_dict.items():
+            m_idx = member_index_map.get((str(state).lower(), str(county).lower()), np.array([], dtype=np.int64))
+            if len(m_idx) == 0:
+                continue
+            for specialty in spec_dict:
+                spec_key = str(specialty).lower()
+                eligible = [j for j in idx_list if spec_key in entity_spec[j]]
+                if not eligible:
+                    vals.append(max_distance)
+                    continue
+                per_member = np.full(len(m_idx), max_distance, dtype=np.float64)
+                for j in eligible:
+                    v = D[j][m_idx]
+                    per_member = np.minimum(per_member, v)
+                vals.append(float(per_member.mean()))
+
+    if not vals:
+        return max_distance
+    return float(np.mean(vals))

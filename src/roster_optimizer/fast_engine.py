@@ -69,6 +69,10 @@ def _load_lib():
         lib.engine_score.argtypes = [ctypes.c_void_p]
         lib.engine_score_candidate.restype = ctypes.c_double
         lib.engine_score_candidate.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.engine_score_distance.restype = ctypes.c_double
+        lib.engine_score_distance.argtypes = [ctypes.c_void_p]
+        lib.engine_score_distance_candidate.restype = ctypes.c_double
+        lib.engine_score_distance_candidate.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.engine_add.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.engine_remove.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.engine_clear_roster.argtypes = [ctypes.c_void_p]
@@ -209,6 +213,21 @@ class NativeEngine:
     def delta_candidate(self, entity: str) -> float:
         """Score delta of adding `entity` to the current roster."""
         return self.score_candidate(entity) - self.score()
+
+    def distance_score(self) -> float:
+        lib = _load_lib()
+        return float(lib.engine_score_distance(self._handle))
+
+    def distance_score_candidate(self, entity: str) -> float:
+        lib = _load_lib()
+        idx = self._entity_index.get(entity.lower())
+        if idx is None or idx in self._aside:
+            return self.distance_score()
+        return float(lib.engine_score_distance_candidate(self._handle, idx))
+
+    def delta_distance_candidate(self, entity: str) -> float:
+        """Normalized distance-score delta of adding `entity` to the current roster."""
+        return self.distance_score_candidate(entity) - self.distance_score()
 
     # -- roster management --
     def add(self, entity: str) -> bool:

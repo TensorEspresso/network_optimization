@@ -695,6 +695,8 @@ CSS = """
   .note p { margin:6px 0 0; color:#4d4427; font-size:14px; }
   .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:18px 0; }
   .cols.three { grid-template-columns:repeat(3, 1fr); }
+  .cols.four { grid-template-columns:repeat(4, 1fr); }
+  @media (max-width:1100px) { .cols.four { grid-template-columns:repeat(2, 1fr); } }
   .tile { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px 20px; }
   .tile h3 { margin:0 0 6px; font-size:14.5px; letter-spacing:-.2px; }
   .tile p { margin:0; color:var(--muted); font-size:12.5px; line-height:1.5; }
@@ -1018,9 +1020,12 @@ BODY += """
   </div>
   <div class="note">
     <div class="n-kicker">The weighted objective</div>
-    <p>Score = <b>access weight × mean cell coverage</b> + Σ column weight × normalized metric (0–100 via pool min/max).
-    The access weight is implicit: <code>1 − Σ weights</code>. With no weights, the score is pure access — mean per-cell
-    coverage × 100.</p>
+    <p>Score = <b>access weight × mean cell coverage</b> + <b>distance weight × county-scoped mean-distance</b> + Σ column
+    weight × normalized metric (0–100 via pool min/max). The access weight is implicit: <code>1 − Σ weights</code>. The
+    distance objective — per (county, specialty) cell: mean distance of county members to the nearest roster provider of
+    that specialty, mean across cells, normalized across all singleton rosters (computed once at engine build), inverted
+    0–100 — is enabled with <code>--distance-weight</code> on the CLI or the Objectives panel in the web UI. With no weights,
+    the score is pure access — mean per-cell coverage × 100.</p>
   </div>
 </section>
 
@@ -1031,13 +1036,17 @@ BODY += """
   single-page app — no framework, no build step — served on LAN/Tailscale for iPad.</p>
   @@WEBUI@@
 
-  <div class="cols three">
+  <div class="cols four">
     <div class="tile"><span class="tag">non-destructive</span><h3>Optimize is a preview</h3>
       <p>After each run the engine is reverted to the pre-run roster (clear + re-add started entities) — the roster and score
       never move until the user commits with the buttons.</p></div>
     <div class="tile"><span class="tag">plan</span><h3>Ordered recommendations</h3>
       <p>The plan is a live roster projected forward: per-row Δ added + a running total chained to the projected final score,
       continuous numbering across additions and swaps.</p></div>
+    <div class="tile"><span class="tag">objectives</span><h3>Live objective control</h3>
+      <p>The Objectives panel shows access (remainder), distance and each column metric with a toggle + slider. Changing
+      an objective re-scores the current roster <b>instantly</b>; re-optimizing stays an explicit click. Session weights
+      live in memory; the <code>weights</code> table stays a build-time default.</p></div>
     <div class="tile"><span class="tag">state</span><h3>One in-process state</h3>
       <p>The server holds the engine and a single <code>threading.Lock</code>. Every action → state re-renders; every action
       → the plan re-optimizes automatically.</p></div>
@@ -1053,6 +1062,7 @@ BODY += """
     <li><code>POST /api/clear</code> — empty the roster</li>
     <li><code>POST /api/reset_aside</code> — undo all set-asides</li>
     <li><code>POST /api/optimize</code> — run the optimizer as a preview</li>
+    <li><code>POST /api/set_weights</code> — update session objective weights</li>
   </ul>
 </section>
 """
@@ -1116,6 +1126,7 @@ BODY += """
     <div class="p"><div class="n">0.17<small>s</small></div><div class="l">Phase 1 · native</div></div>
     <div class="p"><div class="n">3.8<small>s</small></div><div class="l">Phase 1 + 2 · native</div></div>
     <div class="p"><div class="n">0.0005<small>pt</small></div><div class="l">native vs numpy reference parity</div></div>
+    <div class="p"><div class="n">0.0000<small>pt</small></div><div class="l">distance objective parity — native vs numpy</div></div>
     <div class="p"><div class="n">~0.06<small>s</small></div><div class="l">per full-pool eval — numpy reference</div></div>
     <div class="p"><div class="n">0.1<small>ms</small></div><div class="l">per score — native</div></div>
     <div class="p"><div class="n">0.6<small>s</small></div><div class="l">Typical web-UI optimize</div></div>
