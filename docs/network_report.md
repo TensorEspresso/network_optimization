@@ -1,4 +1,6 @@
-# Network Optimization Report
+# Network Optimization Report — HISTORICAL
+
+> Historical record (2026-06-01) — kept as a record, not rewritten. The live plan is `docs/PLAN.md`.
 
 **Michigan Provider Network — Anchor + Small Entity Build Analysis**
 

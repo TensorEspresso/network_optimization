@@ -1,4 +1,6 @@
-# Network Optimizer: Audit Report
+# Network Optimizer: Audit Report — HISTORICAL
+
+> Historical record (2026-05-27) — kept as a record, not rewritten. The live plan is `docs/PLAN.md`.
 
 **Date:** May 27, 2026
 **Purpose:** Refresh understanding before refactoring

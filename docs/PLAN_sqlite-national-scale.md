@@ -1,3 +1,11 @@
+# SQLite + National-Scale Plan — SUPERSEDED
+
+> This document is **superseded by `docs/PLAN.md`** (consolidated 2026-11-29).
+> Its content — Phase 0 (done), Phase 1–3 (engine scale-up, national data + validation,
+> UI/CLI at scale) and Phase 4 (NPD ingest, deferred 2026-11-29) — is folded into the
+> consolidated plan. Kept here as a record only; do not trust it for current status.
+
+---
 # SQLite + National-Scale Plan
 
 **Date:** November 28, 2026 · **Status:** Phase 0 built 2026-11-28 (schema + loader + CLI/web `--db` + parity tests); data layer reframed 2026-11-28 (CSVs eliminated — the SQLite schema is the only data layer; the synthetic generator is a dev-time precursor, not part of the project); Phase 2 gate decisions locked

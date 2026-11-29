@@ -9,6 +9,8 @@ This repository is the merged product of two projects:
 - **The application** — Python CLI + local web UI that interactively builds a provider roster (`src/roster_optimizer/` + `engine/native/`).
 - **The GPU provider access engine R&D track** — a three-node design (MacBook host + RTX 5090 model inference + RTX 4080 Super worker) that benchmarks naive CPU vs. PyTorch vs. custom CUDA access scoring (`gpu/` + `engine/phase1/`).
 
+**Read `docs/PLAN.md`** — the consolidated plan: the roster model (payer-level roster → derived networks → roster-level collective optimizer with add-vs-extend economics), the Phase 1 engine prune, national-scale validation, and the NPD deferral.
+
 The app's native engine is the C++ half of that track: bitset-based delta scoring, the same one-time-precompute + delta-evaluation strategy the GPU kernel will use, proven on macOS before the Basement PC CUDA port.
 
 **New here? Read the interactive explainer** — a full flowchart-style walkthrough of the data layer (the database schema), the distance engine, the bitset itself (data structure, OR semantics, pruning, scale math), the search loop, and the web UI, served alongside the app: `http://<host>:8765/docs` (after `--web`) or `src/roster_optimizer/explainer.html`. Regenerate it with `python tools/build_explainer.py`.
@@ -250,7 +252,7 @@ roster_optimizer/
 ├── data/                      # the dataset — lives in SQLite only
 │   ├── thresholds_se_mi.json  # legacy real-market radius reference (unwired)
 │   └── roster.db             # gitignored build artifact — the SQLite store, rebuilt from the precursor
-├── docs/                      # Historical app docs (AUDIT.md, PLAN.md, network_report.md)
+├── docs/                      # PLAN.md — consolidated plan (roster model + national scale); AUDIT.md / network_report.md — historical records
 ├── notebooks/                 # Dev notebooks (dev.ipynb, test_optimizer.ipynb)
 ├── scripts/
 │   └── demo.py                # Demo script

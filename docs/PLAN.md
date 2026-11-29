@@ -1,191 +1,198 @@
-# Network Optimization: Plan & Status
+# Roster Optimizer — Consolidated Plan
 
-> Historical plan doc (May 27, 2026) — describes the pre-SQLite era. Kept as a record; the live architecture is `README.md` + `docs/PLAN_sqlite-national-scale.md`.
+**Date:** November 29, 2026 · **Status:** Phase 0 done; roster model locked (2026-11-29). Roster → networks → collective optimizer is the locked product direction.
 
-**Date:** May 27, 2026
-**Repo:** TensorEspresso/roster_optimizer
-**Status:** Phase 2-3 complete, Phase 4 in progress
+This document consolidates and supersedes the earlier plans:
+- `docs/PLAN_sqlite-national-scale.md` (superseded — its Phase 0 done, Phases 1–3 folded in below)
+- `docs/PLAN.md` (May 2026 — historical, replaced by this document)
 
----
-
-## Current State
-
-### Completed
-- [x] Phase 2: Project scaffolding (pyproject.toml, package structure, AGENTS.md, README)
-- [x] Phase 3: Module extraction (config, data, distance, access, search, main)
-- [x] Data schema refactored to match agent project (entity-based, JSON thresholds)
-- [x] Synthetic data generator (`scripts/generate_data.py`)
-- [x] Lint clean (ruff), Python 3.9 compatible
-- [x] CLI entry point (`run-optimizer`)
-- [x] Two-phase search: greedy additions + swap refinement
-- [x] BallTree-based coverage queries (O(M log P))
-- [x] Convergence: patience, time budget, relative threshold
-- [x] GitHub pushed (3 commits ahead)
-
-### In Progress
-- [ ] Phase 4: Algorithm improvements
-  - [x] Swap successors (Phase 2 refinement)
-  - [x] BallTree distance computation
-  - [x] Convergence criteria (patience, time budget, threshold)
-  - [x] Multi-region support (3 counties, different thresholds)
-  - [ ] Incremental evaluation (cache baseline, compute deltas for swaps)
-- [ ] Phase 5: Test suite
-- [ ] Phase 6: Polish (README benchmarks, demo notebook, GitHub topics)
-
-### Performance baseline
-- Synthetic data: 233 providers, 50 entities, 1000 members, 3 counties, 30 thresholds
-- Empty network → 31.52% (10 entities, 16s)
-- 5-entity start → 38.62% (15 entities, 17s)
-- Score = mean coverage % across all (county, specialty) thresholds
+Historical records (kept, not rewritten): `docs/AUDIT.md`, `docs/network_report.md` —
+see *Historical records* below. GPU R&D track (separate pillar): `gpu/PROJECT_PLAN.md`.
 
 ---
 
-## Data Schema (agent-compatible)
+## 1. The product model — LOCKED 2026-11-29
 
-### Pool / Network (provider-level)
-| Column | Type | Description |
-|---|---|---|
-| id | int | Provider ID |
-| entity | str | Contracting entity name (grouping key) |
-| specialty | str | Provider specialty (lowercase) |
-| lat | float | WGS84 latitude |
-| lon | float | WGS84 longitude |
-| state | str | State code (lowercase) |
-| county | str | County name (lowercase) |
-| city | str | City name |
-| effectiveness | int | 1-5 rating |
-| efficiency | int | 1-5 rating |
-| location_confidence | float | 0-1 confidence score |
-| total_claims_volume | int | Total claims count |
-| medicare_claims_volume | int | Medicare claims count |
-| total_claims_amount | float | Total claims dollar amount |
-| medicare_total_claims_amount | float | Medicare claims dollar amount |
-| new_patient_claims | int | New patient claims count |
+### 1.1 The roster
+Payer-level master set of **contracted entities**. Each entity can be contracted for
+**multiple lines of business** (LOBs) — a tag is a *set* (e.g. commercial + medicare +
+a regional commercial), not a single value. The roster is shared across all networks of a payer.
 
-### Members
-| Column | Type | Description |
-|---|---|---|
-| id | int | Member ID |
-| state | str | State code (lowercase) |
-| county | str | County name (lowercase) |
-| lat | float | WGS84 latitude |
-| lon | float | WGS84 longitude |
+### 1.2 Networks — derived from the roster
+A network is: **geography × specialties × thresholds × objective × target LOB(s)**.
+It is a derived view over the roster — filter entities by LOB membership (+ geography
+eligibility), score the subset. A network defines what "good" looks like for that
+(service class × region × line of business) — coverage, thresholds, objective function.
 
-### Thresholds (JSON)
-```json
-{
-  "mi": {
-    "wayne": {
-      "general practice": 20.0,
-      "cardiology": 15.0
-    },
-    "oakland": { ... },
-    "kalamazoo": { ... }
-  }
-}
-```
+### 1.3 The optimizer — roster-level collective optimizer
+Changes to the roster **reverberate across the suite**, so the optimizer optimizes at the
+**roster level**, not per network. Its actions are:
 
-Binary coverage: member has access if **any** provider of matching specialty is within distance threshold.
+- **Add an entity** (new contract — higher marginal cost)
+- **Extend an entity** to a new LOB or to an existing LOB in a new network (an amendment —
+  cheaper; often structurally easier than a new contract)
+- **Remove** an entity (when the marginal benefit is negative)
+
+Each candidate action is priced: **suite-weighted score gain − marginal cost**
+(new contract vs amendment). Where marginal benefit is comparable, the optimizer **prefers
+the extension**. Extensions are the structurally cheaper move and the optimizer should
+capture that.
+
+Success metric = **Σ over networks of (network weight × score)** − costs.
+Per-network objectives are evidence (breakdowns), not the optimized quantity.
+
+### 1.4 Healthcare Universe
+The ecosystem umbrella: all payers × LOBs × networks. Not built yet — the roster and
+networks (above) are the foundation.
+
+### 1.5 The UI (sidebar)
+Left sidebar, five sections — Roster (default) · Networks (planned) · Optimization ·
+Healthcare Universe (planned) · Documentation. Roster/Optimization tools become
+**network-scoped** as the model lands: each network is a definition plus its derived
+entity selection.
 
 ---
 
-## Target Structure
+## 2. Locked decisions
 
-```
-roster_optimizer/
-├── AGENTS.md
-├── README.md
-├── pyproject.toml
-├── data/
-│   └── synth/
-│       ├── candidates.csv       # Provider pool (agent schema)
-│       ├── members.csv          # Member locations
-│       ├── network.csv          # Initial network (subset of candidates)
-│       └── thresholds.json      # County/specialty distance thresholds
-├── src/roster_optimizer/
-│   ├── __init__.py
-│   ├── config.py                # OptimizerConfig dataclass + validation
-│   ├── data.py                  # Load pool/members/thresholds, validate columns
-│   ├── distance.py              # BallTree coverage queries
-│   ├── access.py              # Score = mean coverage %
-│   ├── search.py                # Two-phase local search
-│   └── main.py                  # CLI entry point
-├── tests/                       # [TODO] pytest suite
-├── notebooks/                   # [TODO] demo.ipynb
-├── scripts/
-│   └── generate_data.py         # Synthetic data generator
-└── reports/                     # [TODO] eval_report.md
-```
+### 2.1 The roster model (locked 2026-11-29, this session)
+- **Roster:** payer-level master set; entities carry a **set of LOBs**.
+- **Optimization:** roster-level collective optimizer — suite-weighted objective.
+- **Extension economics:** two action types (new contract vs extension); extension
+  preferred when marginal benefit is comparable; the extension rule is the optimizer's
+  distinguishing feature.
+- **Per-network breakdowns are evidence**, not the optimized quantity.
+
+### 2.2 Scale / national (locked 2026-11-28)
+- **Target scale:** 1M members × 6–10M providers, stratified ~3,100 counties, ~50–150K entities.
+- **Data source:** synthetic national dataset first (proves scale, cheap); real data after the gate.
+- **Score:** unweighted mean of per-cell coverage percentages (accepted trade-off — NOT a national access metric).
+- **Stratification:** population-proportional across counties (combined with unweighted scoring — flagged honestly).
+- **Thresholds:** SQLite-only `cells` table; no JSON.
+- **Roster naming:** the live selection is the **roster**, everywhere — package, engine
+  ABI, CLI keys, web UI, every doc.
+
+### 2.3 NPD real data (deferred 2026-11-29)
+NPD Practitioner streaming ingest — see Phase 4. Kept synthetic in the meantime.
 
 ---
 
-## Remaining Work
+## 3. Current state (2026-11-29)
 
-### Phase 4: Algorithm improvements
-1. **Incremental evaluation** — cache coverage per entity, compute delta for swaps
-   - Pre-compute per-entity contribution to coverage
-   - Swap evaluation = remove entity A's contribution, add entity B's contribution
-   - Reduces O(K × (N-K)) full evaluations to O(K × (N-K)) delta computations
-   - Critical for large pools (500+ entities × 250K swap combinations)
-2. **Size-constrained optimization** — "best N entities" mode
-   - User observation: trimming a network = treat current network as pool, start from scratch
-   - Works today but limited: can only select from existing entities, misses better candidates in full pool
-   - Ideal: "give me best N from (current network + full pool)" — requires hard size cap or swap-with-shrink
+**Built and verified (19 tests, `git log` on main):**
+- CLI + web UI (`--web`), native C++ bitset engine (only production scoring path)
+- SQLite data layer (8 tables) + `--db` flag; synthetic nationwide dataset as dev precursor
+- **Geography picker**: SE-Michigan (3 counties) / Michigan (22 counties, default) / Nationwide (disabled — Phase 1 pending)
+- **Selection panel**: counties × specialties × dataset-radii-or-global-radius-override — pure filter over (pool, members, thresholds); engine rebuilds over the narrowed dataset; roster + set-asides carried over
+- **Sidebar navigation**: Roster · Networks · Optimization · Healthcare Universe · Documentation
+- Nationwide synthetic dataset built: **140,583 providers · 14,000 entities · 80,000 members · 222 counties · 12 states · 2,442 cells** (default run)
 
-### Phase 5: Test suite
-1. `conftest.py` — Small/large synthetic fixtures
-2. `test_data.py` — Column validation, coordinate normalization
-3. `test_distance.py` — BallTree coverage correctness
-4. `test_access.py` — Score = mean coverage %, edge cases
-5. `test_search.py` — Phase 1 additions, Phase 2 swaps, convergence
-6. `test_main.py` — CLI args, JSON output, error handling
-
-### Phase 6: Polish
-1. Update README with benchmarks and usage examples
-2. Write `reports/eval_report.md`
-3. Create `notebooks/demo.ipynb`
-4. Add GitHub topics: `network-optimization`, `healthcare`, `local-search`, `provider-network`
+**Not built — in order of value:**
+1. **The roster model** — LOB tags (multiple LOBs per entity), Networks as derived definitions + view, roster-level collective optimizer (add/extend/remove, extension economics)
+2. **National scale** — engine prune + cache (Phase 1); 1M-member run (Phase 2)
+3. Real NPD ingest (Phase 4 — deferred)
 
 ---
 
-## Open Questions
-- Add ILP comparison (PuLP/ortools) as a second optimizer for benchmarking?
-- Add visualization module (coverage maps, convergence plots)?
-- Real data integration: Medicare Sample Census + state provider directories
-- Target user: health plans, consultants, hospital admins, or portfolio piece?
+## 4. Phases
+
+### Phase 0 — SQLite storage layer — DONE 2026-11-28
+Schema (`entities`, `providers`, `members`, `cells`, `weights`, `roster`, `runs`, `build_info`),
+build tool (`tools/build_database.py`, fingerprinting), loader (`database.py`), wiring (CLI/web `--db`),
+parity tests. Folds in from the old plan; done.
+
+### Phase 1 — Engine scale-up (the real blocker for national)
+**1.1 Spatial + specialty-pruned precompute** (`engine/native/engine.cpp`):
+- County-reach prune: skip counties beyond R + extent (cheap extent checks, no distance matrix)
+- Specialty prune: skip cells whose specialty isn't in the entity's set (cell-level) AND filter
+  per provider (today filters only at entity level — wrong for mixed-specialty entities)
+- Local county-bucketed bitsets over ~322 members/county (~6 words, not 122 KB)
+- Keep the C ABI (`engine_build` / `engine_score` / etc.) unchanged
+- Expected: ~100K entities × ~7 pairs × ~40 providers × ~322 members ≈ 5–13B haversines, ~20–60 s
+  single-threaded; ~35 MB bitsets vs ~426 TB today
+**1.2 Build-once cache**: flat binary cache `engine/cache/<fingerprint>.bin`, keyed on dataset
+fingerprint + scope + radii; warm runs skip the build. This is "build once, store" — the UI loads
+instantly; scope/radius/metric changes invalidate.
+**1.3 Parity + benchmark**: `tests/test_national_scale.py` (1M members, 6–10M providers) — build
+time, scoring latency, memory budget; synthetic parity vs numpy reference (0.0005 target).
+
+### Phase 2 — National data + validation gate
+- 2.1 Synthetic national dataset: ~1M members (~322/county), 6–10M providers, ~50–150K entities,
+  ~30–35K cells, radii sampled per county, population-proportional stratification, zero-member cells skipped.
+- 2.2 Validation gate (must pass before real data): row counts, no invalid coords, roll-up dedup sane;
+  engine + app < 4 GB; scoring < ~5 ms/candidate; full optimize < 60 s; plan renders < 500 ms.
+- 2.3 Real data decision — deferred on purpose (sourcing + target population are the owner's call).
+
+### Phase 3 — UI/CLI at scale
+- Web: plan table capped at ~50 rows (show more/fewer); pool table search + pagination (top 100); status bar (providers · members · cells · score).
+- CLI: summary prints DB row counts.
+- Explainer page: scale section + merged data-layer section.
+
+### Phase 5 — The roster model (LOCKED — the real product direction)
+**5.1 LOB tags in the synthetic generator**: entities get a **set** of LOBs (commercial /
+medicare / regional commercial / …). Multi-LOB entities are a first-class case (an entity
+contracted for {commercial, medicare}).
+**5.2 Networks as derived definitions**: a new `networks` concept — geography × specialties ×
+thresholds × objective × target LOB(s) — stored (SQLite), each network deriving its candidate
+pool from the roster (filter by LOB).
+**5.3 Roster-level collective optimizer** (the engine-level work):
+- Actions: add (new contract) / extend (amend an entity's LOB set, adding a LOB) / remove
+- Marginal economics: suite-weighted score gain ÷ marginal cost; **prefer extension** when
+  marginal benefit is comparable — the distinguishing rule
+- Success metric: weighted sum of per-network scores − costs; per-network breakdowns as evidence
+**5.4 Networks view in the sidebar**: the Networks section becomes a real list of the payer's
+networks — each one shows its objective, the derived selection, and how a proposed roster change
+reverberates. The Roster/Optimization views become network-scoped as this lands.
+**5.5 Roster view: payer-level master** — the roster becomes the payer-level object (all
+contracted entities with their LOB sets); the per-network selection is a derived view.
+
+### Phase 4 — Real provider data (NPD ingest) — DEFERRED 2026-11-29
+Source: CMS NPD `06-Practitioner.ndjson.zst` (~845 MB compressed / ~17.2 GB uncompressed,
+~10M records). Practitioner has NPI / active / name / address (city/state/zip — NO county,
+NO coordinates) / specialty / flags (`cms-identity-verified`, `cms-medicare-enrollment`,
+`hhs-in-exclusion-list`, `cms-aligned-with-data-network`). Location has lat/lon but no
+Practitioner link (can't be the coordinate source directly). PractitionerRole/Endpoint are
+useless for geography. Streaming ingest (zstd + line-by-line parse, filtered to target states),
+never a full-file pandas load. Plan: Michigan first, then national via the geography picker;
+drop `hhs-in-exclusion-list == true` (free exclusion filter); zip→centroid geocode for
+coordinates; members stay synthetic. NPPES flat CSV is the alternative (older, no flags).
+Revisit when the synthetic roster-model demo ships and you want real providers.
+
+### GPU R&D track — separate pillar (do NOT conflate)
+`gpu/PROJECT_PLAN.md` (three-node design: MacBook control plane / Office 5090 inference /
+Basement 4080 Super CUDA). CPU here is Phase 1; the GPU engine is an R&D track with its own
+parity gates. Not part of this plan's engine-scale work.
 
 ---
 
-## Design Decisions
+## 5. Suggested order of operations
 
-### Move types: two-phase search (construct then refine)
-**Decision:** Additions in phase 1, swaps in phase 2. No standalone removals.
+1. Phase 1.1–1.2 (engine prune + cache) — the hard blocker; parity + benchmark green early
+2. Phase 2.1–2.2 (synthetic national scale + gate) — before any real data
+3. Phase 5.1–5.3 (LOB tags → networks → collective optimizer) — the real product direction
+4. Phase 5.4–5.5 (Networks view + payer-level roster) — UI at scale
+5. Phase 4 (NPD) when you want real providers
 
-**Rationale:** With a pure access objective (no size penalty), the greedy algorithm will never choose a removal — removing an entity always reduces coverage. Swaps alone also won't fire at the addition local optimum.
+---
 
-Two-phase approach:
-- **Phase 1 (construct):** Greedy additions until convergence. Same behavior as original code.
-- **Phase 2 (refine):** Fixed network size. Try every swap (remove A, add B). Accept improving swaps. Repeat until stable.
+## 6. Historical records (kept verbatim, not rewritten)
 
-No size penalty λ to tune. Each phase has a clear stopping criterion.
+- **`docs/AUDIT.md`** (2026-05-27) — pre-refactor audit. Most findings fixed since
+  (incremental evaluation → native engine, O(n²) cross-join → native bitsets, pool/network
+  overlap → SQLite, tests → green). Kept as a record.
+- **`docs/network_report.md`** (2026-06-01) — the June 2026 result report (6 entities, 82.39%,
+  Monroe-gap analysis). Historical.
+- **`docs/PLAN.md` (2026-05-27)** — superseded by this document; content preserved in git.
+- **`docs/PLAN_sqlite-national-scale.md`** — superseded by this document; Phase 0 done,
+  Phases 1–3 folded into this file; Phase 4 (NPD) preserved.
+- **`AGENTS.md`** — agent-facing commands/architecture; refreshed at the end of each session.
 
-**Search space:**
-- Phase 1: N candidates per round, ≤N rounds → O(N) access evaluations
-- Phase 2: K × (N-K) swap candidates per round (K = entities in network, N-K = entities in pool). For 15/35 split: 525 evaluations/round.
+---
 
-### BallTree for distance computation
-**Decision:** Replace members × providers cross join with BallTree-based radius queries.
+## 7. What the UI shows today (2026-11-29)
 
-**Current approach:** Build BallTree on provider lat/lon per specialty. For each member, query all providers within distance threshold via `query_radius`. O(M log P) per query.
-
-### Multi-region support
-**Decision:** Built from the start. Thresholds JSON has per-county distance rules.
-
-**Implementation:**
-- Different counties have different distance thresholds per specialty
-- Members and providers distributed across counties
-- Coverage computed per (state, county, specialty) threshold
-- BallTree queries use per-county distance thresholds
-
-### Python version
-**Decision:** Python 3.9.6 (system default). Use `from __future__ import annotations` for modern type hint syntax.
+Left sidebar (five sections, see §1.5). Roster (default): geography picker + selection panel
+(counties × specialties × dataset-radii-or-global-radius) + cards + live roster/set-asides/pool
+tables. Optimization: objectives + optimize/clear/undo + recommended plan + status log.
+Networks/Healthcare Universe: honest "planned" placeholders — they become the roster-model
+UI (Phase 5). Documentation: `/docs` explainer page.
