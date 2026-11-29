@@ -609,7 +609,7 @@ def d_gpu():
     B.append(bar(28, 108, 340, 5, TEAL))
     B.append(txt(48, 134, "MacBook — HOST", size=11, fill=TEAL, weight="800", ls="1"))
     B.append(txt(48, 156, "this app · native C++ engine", size=11.5, fill=INK, weight="700"))
-    B.append(txt(48, 176, "macOS 15.8.1 · Apple Silicon", size=9.5, fill=MUTED))
+    B.append(txt(48, 176, "macOS 15.8.1 · Intel i7-8750H", size=9.5, fill=MUTED))
     B.append(txt(48, 194, "web UI served on LAN/Tailscale", size=9.5, fill=MUTED))
     B.append(txt(48, 214, "dev + demo platform", size=9, fill=MUTED, opacity=0.85))
     B.append(rect(408, 108, 340, 150, fill="#ffffff", stroke=LINE, rx=12))
@@ -734,6 +734,7 @@ CSS = """
   @media (max-width:1100px) { .nav { display:none; } }
   @media (max-width:900px) { .cols, .cols.three, .perf-grid { grid-template-columns:1fr 1fr; } }
   @media (max-width:640px) { .cols, .cols.three, .perf-grid { grid-template-columns:1fr; } .topbar-inner { gap:10px; } .nav { display:none; } }
+  @media (max-width:640px) { table.spec { font-size:11px; } table.spec td:first-child { white-space:normal; } }
   .footer-chips { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
   .chip { border:1px solid rgba(255,255,255,.18); border-radius:999px; padding:4px 12px; font-size:10.5px; color:#c3cbda; }
   .chip.teal { border-color:#2a9b8c; color:#7dd3c8; }
@@ -745,6 +746,7 @@ BODY = """<body>
   <a class="brand" href="/">Network Optimizer<small>· how it works</small></a>
   <nav class="nav" id="nav">
     <a href="#big-picture">Big picture</a>
+    <a href="#hardware">Hardware</a>
     <a href="#data-layer">Data layer</a>
     <a href="#engine">Distance engine</a>
     <a href="#bitset-depth">Bitset in depth</a>
@@ -794,8 +796,37 @@ BODY = """<body>
   </div>
 </section>
 
+<section id="hardware" class="doc">
+  <div class="kicker">1 · The hardware — two tracks</div>
+  <h2>Modest hardware, real-time work</h2>
+  <p class="lede">The app — CLI, engine, interactive web UI — runs on a <b>2017 MacBook Pro</b>: 16 GB of
+  soldered DDR4, an i7-8750H, an SSD. That modest hardware is the demo's draw &mdash; a modest box doing
+  real-time work. The GPU track &mdash; the CUDA scoring kernel &mdash; runs separately on the Basement PC.</p>
+  <table class="spec">
+    <thead>
+      <tr><th></th><th>CPU track &mdash; MacBook (host)</th><th>GPU track &mdash; Basement PC</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Machine</td><td>MacBook Pro 2017 &middot; 15-inch</td><td>Basement PC &middot; Windows</td></tr>
+      <tr><td>Role</td><td>Runs the app &mdash; native engine + web UI</td><td>CUDA scoring kernel bring-up (Phase 1+)</td></tr>
+      <tr><td>CPU</td><td>Intel Core i7-8750H &middot; 6C/12T @ 2.20GHz</td><td>AMD Ryzen 7 9800X3D</td></tr>
+      <tr><td>RAM</td><td>16 GB DDR4 &middot; 2400MHz &middot; non-upgradeable</td><td>32 GB DDR5-6000</td></tr>
+      <tr><td>GPU</td><td>Intel UHD 630 &middot; AMD Radeon Pro 555X &middot; 4 GB</td><td>RTX 4080 Super &middot; 16 GB VRAM</td></tr>
+      <tr><td>Storage</td><td>250 GB SSD &middot; 233 Gi volume</td><td>&mdash; (not recorded)</td></tr>
+      <tr><td>Stack</td><td>macOS 15.8.1 &middot; Python 3.9.6 &middot; C++ native engine (CMake 4.4.3 &middot; clang 17 &middot; ctypes)</td>
+          <td>Windows &middot; VS 2022 &middot; CUDA 12.8+ &middot; CMake + Ninja &middot; sm_89 (no WSL)</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <div class="n-kicker">Why it matters</div>
+    <p>The modest MacBook is the whole point: it runs the full interactive loop &mdash; load, score,
+    search, surface &mdash; with no exotic hardware in the path. The Basement PC builds the CUDA port that
+    is the app's future engine.</p>
+  </div>
+</section>
+
 <section id="data-layer" class="doc">
-  <div class="kicker">1 · The data layer</div>
+  <div class="kicker">2 · The data layer</div>
   <h2>One canonical store — the database schema</h2>
   <p class="lede">All optimizer data lives in SQLite. The schema — eight tables — is the <b>entire
   data layer</b>: there is no CSV, no JSON, no data file and no ingestion step in the runtime path. The
@@ -860,7 +891,7 @@ BODY = """<body>
 </section>
 
 <section id="engine" class="doc">
-  <div class="kicker">2 · The distance engine</div>
+  <div class="kicker">3 · The distance engine</div>
   <h2>Bitset coverage — the heart of the app</h2>
   <p class="lede">The native engine replaces "compute distance to every member" with a <b>one-time bitset
   precompute</b> plus a <b>microsecond query</b>. The entire performance story of this repo lives here.
@@ -896,7 +927,7 @@ BODY = """<body>
 </section>
 
 <section id="bitset-depth" class="doc">
-  <div class="kicker">3 · The bitset in depth</div>
+  <div class="kicker">4 · The bitset in depth</div>
   <h2>Where the bits live</h2>
   <p class="lede">Every engine question — memory, scale, pruning — is a question about data structure.
   Today the engine stores one flat array per (entity × cell). Phase 1 stores one tiny list per entity.
@@ -942,7 +973,7 @@ BODY = """<body>
 </section>
 
 <section id="balltree" class="doc">
-  <div class="kicker">4 · The BallTree oracle</div>
+  <div class="kicker">5 · The BallTree oracle</div>
   <h2>The reference path that proves the engine</h2>
   <p class="lede"><code>--engine balltree</code> keeps the original sklearn path alive — same objective,
   same search loop — and serves as the <b>parity oracle</b> for the native engine.</p>
@@ -965,7 +996,7 @@ BODY = """<body>
 
 BODY += """
 <section id="search" class="doc">
-  <div class="kicker">5 · The search loop</div>
+  <div class="kicker">6 · The search loop</div>
   <h2>Two phases, one objective</h2>
   <p class="lede"><code>NetworkOptimizer</code> is a two-phase local search. Phase 1 <b>builds</b> the
   network greedily; phase 2 <b>refines</b> it by swapping. Both phases stop on the same three rules —
@@ -991,7 +1022,7 @@ BODY += """
 </section>
 
 <section id="webui" class="doc">
-  <div class="kicker">6 · The web UI</div>
+  <div class="kicker">7 · The web UI</div>
   <h2>The interactive re-optimization loop</h2>
   <p class="lede">The web UI is the reason the native engine exists. It is a stdlib HTTP server + a vanilla JS
   single-page app — no framework, no build step — served on LAN/Tailscale for iPad.</p>
@@ -1025,7 +1056,7 @@ BODY += """
 
 BODY += """
 <section id="cli" class="doc">
-  <div class="kicker">7 · The CLI</div>
+  <div class="kicker">8 · The CLI</div>
   <h2>One-shot runs, same engine</h2>
   <p class="lede">The CLI is the reusable half of the app — same engine, same search loop, one snapshot of the result. It is what
   you reach for in batch runs and CI.</p>
@@ -1041,7 +1072,7 @@ BODY += """
 </section>
 
 <section id="gpu" class="doc">
-  <div class="kicker">8 · The GPU track</div>
+  <div class="kicker">9 · The GPU track</div>
   <h2>The R&amp;D pillar behind this repo</h2>
   <p class="lede">The repo is two pillars merged into one: the <b>application</b> (this page) and the
   <b>GPU provider-access engine</b> — a three-node R&amp;D track whose phase-1 kernel (bitset scoring, C ABI) is the very
@@ -1055,7 +1086,7 @@ BODY += """
 </section>
 
 <section id="journey" class="doc">
-  <div class="kicker">9 · A journey</div>
+  <div class="kicker">10 · A journey</div>
   <h2>One session, end to end</h2>
   <ol class="steps">
     <li><strong>Load the market</strong><p>The web UI starts: <code>database.load_all()</code> loads the SQLite store —
@@ -1076,7 +1107,7 @@ BODY += """
 
 BODY += """
 <section id="performance" class="doc">
-  <div class="kicker">10 · Performance</div>
+  <div class="kicker">11 · Performance</div>
   <h2>Numbers, not adjectives</h2>
   <div class="perf-grid">
     <div class="p"><div class="n">0.17<small>s</small></div><div class="l">Phase 1 · native</div></div>
@@ -1097,7 +1128,7 @@ BODY += """
 </section>
 
 <section id="layout" class="doc">
-  <div class="kicker">11 · Repo layout</div>
+  <div class="kicker">12 · Repo layout</div>
   <h2>Where everything lives</h2>
   <pre class="cmdline">network_optimization/
 ├── src/network_optimizer/      <span class="c"># the app</span>
