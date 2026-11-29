@@ -12,12 +12,14 @@ Optimization is done at the roster level — suite-weighted across the network s
 with two action economics (add entity = new contract; extend entity = amendment).
 Per-network breakdowns are evidence, not the optimized quantity.
 
-**Payer roster (built 2026-11-29):** the roster table (session `default`) is the payer's
-contracted set. The web UI leads the Roster view with the **payer roster** — LOB badges,
-provider counts, specialties, counties + a roll-up (entities · providers · counties ·
-specialties · LOBs · in-scope count) — then the demo lens (scope picker + selection panel +
-live roster/pool tables), which is the optimizer's working view. The engine seeds the
-live roster from the roster table at startup.
+**Payer roster + split views (built 2026-11-29):** the roster table (session `default`)
+is the payer's contracted set. The web UI is split by sidebar: **Roster** = the payer-level
+master (LOB badges, provider counts, specialties, counties + a roll-up). **Networks** =
+the network definition — geography picker + county/specialty/radius selection (the demo scope
+that scopes the engine rebuild). **Optimization** = headline cards + objectives + roster &
+recommendations panel (live roster / set-asides / all pool with add/remove/set-aside) +
+the recommended plan. The engine seeds the live roster from the roster table at startup;
+the live roster is distinct from the payer roster — it's the optimizer's working set.
 
 ## Setup
 - **Python**: 3.9+ | **Venv**: `.venv/` (pre-created)

@@ -165,7 +165,7 @@ HTML = """<!DOCTYPE html>
   .lob-badge.no-lob { background: #f5f5f3; color: #999; border-color: #e2e2de; font-weight: 400; }
   .muted.in-scope-note { color: #0e7a6f; font-weight: 600; }
   .muted.out-scope-note { color: #c2410c; font-weight: 600; }
-  .demo-lens-label { text-align: center; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: #b8b0a0; margin: 18px 0 10px; }
+  .view-intro { background: #fbf9f2; border: 1px solid #ece5d3; border-radius: 10px; padding: 12px 16px; font-size: 12.5px; line-height: 1.55; color: #4a5568; margin-bottom: 14px; }
   .obj-total { display: flex; gap: 16px; align-items: center; font-size: 11.5px; color: #777; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e5e5e0; }
   .obj-total b { color: #0e7a6f; }
   details.sec { border-bottom: 1px solid #f0f0ec; padding-bottom: 12px; margin-bottom: 12px; }
@@ -199,7 +199,7 @@ HTML = """<!DOCTYPE html>
     </div>
     <nav class="nav">
       <a class="nav-item active" data-view="roster" href="#"><span class="icon">◐</span>Roster</a>
-      <a class="nav-item" data-view="networks" href="#"><span class="icon">◎</span>Networks <span class="badge">planned</span></a>
+      <a class="nav-item" data-view="networks" href="#"><span class="icon">◎</span>Networks</a>
       <a class="nav-item" data-view="optimization" href="#"><span class="icon">⚙</span>Optimization</a>
       <a class="nav-item" data-view="universe" href="#"><span class="icon">⚕</span>Healthcare Universe <span class="badge">planned</span></a>
       <a class="nav-item" data-view="docs" href="/docs"><span class="icon">▤</span>Documentation</a>
@@ -210,7 +210,7 @@ HTML = """<!DOCTYPE html>
   <main class="main">
   <div class="main-head">
     <h1 id="view-title">Roster</h1>
-    <p class="sub">Interactive set-aside · nationwide synthetic market</p>
+    <p class="sub" id="view-subtitle">Payer-level master roster · contracted entities × LOBs</p>
   </div>
 
   <div class="view active" data-view="roster">
@@ -224,7 +224,12 @@ HTML = """<!DOCTYPE html>
     <div class="muted" id="payer-empty" style="padding: 8px 0;">— no payer roster contracted yet —</div>
   </div>
 
-  <div class="demo-lens-label">Demo scope · working view</div>
+  <p class="view-intro">The payer-level master roster — every contracted entity across the payer's networks, tagged with their line-of-business (LOB). The demo scope + network definition live in <strong>Networks</strong>; the optimizer and plan live in <strong>Optimization</strong>.</p>
+
+  </div><!-- /view[roster] -->
+
+  <div class="view" data-view="networks">
+    <p class="view-intro">A network is a derived view over the payer roster — geography × specialties × thresholds × objective × target LOB. The demo scope below is the working example until real network definitions land (one network per geography/service-class).</p>
   <div class="geo-bar" id="geo-bar">
     <label for="geo-select">Geography</label>
     <select id="geo-select"></select>
@@ -251,8 +256,12 @@ HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <div class="cards" id="cards"></div>
   <div class="muted" id="sel-status" style="margin: 2px 0 10px; font-size: 11.5px; color: #999;"></div>
+
+  </div><!-- /view[networks] -->
+
+  <div class="view" data-view="optimization">
+  <div class="cards" id="cards"></div>
 
   <div class="panel" id="roster-panel">
     <h2 class="panel-title">Roster &amp; recommendations</h2>
@@ -261,7 +270,7 @@ HTML = """<!DOCTYPE html>
         <span class="sec-h">Current roster <span class="muted" id="roster-count">(0)</span></span>
         <span class="caret">▾</span>
       </summary>
-      <div id="roster-empty" class="muted">— empty · hit Optimize in the Optimization view, or add entities below —</div>
+      <div id="roster-empty" class="muted">— empty · hit Optimize below, or add entities in the pool —</div>
       <table class="roster-table" id="roster-table">
         <thead>
           <tr><th>Entity</th><th>Providers</th><th>Specialties</th><th>Δ vs current</th><th></th></tr>
@@ -298,19 +307,7 @@ HTML = """<!DOCTYPE html>
     </details>
   </div>
 
-  </div><!-- /view[roster] -->
 
-  <div class="view" data-view="networks">
-    <div class="soon">
-      <div class="hint">Coming soon — planned direction</div>
-      <h2>Networks</h2>
-      <p>Health insurance providers keep a <strong>roster</strong> and create <strong>networks</strong> from it. The future feature is a collective optimizer: take the shared roster plus the N derived networks (each with its own thresholds and objective function) and return the roster that optimizes all of them — a weighted sum across networks.</p>
-      <p>Extending into a new line of business is cheaper than contracting a totally new entity — that's the motivation. Today's single-objective roster (this app) is the base case of that future.</p>
-      <p><a href="/docs">How it works →</a> &nbsp;·&nbsp; <a href="/docs">Design notes</a></p>
-    </div>
-  </div><!-- /view[networks] -->
-
-  <div class="view" data-view="optimization">
     <div class="panel" id="objective-panel">
       <h2 class="panel-title">Objectives <span class="muted" id="obj-total"></span></h2>
       <div class="panel-head">
@@ -361,6 +358,12 @@ function pct(x) { return Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
 const VIEW_TITLES = { roster: 'Roster', networks: 'Networks', optimization: 'Optimization', universe: 'Healthcare Universe' };
+const VIEW_SUBS = {
+  roster: 'Payer-level master roster · contracted entities × LOBs',
+  networks: 'Network definitions — geography × specialties × thresholds × objective',
+  optimization: 'Objectives + roster + plan',
+  universe: 'The umbrella ecosystem view — not built yet',
+};
 
 function showView(name) {
   document.querySelectorAll('.sidebar .nav-item').forEach(el => {
@@ -371,6 +374,8 @@ function showView(name) {
   });
   const title = document.getElementById('view-title');
   if (title) title.textContent = VIEW_TITLES[name] || 'Roster';
+  const sub = document.getElementById('view-subtitle');
+  if (sub) sub.textContent = VIEW_SUBS[name] || '';
 }
 
 document.querySelectorAll('.sidebar .nav-item').forEach(el => {
@@ -399,7 +404,6 @@ function render() {
                    ['Access', pct(state.access), 'mean coverage across cells'],
                    ['Distance', pct(state.distance), 'mean county distance'],
                    ['Roster', state.roster ? state.roster.length : 0, `${state.aside ? state.aside.length : 0} set aside · ${state.providers || 0} providers`]];
-  if (state.scope && state.scope.id) entries.unshift(['Geography', state.scope.label || state.scope.id, state.scope.description || '']);
   for (const [n, v, l] of entries) {
     const c = document.createElement('div');
     c.className = 'card';
