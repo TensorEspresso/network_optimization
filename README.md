@@ -15,16 +15,15 @@ The app's native engine is the C++ half of that track: bitset-based delta scorin
 
 ## Approach
 
-Two-phase local search with two scoring engines behind the same API:
+Two-phase local search on the native C++ engine:
 
-- **Native C++ engine** (default): precomputed per-entity coverage bitsets — scoring is a few microseconds per candidate. `engine/native/` builds `libengine.dylib` via CMake; Python talks to it through `fast_engine.py` (ctypes).
-- **BallTree oracle** (`--engine balltree`): the original sklearn path — used for parity verification and debugging.
+- **Native C++ engine** (only path): precomputed per-entity coverage bitsets — scoring is a few microseconds per candidate. `engine/native/` builds `libengine.dylib` via CMake; Python talks to it through `fast_engine.py` (ctypes).
 
-Both paths run the same search loop and produce the same objective; native is ~30x faster on the synthetic dataset (see Performance).
+A pure-numpy reference implementation lives in `scoring.py` (`access_score` / `compute_coverage`) — it shares no code with the native engine and is used by the parity test and the demo for ground truth. Same semantics, so it is a correct oracle, not a second path.
 
 ### Interactive set-aside
 
-The web UI (`--web`) lets you mark a recommended entity as **set aside** (down-vote / exclude) and re-run the search — the engine's per-cell bitset state makes this a microsecond operation instead of a BallTree rebuild. This is the interactive re-optimization loop the app is built for.
+The web UI (`--web`) lets you mark a recommended entity as **set aside** (down-vote / exclude) and re-run the search — the engine's per-cell bitset state makes this a microsecond operation instead of recomputing haversine distances. This is the interactive re-optimization loop the app is built for.
 
 Two-phase local search with configurable strategy:
 
@@ -36,23 +35,9 @@ Two-phase local search with configurable strategy:
 - **First-improvement** (default): Accept the first candidate that improves the score. Candidates are pre-ranked by estimated contribution, so the best is evaluated first. Fast, typically evaluates far fewer candidates per round.
 - **Steepest ascent** (`--search-mode steepest`): Evaluate all candidates, pick the best. Guaranteed locally optimal per round but slower.
 
-### Candidate Prefiltering
-
-A BallTree-based prefilter eliminates entities that cannot improve coverage before scoring. It checks two conditions:
-1. **Specialty gap:** Entity has at least one specialty in a sub-100% coverage (county, specialty) pair.
-2. **Geographic reach:** Entity has at least one provider within threshold distance of an uncovered member.
-
-Typically reduces candidates by 80-90% (e.g. 13,842 → 1,658). Filter is lossless — never eliminates a candidate that could improve the score.
-
 ### Member Filtering
 
 Members outside the service area defined by thresholds are automatically filtered out before optimization, reducing the query scope and improving performance.
-
-### Parallel Scoring
-
-Use `--n-jobs` to parallelize candidate evaluation across multiple threads. Both the candidate ranker and optimizer phases support parallel scoring for faster rounds.
-
-Uses `sklearn.neighbors.BallTree` for efficient haversine distance queries — O(M log P) instead of O(M × P) cross joins. Per-specialty BallTree + per-county query approach avoids N×C tree rebuilds.
 
 ## Install
 
@@ -63,7 +48,7 @@ pip install -e ".[dev]"
 
 Requires Python 3.9+. Venv (`.venv/`) is pre-configured in the repo.
 
-Build the native C++ engine (required for `--engine native` and the web UI):
+Build the native C++ engine (required — CLI and web UI both run on it):
 
 ```bash
 cd engine/native
@@ -116,7 +101,6 @@ The UI shows the live coverage score, a full table of all entities (providers, s
 | `--search-mode` | `first-improvement` (default) or `steepest` |
 | `--min-entity-size` | Minimum providers per entity to include in pool |
 | `--max-entity-size` | Maximum providers per entity to include in pool |
-| `--n-jobs` | Parallel workers for candidate scoring (default: 1, sequential) |
 | `--max-rounds` | Max rounds per phase (default: 100) |
 | `--patience` | No-improvement rounds before stopping (default: 5) |
 | `--enable-swaps` | Enable Phase 2 swap refinement |
@@ -126,7 +110,6 @@ The UI shows the live coverage score, a full table of all entities (providers, s
 | `--verbosity` | 0=silent, 1=summary, 2=per-round (default: 1) |
 | `--output` | Write results to JSON file (default: stdout) |
 | `--quick` | Quick test mode (10 rounds, no swaps) |
-| `--engine` | `native` (default) or `balltree` |
 | `--web` | Launch local web UI instead of a CLI run |
 | `--web-port` | Web UI port (default: 8765) |
 
@@ -178,23 +161,22 @@ real data is sourced (it needs a format decision, not a CSV shortcut).
 
 | Scoring path | Phase 1 | Phase 1+2 (swaps) |
 |---|---|---|
-| Native (default) | **0.17s** | **3.8s** |
-| BallTree (`--engine balltree`) | **5.4s** | ~36s |
+| Native C++ engine | **0.17s** | **3.8s** |
 
-Same search loop, same objective — native is ~32x faster on Phase 1. (Phase 2 is dominated by Python loop overhead on both paths; the native swap scoring is the same microsecond operation and is not the bottleneck.)
+A pure-numpy reference (`scoring.py`) produces the same score — see below. On the synthetic dataset the numpy reference costs ~0.06s per full-pool access evaluation vs ~0.1ms for native.
 
-Native scoring parity vs the BallTree oracle: **0.0005 percentage points** (see `tests/test_native_parity.py`). Native score for the same 5-entity roster matches the sklearn BallTree oracle exactly.
+Native scoring parity vs the numpy reference: **0.0005 percentage points** (see `tests/test_native_parity.py`). Native score for the same 5-entity roster matches the numpy reference to 4 decimal places.
 
 Score = mean coverage % across all (county, specialty) thresholds.
 
-### Real data benchmarks (MI market, 10K members, 100 thresholds)
+### Real data benchmarks (MI market, 10K members, 100 thresholds) — historical
+
+These rows were measured in the BallTree era (real MI data, not in this repo). The native engine supersedes the path that produced them.
 
 | Pool filter | Entities | Score | Time |
 |---|---|---|---|
 | 20+ providers | 479 | 95.33% | 116s (2 rounds) |
 | 5+ providers | 2,122 | — | ~28 min/round |
-
-Scoring: `access_score` call = 0.79s for full 124K provider pool (BallTree path).
 
 ## Weighted Objectives
 
@@ -227,9 +209,8 @@ roster_optimization/
 │   ├── config.py              # OptimizerConfig dataclass + validation
 │   ├── schema.py              # SQLite schema + DDL (entities/providers/members/cells/weights/roster/runs)
 │   ├── database.py            # SQLite loader — the canonical tuple
-│   ├── scoring.py             # BallTree coverage queries + access scoring
-│   ├── ranking.py             # Candidate prefiltering and ranking
-│   ├── search.py              # Two-phase local search (native + BallTree paths)
+│   ├── scoring.py             # numpy reference coverage + access + weighted combine
+│   ├── search.py              # Two-phase local search (native engine only)
 │   ├── fast_engine.py         # ctypes bridge to the native C++ engine
 │   ├── web_app.py             # Stdlib single-page web UI (state, set-aside, optimize)
 │   └── main.py                # CLI entry point
@@ -258,7 +239,7 @@ roster_optimization/
 │   ├── build_database.py     # Precursor: builds data/roster.db from the generator (drop + recreate)
 │   └── build_explainer.py    # Regenerates explainer.html (/docs)
 └── tests/
-    ├── test_native_parity.py  # Native vs BallTree parity (0.0005 pt diff)
+    ├── test_native_parity.py  # Native vs numpy reference parity (0.0005 pt diff)
     └── test_database.py       # SQLite storage layer: build, dataset match, idempotence, roster round-trip
 ```
 

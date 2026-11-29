@@ -145,31 +145,31 @@ def d_master():
     # engine split
     B.append(rect(28, 326, 548, 168, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
     B.append(bar(28, 326, 548, 5, TEAL))
-    B.append(txt(48, 354, "NATIVE ENGINE (default)", size=10.5, fill=TEAL, weight="800", ls="1"))
+    B.append(txt(48, 354, "NATIVE ENGINE (only path)", size=10.5, fill=TEAL, weight="800", ls="1"))
     B.append(txt(48, 374, "fast_engine.py → libengine.dylib", size=11, fill=INK, weight="700", mono=True))
     B.append(txt(48, 394, "C ABI · ctypes · one-time bitset precompute", size=9.5, fill=MUTED))
     B.append(txt(48, 412, "score = OR in-roster masks + popcount", size=9.5, fill=MUTED, mono=True))
     B.append(txt(48, 430, "candidate / swap / set-aside: delta in µs — no rebuild", size=9.5, fill=MUTED))
-    B.append(pill(48, 448, 300, "~32× faster than BallTree", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
+    B.append(pill(48, 448, 300, "native — ~0.1 ms vs ~0.06 s (numpy)", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
     B.append(rect(604, 326, 548, 168, fill=NAVY_LIGHT, stroke=NAVY_STROKE, rx=12))
     B.append(bar(604, 326, 548, 5, NAVY))
-    B.append(txt(624, 354, "BALLTREE ORACLE (--engine balltree)", size=10.5, fill=NAVY, weight="800", ls="1"))
-    B.append(txt(624, 374, "scoring.py + ranking.py → sklearn", size=11, fill=INK, weight="700", mono=True))
-    B.append(txt(624, 394, "per-specialty BallTree → query_radius", size=9.5, fill=MUTED))
-    B.append(txt(624, 412, "CandidateRanker: prefilter + weighted rank", size=9.5, fill=MUTED))
-    B.append(txt(624, 430, "ThreadPoolExecutor (n_jobs > 1)", size=9.5, fill=MUTED))
+    B.append(txt(624, 354, "NUMPY REFERENCE (parity oracle)", size=10.5, fill=NAVY, weight="800", ls="1"))
+    B.append(txt(624, 374, "scoring.py → numpy (pure)", size=11, fill=INK, weight="700", mono=True))
+    B.append(txt(624, 394, "per-cell haversine → min over providers", size=9.5, fill=MUTED))
+    B.append(txt(624, 412, "no production path — parity oracle only", size=9.5, fill=MUTED))
+    B.append(txt(624, 430, "no sklearn · no threads · no prefilter", size=9.5, fill=MUTED))
     B.append(pill(624, 448, 300, "parity oracle — 0.0005 pt", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
     B.append(arrow(590, 498, 590, 524))
     # search loop
     B.append(rect(28, 528, 1124, 104, fill="#ffffff", stroke=LINE, rx=12))
     B.append(bar(28, 528, 1124, 5, "#16243d"))
     B.append(txt(48, 556, "SEARCH LOOP · search.py", size=11, fill=NAVY, weight="800", ls="1.5"))
-    B.append(txt(48, 576, "RosterOptimizer — same loop for both backends", size=12, fill=INK, weight="700"))
+    B.append(txt(48, 576, "RosterOptimizer — one path, the native engine", size=12, fill=INK, weight="700"))
     B.append(pill(48, 592, 300, "PHASE 1 — greedy additions", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
     B.append(txt(48, 626, "best Δ candidate each round · patience + convergence stop", size=9.5, fill=MUTED))
     B.append(pill(410, 592, 300, "PHASE 2 — swap refinement", "#b45309", "#b45309", "#ffffff", fs=8.5, h=22))
     B.append(txt(410, 626, "in×out pairs · first-improvement | steepest · swap_only", size=9.5, fill=MUTED))
-    B.append(pill(772, 592, 356, "same objective on both backends", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
+    B.append(pill(772, 592, 356, "one objective, one engine", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
     B.append(txt(772, 626, "score = mean per-cell coverage % × 100 (access)", size=9.5, fill=MUTED))
     B.append(arrow(590, 636, 590, 662))
     # surfaces
@@ -254,7 +254,7 @@ def circle_num(x, y, num):
 # ── diagram 3b: distance engine — query time ─────────────────────────────────
 def d_engine_query():
     B = []
-    B.append(txt(28, 96, "EVERY SCORING CALL — microseconds instead of a BallTree rebuild", size=9, fill=TEAL, weight="800", ls="1.2"))
+    B.append(txt(28, 96, "EVERY SCORING CALL — microseconds instead of recomputing haversine distances", size=9, fill=TEAL, weight="800", ls="1.2"))
     B.append(rect(28, 108, 540, 96, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(48, 132, "score()", size=14, fill=NAVY, weight="800", mono=True))
     B.append(txt(48, 152, "current roster state — in-roster entity flags", size=10, fill=MUTED))
@@ -378,7 +378,7 @@ def d_engine_geometry():
     B.append(txt(894, 566, "access = 12/14 = 86%", size=8.5, fill=MUTED, mono=True))
     return f'<svg viewBox="0 0 1180 594" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Coverage drawn">{defs()}<rect width="1180" height="594" fill="#fafaf8"/>{"".join(B)}</svg>'
 
-# ── diagram 4: balltree oracle ────────────────────────────────────────────────
+# ── diagram 4: numpy reference ────────────────────────────────────────────────
 
 # ── diagram: where the bits live (data structure) ────────────────────────────
 def d_data_structure():
@@ -433,37 +433,37 @@ def d_data_structure():
     return f'<svg viewBox="0 0 1180 548" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Data structure — today vs phase 1">{defs()}<rect width="1180" height="548" fill="#ffffff"/>{"".join(B)}</svg>'
 
 
-def d_balltree():
+def d_numpy_reference():
     B = []
     B.append(txt(28, 96, "THE REFERENCE PATH — same semantics, different substrate", size=9, fill=NAVY, weight="800", ls="1.2"))
     B.append(rect(28, 108, 540, 130, fill="#ffffff", stroke=LINE, rx=10))
     B.append(bar(28, 108, 540, 5, "#1e2a4a"))
     B.append(txt(48, 134, "compute_coverage()", size=13, fill=NAVY, weight="800", mono=True))
-    B.append(txt(48, 154, "per-specialty BallTree (1 per specialty in the roster)", size=10, fill=MUTED))
-    B.append(txt(48, 172, "per (county, specialty): query_radius(county members, radius_rad)", size=10, fill=MUTED, mono=True))
-    B.append(txt(48, 190, "coverage % per cell — the oracle's unit of measurement", size=9, fill=MUTED, opacity=0.85))
+    B.append(txt(48, 154, "per (county, specialty) — plain numpy, no sklearn", size=10, fill=MUTED))
+    B.append(txt(48, 172, "haversine matrix → min over providers → covered count", size=10, fill=MUTED, mono=True))
+    B.append(txt(48, 190, "coverage % per cell — the reference's unit of measurement", size=9, fill=MUTED, opacity=0.85))
     B.append(arrow(568, 172, 620, 172))
     B.append(rect(624, 108, 528, 130, fill="#ffffff", stroke=LINE, rx=10))
     B.append(bar(624, 108, 528, 5, "#1e2a4a"))
-    B.append(txt(644, 134, "CandidateRanker", size=13, fill=NAVY, weight="800", mono=True))
-    B.append(txt(644, 154, "uncovered member set → BallTree", size=10, fill=MUTED))
-    B.append(txt(644, 172, "prefilter: specialty gap ∧ geographic reach", size=10, fill=MUTED, mono=True))
-    B.append(txt(644, 190, "weighted contribution rank (coverage + column metrics)", size=9, fill=MUTED, opacity=0.85))
+    B.append(txt(644, 134, "tests + demo", size=13, fill=NAVY, weight="800", mono=True))
+    B.append(txt(644, 154, "parity oracle — native proven against it (0.0005 pt)", size=10, fill=MUTED))
+    B.append(txt(644, 172, "per-cell coverage table in the demo script", size=10, fill=MUTED, mono=True))
+    B.append(txt(644, 190, "shares no code with the native engine — independent oracle", size=9, fill=MUTED, opacity=0.85))
     B.append(arrow(280, 242, 280, 274, sw=2))
     B.append(rect(28, 280, 1124, 150, fill=NAVY_LIGHT, stroke=NAVY_STROKE, rx=12))
-    B.append(txt(48, 308, "THE PREFILTER — lossless, kills 80–90% of candidates", size=11.5, fill=NAVY, weight="800", ls="0.5"))
-    B.append(txt(48, 332, "condition 1 — Specialty gap: entity has a specialty in a sub-100% (county, specialty) pair", size=10.5, fill=INK))
-    B.append(txt(48, 356, "condition 2 — Geographic reach: a provider within threshold distance of an uncovered member", size=10.5, fill=INK))
-    B.append(pill(48, 376, 340, "no re-filtering on every round — one precompute per round", "#16243d", "#16243d", "#ffffff", fs=8, h=22))
-    B.append(txt(48, 416+9, "ThreadPoolExecutor over candidates when n_jobs > 1 (native path is always sequential)", size=9.5, fill=MUTED))
+    B.append(txt(48, 308, "THE CONTRACT — identical coverage semantics", size=11.5, fill=NAVY, weight="800", ls="0.5"))
+    B.append(txt(48, 332, "same haversine math · same radius convention · same cell iteration", size=10.5, fill=INK))
+    B.append(txt(48, 356, "same coverage rule — member covered if ANY provider within threshold distance", size=10.5, fill=INK))
+    B.append(pill(48, 376, 340, "parity is proven every run — tests/test_native_parity.py", "#16243d", "#16243d", "#ffffff", fs=8, h=22))
+    B.append(txt(48, 416+9, "the reference is a test oracle, not a second production path — the native engine never calls it", size=9.5, fill=MUTED))
     # bottom
     B.append(rect(28, 448, 540, 56, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(48, 472, "why it exists", size=11.5, fill=NAVY, weight="800"))
-    B.append(txt(48, 490, "parity oracle — native path proven against it (0.0005 pt)", size=9.5, fill=MUTED))
+    B.append(txt(48, 490, "an independent implementation of the same semantics — never trusted in production", size=9.5, fill=MUTED))
     B.append(rect(604, 448, 548, 56, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(624, 472, "the cost", size=11.5, fill=AMBER, weight="800"))
-    B.append(txt(624, 490, "5.4s phase 1 · ~36s with swaps · 0.79s per coverage", size=9.5, fill=MUTED))
-    return f'<svg viewBox="0 0 1180 528" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BallTree oracle">{defs()}<rect width="1180" height="528" fill="#fafaf8"/>{"".join(B)}</svg>'
+    B.append(txt(624, 490, "~0.06 s per full-pool access eval vs ~0.1 ms native (~600×)", size=9.5, fill=MUTED))
+    return f'<svg viewBox="0 0 1180 528" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="numpy reference">{defs()}<rect width="1180" height="528" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 5: search loop ─────────────────────────────────────────────────────
 def d_search():
@@ -471,8 +471,8 @@ def d_search():
     # phase 1 column
     B.append(txt(28, 96, "PHASE 1 — greedy additions", size=12, fill=TEAL, weight="800", ls="1"))
     p1_steps = [
-        ("round", "generate candidates", "native: outside entities, delta > 0, sorted by delta desc  ·  balltree: prefiltered"),
-        ("", "score each candidate", "native: engine_score_candidate − current  ·  balltree: weighted objective"),
+        ("round", "generate candidates", "outside entities, delta > 0, sorted by delta desc"),
+        ("", "score each candidate", "engine_score_candidate − current"),
         ("", "pick the best", "steepest = argmax  ·  first-improvement = first that improves"),
         ("", "stop checks", "convergence: relative improvement < threshold → stop  ·  no improvement → patience++ → stop at limit"),
         ("", "commit", "add entity to roster → new score → next round"),
@@ -557,7 +557,7 @@ def d_webui():
     B.append(rect(28, 428, 1124, 104, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
     B.append(bar(28, 428, 1124, 5, TEAL))
     B.append(txt(48, 456, "WHY IT IS FAST", size=10, fill=TEAL, weight="800", ls="1.2"))
-    B.append(txt(48, 478, "a set-aside is a flag flip + an OR — the engine never rebuilds a BallTree", size=12, fill=INK, weight="700"))
+    B.append(txt(48, 478, "a set-aside is a flag flip + a mask OR — the engine never recomputes anything", size=12, fill=INK, weight="700"))
     B.append(txt(48, 502, "the whole re-optimize lands in ~0.6–4 s, so the user can push the edge and see the effect immediately", size=10.5, fill=MUTED))
     B.append(txt(48, 518, "the roster stays in the roster; the plan is a preview; the roster and score only change when the user commits", size=9, fill=MUTED, opacity=0.8))
     return f'<svg viewBox="0 0 1180 546" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Web UI interactive loop">{defs()}<rect width="1180" height="546" fill="#fafaf8"/>{"".join(B)}</svg>'
@@ -575,7 +575,7 @@ def d_cli():
     B.append(arrow(612, 138, 672, 138, color="#55606e", sw=2))
     B.append(rect(676, 108, 280, 60, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(692, 134, "engine selection", size=13, fill=NAVY, weight="800"))
-    B.append(txt(692, 152, "native (default) | balltree (parity oracle)", size=9.5, fill=MUTED))
+    B.append(txt(692, 152, "native engine — required", size=9.5, fill=MUTED))
     B.append(arrow(960, 138, 1004, 138, color="#55606e", sw=2))
     B.append(rect(1008, 108, 148, 60, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=10))
     B.append(txt(1022, 134, "optimize", size=14, fill=TEAL, weight="800"))
@@ -727,7 +727,7 @@ CSS = """
   .perf-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; margin:18px 0 22px; }
   .perf-grid .p { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
   .perf-grid .n { font-size:25px; font-weight:800; letter-spacing:-.6px; }
-  .perf-grid .n small { font-size:13px; font-weight:700; color:var(--muted); }
+  .perf-grid .n small { font-size:13px; font-weight:700; color:var(--muted); margin-left:2px; }
   .perf-grid .l { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:1.2px; margin-top:6px; font-weight:700; }
   footer { background:#16243d; color:#8d99ae; text-align:center; padding:34px 20px; font-size:12.5px; margin-top:46px; }
   footer b { color:#fff; }
@@ -750,7 +750,7 @@ BODY = """<body>
     <a href="#data-layer">Data layer</a>
     <a href="#engine">Distance engine</a>
     <a href="#bitset-depth">Bitset in depth</a>
-    <a href="#balltree">BallTree</a>
+    <a href="#reference">numpy reference</a>
     <a href="#search">Search loop</a>
     <a href="#webui">Web UI</a>
     <a href="#cli">CLI</a>
@@ -793,8 +793,8 @@ BODY = """<body>
   <div class="note">
     <div class="n-kicker">Why a native engine</div>
     <p>The interactive web UI calls the engine <b>dozens of times per round</b> — one score per candidate,
-    one score per swap, one re-score after every set-aside. At that rate, a sklearn BallTree rebuild
-    per candidate is the bottleneck that kills interactivity. The native engine precomputes the one
+    one score per swap, one re-score after every set-aside. At that rate, recomputing haversine
+    distances per candidate is the bottleneck that kills interactivity. The native engine precomputes the one
     expensive quantity (coverage bitsets) once, and every re-score is an OR + a popcount.</p>
   </div>
 </section>
@@ -953,11 +953,10 @@ BODY = """<body>
   one per axis.</p>
   <div class="note">
     <div class="n-kicker">One honest gap</div>
-    <p>Inside a <b>surviving</b> cell, the current engine iterates all providers of the entity. The parity oracle
-    (<code>--engine balltree</code>) uses per-specialty BallTrees — only providers of the cell's specialty.
-    The synthetic dev data is single-specialty per entity so parity passes anyway, but at national scale a
-    mixed-specialty entity would be overcounted. Phase 1 must add the <b>per-provider filter</b> before the
-    pruned build can claim parity with the oracle.</p>
+    <p>Inside a <b>surviving</b> cell, the current engine iterates all providers of the entity. The numpy reference
+    (<code>scoring.py</code>) uses only the cell's specialty providers. The synthetic dev data is single-specialty per
+    entity so parity passes anyway, but at national scale a mixed-specialty entity would be overcounted. Phase 1 must
+    add the <b>per-provider filter</b> before the pruned build can claim parity with the reference.</p>
   </div>
 
   <h3 style="font-size:17px; margin:26px 0 4px; letter-spacing:-.3px;">Scale math — the two numbers</h3>
@@ -975,23 +974,24 @@ BODY = """<body>
   </div>
 </section>
 
-<section id="balltree" class="doc">
-  <div class="kicker">5 · The BallTree oracle</div>
-  <h2>The reference path that proves the engine</h2>
-  <p class="lede"><code>--engine balltree</code> keeps the original sklearn path alive — same objective,
-  same search loop — and serves as the <b>parity oracle</b> for the native engine.</p>
-  @@BALLTREE@@
+<section id="reference" class="doc">
+  <div class="kicker">5 · The numpy reference</div>
+  <h2>The independent path that proves the engine</h2>
+  <p class="lede"><code>scoring.py</code> is a pure-numpy reimplementation — same objective, same semantics,
+  <b>no shared code</b> with the native engine — and serves as the <b>parity reference</b> for it.</p>
+  @@REFERENCE@@
   <div class="cols two">
-    <div class="tile"><span class="tag">compute_coverage</span><h3>Coverage the slow way</h3>
-      <p>Per-specialty BallTree of roster providers; per (county, specialty) it queries only that county's members
-      (<code>query_radius</code>). O(M log P) instead of O(M × P).</p></div>
-    <div class="tile"><span class="tag">CandidateRanker</span><h3>Lossless prefilter</h3>
-      <p>Two conditions — specialty gap and geographic reach — drop 80–90% of entities before scoring, and never
-      drop a candidate that could actually improve the score.</p></div>
+    <div class="tile"><span class="tag">compute_coverage</span><h3>Coverage, independently</h3>
+      <p>Per (county, specialty) cell: a haversine matrix between the county's members and the roster's specialty
+      providers, then <code>min</code> over providers per member. The reference's unit of measurement is the same
+      per-cell coverage percentage the native engine computes.</p></div>
+    <div class="tile"><span class="tag">access_score</span><h3>Independent oracle</h3>
+      <p>Mean of the per-cell coverage percentages — the same top-line score the native engine produces. Used by
+      the parity test and the demo; never in the production path.</p></div>
   </div>
   <div class="note">
     <div class="n-kicker">Parity rule</div>
-    <p>The native engine matches the oracle to <b>0.0005 percentage points</b> of absolute score — same haversine math,
+    <p>The native engine matches the reference to <b>0.0005 percentage points</b> of absolute score — same haversine math,
     floating-point noise only. Proven every CI run by <code>tests/test_native_parity.py</code>.</p>
   </div>
 </section>
@@ -1067,8 +1067,8 @@ BODY += """
   <div class="cols three">
     <div class="tile"><span class="tag">main.py</span><h3>argparse → run</h3>
       <p><code>--db</code> is the one data flag — it defaults to <code>data/roster.db</code>. Everything else is optional polish.</p></div>
-    <div class="tile"><span class="tag">--engine</span><h3>Default native</h3>
-      <p><code>native</code> (default) or <code>balltree</code>. The web UI always requires the native engine.</p></div>
+    <div class="tile"><span class="tag">native</span><h3>Only path</h3>
+      <p>The CLI and web UI both run on the native engine — there is no fallback path and no flag to pick.</p></div>
     <div class="tile"><span class="tag">--quick</span><h3>Smoke test</h3>
       <p>10 rounds, no swaps — seconds of compute, a sane sanity check after any engine or data change.</p></div>
   </div>
@@ -1115,13 +1115,13 @@ BODY += """
   <div class="perf-grid">
     <div class="p"><div class="n">0.17<small>s</small></div><div class="l">Phase 1 · native</div></div>
     <div class="p"><div class="n">3.8<small>s</small></div><div class="l">Phase 1 + 2 · native</div></div>
-    <div class="p"><div class="n">~32×</div><div class="l">native vs balltree, phase 1</div></div>
-    <div class="p"><div class="n">0.0005<small>pt</small></div><div class="l">native vs balltree parity</div></div>
-    <div class="p"><div class="n">5.4<small>s</small></div><div class="l">Phase 1 · balltree</div></div>
-    <div class="p"><div class="n">~36<small>s</small></div><div class="l">Phase 1+2 · balltree</div></div>
+    <div class="p"><div class="n">0.0005<small>pt</small></div><div class="l">native vs numpy reference parity</div></div>
+    <div class="p"><div class="n">~0.06<small>s</small></div><div class="l">per full-pool eval — numpy reference</div></div>
+    <div class="p"><div class="n">0.1<small>ms</small></div><div class="l">per score — native</div></div>
     <div class="p"><div class="n">0.6<small>s</small></div><div class="l">Typical web-UI optimize</div></div>
-    <div class="p"><div class="n">0.79<small>s</small></div><div class="l">Per full-pool coverage (BallTree)</div></div>
     <div class="p"><div class="n">~0.07<small>s</small></div><div class="l">Native engine build</div></div>
+    <div class="p"><div class="n">33</div><div class="l">cells · 1,601 providers · 1,000 members</div></div>
+    <div class="p"><div class="n">0.2<small>s</small></div><div class="l">full CLI run — --quick (native)</div></div>
   </div>
   <div class="note">
     <div class="n-kicker">The one perf trap that matters</div>
@@ -1135,10 +1135,9 @@ BODY += """
   <h2>Where everything lives</h2>
   <pre class="cmdline">roster_optimization/
 ├── src/roster_optimizer/      <span class="c"># the app</span>
-│   ├── main.py                 <span class="c"># CLI entry — args, engine selection</span>
+│   ├── main.py                 <span class="c"># CLI entry — args → run</span>
 │   ├── search.py               <span class="c"># two-phase local search + score tracking</span>
-│   ├── scoring.py              <span class="c"># coverage + access (BallTree oracle)</span>
-│   ├── ranking.py              <span class="c"># lossless prefilter + weighted ranker</span>
+│   ├── scoring.py              <span class="c"># numpy reference coverage + access</span>
 │   ├── fast_engine.py          <span class="c"># ctypes bridge → libengine (native)</span>
 │   ├── schema.py               <span class="c"># DB schema (8 tables, 4 indices)</span>
 │   ├── database.py             <span class="c"># load_all — canonical tuples</span>
@@ -1195,7 +1194,7 @@ def main():
     html = html.replace("@@ENGINE_BUILD@@", d_engine_build())
     html = html.replace("@@ENGINE_QUERY@@", d_engine_query())
     html = html.replace("@@DATA_STRUCTURE@@", d_data_structure())
-    html = html.replace("@@BALLTREE@@", d_balltree())
+    html = html.replace("@@REFERENCE@@", d_numpy_reference())
     html = html.replace("@@SEARCH@@", d_search())
     html = html.replace("@@WEBUI@@", d_webui())
     html = html.replace("@@CLI@@", d_cli())

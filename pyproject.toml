@@ -5,7 +5,6 @@ description = "Deterministic provider roster optimization via local search"
 requires-python = ">=3.9"
 dependencies = [
     "pandas>=1.5.0",
-    "scikit-learn>=1.0.0",
     "numpy>=1.21.0",
 ]
 

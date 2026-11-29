@@ -1,10 +1,10 @@
 """Python bridge to the native C++ scoring engine (ctypes).
 
-The engine implements the same coverage semantics as the BallTree-based
-`compute_coverage` / `access_score` path, but precomputes per-entity,
+The engine implements the same coverage semantics as the pure-numpy
+reference in `scoring.py`, but precomputes per-entity,
 per-(county, specialty) coverage bitsets once at build time. Scoring then
-becomes OR-over-in-roster + popcount — microseconds instead of BallTree
-rebuilds + query_radius.
+becomes OR-over-in-roster + popcount — microseconds instead of recomputing
+haversine distances.
 
 Parity is verified in tests/test_native_parity.py.
 """

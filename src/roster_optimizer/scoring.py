@@ -1,18 +1,31 @@
-"""Scoring — coverage computation and access scoring.
+"""Scoring — the numpy reference + the shared objective combine.
 
-Provides building blocks for roster access evaluation and
-supports custom objective functions via composition.
+This module is the independent reference implementation of the native
+engine: it computes the same per-cell coverage semantics with plain numpy,
+so tests can verify the native engine against an implementation that
+shares no code with it. It is NOT the production scoring path — the native
+C++ engine is. Nothing here is called per-candidate during a run.
+
+Semantics (matches engine/native/engine.cpp):
+  - per cell (state, county, specialty, radius_mi):
+      members in that county; providers of the matching specialty in the roster
+      covered = members within radius of ANY qualifying provider
+      coverage_pct = covered / total * 100 (0 if the county is empty)
+  - score = mean coverage_pct across all cells (0–100)
+
+Distances: haversine, Earth radius 3958.8 mi (radians of arc).
 """
 
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from sklearn.neighbors import BallTree
+
+EARTH_RADIUS_MI = 3958.8
 
 
-def miles_to_radians(miles: float, earth_radius: float = 3958.8) -> float:
-    """Convert miles to radians for haversine distance."""
+def miles_to_radians(miles: float, earth_radius: float = EARTH_RADIUS_MI) -> float:
+    """Convert miles to radians of arc for haversine distance."""
     return miles / earth_radius
 
 
@@ -23,35 +36,16 @@ def normalize_to_100(value: float, min_val: float, max_val: float) -> float:
     return (value - min_val) / (max_val - min_val) * 100.0
 
 
-def weighted_objective(
-    members: pd.DataFrame,
-    thresholds: dict,
-    roster: pd.DataFrame,
-    weights: dict[str, float],
-    pool_stats: dict[str, dict[str, float]],
-) -> float:
-    """Compute weighted score: access + column metrics.
-
-    weights: dict like {"efficiency": 0.3, "effectiveness": 0.2}
-    access weight = 1.0 - sum(weights.values())
-    Column metrics normalized to 0-100 using pool min/max from pool_stats.
-    """
-    if not weights:
-        return access_score(members, thresholds, roster)
-
-    if roster.empty:
-        return 0.0
-
-    access_w = 1.0 - sum(weights.values())
-    score = access_w * access_score(members, thresholds, roster)
-
-    for col, w in weights.items():
-        if col in roster.columns:
-            col_mean = roster[col].mean()
-            norm = normalize_to_100(col_mean, pool_stats[col]["min"], pool_stats[col]["max"])
-            score += w * norm
-
-    return score
+def _haversine_rad(lat1, lon1, lat2, lon2):
+    """Vectorized haversine distance in radians (same formula as engine.cpp)."""
+    phi1 = lat1 * np.pi / 180.0
+    phi2 = lat2 * np.pi / 180.0
+    dphi = lat2 - lat1
+    dphi = dphi * np.pi / 180.0
+    dl = (lon2 - lon1) * np.pi / 180.0
+    s2 = np.sin(dphi / 2.0) ** 2 + np.cos(phi1) * np.cos(phi2) * np.sin(dl / 2.0) ** 2
+    a = np.where(s2 < 0.0, 0.0, s2)
+    return 2.0 * np.arcsin(np.sqrt(a))
 
 
 def compute_coverage(
@@ -59,90 +53,79 @@ def compute_coverage(
     thresholds: dict,
     roster: pd.DataFrame,
 ) -> list[dict]:
-    """Compute per-county-and-specialty member coverage.
+    """Pure-numpy reference: per-(state, county, specialty) coverage.
 
-    Optimized approach:
-        - Build per-specialty BallTree (N builds instead of N×C)
-        - Per (county, specialty): query only county members
-        - No post-filtering needed (tree is specialty-specific)
-
-    Returns list of coverage result dicts matching agent format.
+    Returns a list of dicts with state/county/specialty lowercased:
+    members_with_access, total_members, coverage_percentage (0-100).
+    Sorted by (state, county, specialty).
     """
-    if roster.empty:
-        return [
-            {
-                "state": state, "county": county, "specialty": specialty,
-                "members_with_access": 0, "total_members": 0,
-                "coverage_percentage": 0.0,
-            }
-            for state, counties in thresholds.items()
-            for county, specialties in counties.items()
-            for specialty in specialties
-        ]
+    roster = roster.reset_index(drop=True)
 
-    # Pre-compute per-(state, county) member index groups
-    county_groups = members.groupby(["state", "county"], sort=False).groups
-    member_pts = members[["lat", "lon"]].values * (np.pi / 180.0)
-    provider_specialty = roster["specialty"].astype(str).str.lower().values
+    # member index groups keyed by exact (state, county) pair
+    member_state = members["state"].astype(str).to_numpy()
+    member_county = members["county"].astype(str).to_numpy()
+    member_lat = members["lat"].to_numpy(dtype=np.float64)
+    member_lon = members["lon"].to_numpy(dtype=np.float64)
+    pair_index: dict[tuple[str, str], np.ndarray] = {}
+    for i, (s, c) in enumerate(zip(member_state, member_county)):
+        pair_index.setdefault((s, c), []).append(i)
+    pair_index = {k: np.array(v, dtype=np.int64) for k, v in pair_index.items()}
 
-    # Build per-specialty BallTrees
-    provider_pts = roster[["lat", "lon"]].values * (np.pi / 180.0)
-    spec_trees: dict[str, BallTree] = {}
-    for spec in np.unique(provider_specialty):
-        spec_pts = provider_pts[provider_specialty == spec]
-        spec_trees[spec] = BallTree(spec_pts, leaf_size=40, metric="haversine")
+    # roster specialties (lowercase, for matching)
+    if not roster.empty:
+        roster_spec = roster["specialty"].astype(str).str.lower().to_numpy()
+        roster_lat = roster["lat"].to_numpy(dtype=np.float64)
+        roster_lon = roster["lon"].to_numpy(dtype=np.float64)
+    else:
+        roster_spec = np.array([], dtype=str)
+        roster_lat = np.array([], dtype=np.float64)
+        roster_lon = np.array([], dtype=np.float64)
 
-    # Per (county, specialty): query county members with specialty-specific tree
-    coverage_results = []
-
-    for state_val, counties in thresholds.items():
-        for county_val, specialties in counties.items():
-            state_key = state_val.lower()
-            county_key = county_val.lower()
-            county_key_pair = (state_key, county_key)
-            member_idx = county_groups.get(county_key_pair)
-            total_in_county = len(member_idx) if member_idx is not None else 0
-
-            if total_in_county == 0:
-                for specialty in specialties:
-                    coverage_results.append({
-                        "state": state_key, "county": county_key,
-                        "specialty": specialty.lower(),
+    results = []
+    for state, county_dict in thresholds.items():
+        for county, spec_dict in county_dict.items():
+            m_idxs = pair_index.get((state, county), np.array([], dtype=np.int64))
+            total = len(m_idxs)
+            for specialty, miles in spec_dict.items():
+                spec_key = str(specialty).lower()
+                rad = miles_to_radians(float(miles))
+                if total == 0:
+                    results.append({
+                        "state": str(state).lower(), "county": str(county).lower(),
+                        "specialty": spec_key,
                         "members_with_access": 0, "total_members": 0,
                         "coverage_percentage": 0.0,
                     })
-                continue
-
-            county_pts = member_pts[member_idx]
-
-            for specialty, threshold in specialties.items():
-                spec_key = specialty.lower()
-                spec_tree = spec_trees.get(spec_key)
-
-                if spec_tree is None:
-                    coverage_results.append({
-                        "state": state_key, "county": county_key,
+                    continue
+                mask = roster_spec == spec_key
+                if not mask.any():
+                    results.append({
+                        "state": str(state).lower(), "county": str(county).lower(),
                         "specialty": spec_key,
-                        "members_with_access": 0, "total_members": total_in_county,
+                        "members_with_access": 0, "total_members": total,
                         "coverage_percentage": 0.0,
                     })
                     continue
-
-                radius_rad = miles_to_radians(threshold)
-                indices = spec_tree.query_radius(county_pts, r=radius_rad)
-                members_with_access = int(np.array([len(idx) > 0 for idx in indices]).sum())
-                coverage_pct = round(members_with_access / total_in_county * 100, 2)
-
-                coverage_results.append({
-                    "state": state_key, "county": county_key,
+                p_lat = roster_lat[mask]
+                p_lon = roster_lon[mask]
+                m_lat = member_lat[m_idxs]
+                m_lon = member_lon[m_idxs]
+                # (M, P) haversine matrix
+                d = _haversine_rad(
+                    m_lat[:, None], m_lon[:, None], p_lat[None, :], p_lon[None, :]
+                )
+                min_d = np.min(d, axis=1)
+                covered = int((min_d <= rad).sum())
+                pct = round(covered / total * 100.0, 2)
+                results.append({
+                    "state": str(state).lower(), "county": str(county).lower(),
                     "specialty": spec_key,
-                    "members_with_access": members_with_access,
-                    "total_members": total_in_county,
-                    "coverage_percentage": coverage_pct,
+                    "members_with_access": covered, "total_members": total,
+                    "coverage_percentage": pct,
                 })
 
-    coverage_results.sort(key=lambda x: (x["state"], x["county"], x["specialty"]))
-    return coverage_results
+    results.sort(key=lambda x: (x["state"], x["county"], x["specialty"]))
+    return results
 
 
 def access_score(
@@ -150,11 +133,35 @@ def access_score(
     thresholds: dict,
     roster: pd.DataFrame,
 ) -> float:
-    """Compute overall access score for a given roster.
-
-    Score = mean coverage percentage across all (county, specialty) thresholds.
-    """
-    coverage_results = compute_coverage(members, thresholds, roster)
-    if not coverage_results:
+    """Mean coverage percentage across all cells (the reference score)."""
+    coverage = compute_coverage(members, thresholds, roster)
+    if not coverage:
         return 0.0
-    return sum(r["coverage_percentage"] for r in coverage_results) / len(coverage_results)
+    return sum(r["coverage_percentage"] for r in coverage) / len(coverage)
+
+
+def weighted_score(
+    access: float,
+    roster: pd.DataFrame,
+    weights: dict[str, float],
+    pool_stats: dict[str, dict[str, float]],
+) -> float:
+    """Combine access (0-100) with normalized column metrics.
+
+    Access gets `1.0 - sum(weights.values())`; each weighted column is
+    normalized to 0-100 by its pool min/max and added. This is the single
+    objective definition — the native path calls it with the native score.
+    """
+    if not weights:
+        return access
+    if roster.empty:
+        return 0.0
+    total_w = sum(weights.values())
+    access_w = 1.0 - total_w
+    score = access_w * access
+    for col, w in weights.items():
+        if col in roster.columns and col in pool_stats:
+            col_mean = roster[col].mean()
+            norm = normalize_to_100(col_mean, pool_stats[col]["min"], pool_stats[col]["max"])
+            score += w * norm
+    return score

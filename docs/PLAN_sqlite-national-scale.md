@@ -154,12 +154,12 @@ viable at national scale.
 
 **1.3 Parity + benchmark**
 
-- Synthetic parity test vs. the BallTree path stays (0.0005 target).
+- Synthetic parity test vs. the pure-numpy reference stays (0.0005 target).
 - New: `tests/test_national_scale.py` — synthetic national dataset (1M members,
   6–10M providers, ~3,100 counties), build-time/scoring-latency report.
 
-**1.4 Keep the BallTree oracle.** It remains the parity reference and the fallback path;
-it is also the right tool at smaller scales.
+**1.4 Keep the numpy reference.** It remains the parity reference (`scoring.py`); the native engine
+is the only production scoring path.
 
 ---
 

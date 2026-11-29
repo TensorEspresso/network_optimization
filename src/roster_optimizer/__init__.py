@@ -2,20 +2,18 @@
 
 from .config import OptimizerConfig
 from .database import load_all, load_weights_from
-from .ranking import CandidateRanker
-from .scoring import access_score, compute_coverage, weighted_objective
+from .scoring import access_score, compute_coverage, weighted_score
 from .fast_engine import NativeEngine
 from .search import RosterOptimizer, SearchResult
 
 __all__ = [
-    "CandidateRanker",
     "OptimizerConfig",
     "RosterOptimizer",
     "SearchResult",
     "NativeEngine",
     "access_score",
     "compute_coverage",
-    "weighted_objective",
+    "weighted_score",
     "load_all",
     "load_weights_from",
 ]

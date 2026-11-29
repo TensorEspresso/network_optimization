@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from roster_optimizer.fast_engine import NativeEngine
 from roster_optimizer import (
     RosterOptimizer,
     OptimizerConfig,
@@ -65,13 +66,13 @@ def run_optimizer(
         max_rounds=max_rounds,
         patience=5,
         enable_swaps=False,
-        n_jobs=12,
         search_mode="steepest",
         metric_weights=weights,
         verbosity=0,
     )
 
-    optimizer = RosterOptimizer(filtered_pool, members, thresholds, roster, config)
+    native = NativeEngine(members, filtered_pool, thresholds)
+    optimizer = RosterOptimizer(filtered_pool, members, thresholds, roster, config, native=native)
     result = optimizer.optimize()
 
     # Get final coverage

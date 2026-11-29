@@ -28,12 +28,9 @@ def main() -> None:
     parser.add_argument("--verbosity", type=int, choices=[0, 1, 2], default=1, help="Verbosity level")
     parser.add_argument("--min-entity-size", type=int, default=None, help="Min providers per entity (filters pool)")
     parser.add_argument("--max-entity-size", type=int, default=None, help="Max providers per entity (filters pool)")
-    parser.add_argument("--n-jobs", type=int, default=1, help="Parallel workers for candidate scoring (1 = sequential)")
     parser.add_argument("--search-mode", choices=["steepest", "first-improvement"], default="first-improvement",
                         help="Search strategy (default: first-improvement)")
     parser.add_argument("--quick", action="store_true", help="Quick test mode (10 rounds, no swaps)")
-    parser.add_argument("--engine", choices=["native", "balltree"], default="native",
-                        help="Native C++ scoring engine (default) or BallTree fallback")
     parser.add_argument("--web", action="store_true", help="Launch the local web UI instead of a CLI run")
     parser.add_argument("--web-host", type=str, default="127.0.0.1",
                         help="Web UI bind host (default 127.0.0.1; use 0.0.0.0 to serve over LAN/Tailscale)")
@@ -93,7 +90,6 @@ def main() -> None:
         time_budget=args.time_budget,
         convergence_threshold=args.convergence,
         verbosity=args.verbosity,
-        n_jobs=args.n_jobs,
         search_mode=args.search_mode.replace("-", "_"),
         metric_weights=weights,
     )
@@ -104,15 +100,11 @@ def main() -> None:
         run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port, initial_roster)
         return
 
-    # Build a native engine (default) — fall back to BallTree if unavailable
-    native = None
-    if args.engine == "native":
-        try:
-            native = NativeEngine(members, pool, thresholds)
-            print(f"  Native engine: {native}")
-        except Exception as e:
-            print(f"  Native engine unavailable ({e}); falling back to BallTree")
-            native = None
+    try:
+        native = NativeEngine(members, pool, thresholds)
+        print(f"  Native engine: {native}")
+    except Exception as e:
+        parser.exit(1, f"Native engine required: {e}\nBuild it first: cd engine/native && cmake -B build && cmake --build build\n")
 
     optimizer = RosterOptimizer(pool, members, thresholds, initial_roster, config, native=native)
     result = optimizer.optimize()

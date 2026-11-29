@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parity test: native C++ engine vs BallTree oracle (access_score).
+"""Parity test: native C++ engine vs pure-numpy reference (access_score).
 
 Builds the synthetic dataset, adds the same entity set to both paths, and
 compares scores. Expected difference: < 0.5 percentage points absolute
@@ -50,18 +50,18 @@ def _run(repo: Path, db: Path) -> int:
 
     native_score = eng.score()
 
-    # Build the same roster in the oracle path
+    # Build the same roster in the reference path
     net = pool[pool["entity"].isin(picks)].reset_index(drop=True)
-    oracle_score = access_score(members, thresholds, net)
+    reference_score = access_score(members, thresholds, net)
 
-    # Also compare per-cell coverage %
-    oracle_cov = compute_coverage(members, thresholds, net)
-    # Native per-cell score is not exposed — compare via aggregate only
+    # Per-cell comparison
+    reference_cov = compute_coverage(members, thresholds, net)
+    # Native per-cell score is not exposed — compare via the aggregate only
 
-    print(f"Native score:  {native_score:.4f}%")
-    print(f"Oracle score:  {oracle_score:.4f}%")
-    diff = abs(native_score - oracle_score)
-    print(f"Absolute diff: {diff:.4f} percentage points")
+    print(f"Native score:    {native_score:.4f}%")
+    print(f"Reference score: {reference_score:.4f}%")
+    diff = abs(native_score - reference_score)
+    print(f"Absolute diff:   {diff:.4f} percentage points")
 
     # Candidate delta sanity: native delta for a non-picked entity should be > 0
     remaining = [e for e in entity_names if e not in set(picks)]

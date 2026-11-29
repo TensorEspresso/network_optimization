@@ -3,43 +3,21 @@
 Phase 1: Greedy additions — add entities one at a time, picking the best scorer.
 Phase 2: Swap refinement — swap one roster entity for one outside entity.
 
-Two scoring paths, same semantics:
-  - BallTree (default): rebuild per-specialty BallTrees and query per candidate.
-  - Native C++ engine (`native=NativeEngine`): precomputed per-entity coverage
-    bitsets; scoring is a few microseconds per candidate.
+Single scoring path: the native C++ engine (precomputed per-entity coverage
+bitsets; scoring is a few microseconds per candidate). The numpy reference
+in scoring.py exists only for tests — it is not a scoring path.
 """
 
 from __future__ import annotations
 
 import time
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import pandas as pd
 
 from .config import OptimizerConfig
-from .ranking import CandidateRanker
-from .scoring import access_score, compute_coverage, weighted_objective, normalize_to_100
+from .scoring import weighted_score
 from .fast_engine import NativeEngine
-
-
-def _score_candidate(
-    pool: pd.DataFrame,
-    base_roster: pd.DataFrame,
-    candidate_entity: str,
-    remove_entity: str | None,
-    members: pd.DataFrame,
-    thresholds: dict,
-    weights: dict[str, float],
-    pool_stats: dict[str, dict[str, float]],
-) -> tuple[str, float]:
-    """Score a candidate entity addition (or swap) in isolation (BallTree path)."""
-    roster_df = base_roster.copy()
-    if remove_entity is not None:
-        roster_df = roster_df[roster_df["entity"] != remove_entity]
-    roster_df = pd.concat([roster_df, pool[pool["entity"] == candidate_entity]], ignore_index=True)
-    score = weighted_objective(members, thresholds, roster_df, weights, pool_stats)
-    return (candidate_entity, score)
 
 
 class NativeScorer:
@@ -99,7 +77,10 @@ class SearchResult:
 
 
 class RosterOptimizer:
-    """Two-phase local search for provider roster optimization."""
+    """Two-phase local search for provider roster optimization.
+
+    Requires a NativeEngine — the optimizer runs entirely on it.
+    """
 
     def __init__(
         self,
@@ -110,11 +91,13 @@ class RosterOptimizer:
         config: OptimizerConfig | None = None,
         native: NativeEngine | None = None,
     ):
+        if native is None:
+            raise TypeError("RosterOptimizer requires a NativeEngine — no fallback path exists")
         self.pool = pool
         self.members = members
         self.thresholds = thresholds
         self.config = config or OptimizerConfig()
-        self.native = NativeScorer(native) if native is not None else None
+        self.native = NativeScorer(native)
 
         # Current roster state (entity names)
         self.roster = initial_roster.copy()
@@ -125,14 +108,10 @@ class RosterOptimizer:
         # Pre-compute pool stats for weighted metrics
         self.pool_stats = self._build_pool_stats(self.config.metric_weights, pool)
 
-        # Candidate ranker (BallTree path — only used when native is absent)
-        self.ranker = CandidateRanker(members, thresholds, self.pool, self.config, self.pool_stats)
-
         # Pre-sync the native engine with the Python-side roster
-        if self.native is not None:
-            for entity in sorted(self.roster_entities):
-                if not self.native.is_aside(entity):
-                    self.native.add(entity)
+        for entity in sorted(self.roster_entities):
+            if not self.native.is_aside(entity):
+                self.native.add(entity)
 
         self.phases: list[dict] = []
         self._last_additions: list[tuple[str, float]] = []
@@ -158,62 +137,35 @@ class RosterOptimizer:
                 stats[col] = {"min": pool[col].min(), "max": pool[col].max()}
         return stats
 
-    def _weighted_from_access(self, access: float, roster: pd.DataFrame) -> float:
-        weights = self.config.metric_weights
-        if not weights:
-            return access
-        if roster.empty:
-            return 0.0
-        total_w = sum(weights.values())
-        access_w = 1.0 - total_w
-        score = access_w * access
-        for col, w in weights.items():
-            if col in roster.columns:
-                col_mean = roster[col].mean()
-                norm = normalize_to_100(col_mean, self.pool_stats[col]["min"], self.pool_stats[col]["max"])
-                score += w * norm
-        return score
-
     # ------------------------------------------------------------------
     # Scoring
     # ------------------------------------------------------------------
 
     def _score(self) -> float:
-        """Score current roster."""
-        if self.native is not None:
-            return self._weighted_from_access(self.native.score(), self.roster)
-        return weighted_objective(
-            self.members, self.thresholds, self.roster,
+        """Weighted score of the current roster (single objective definition)."""
+        return weighted_score(
+            self.native.score(), self.roster,
             self.config.metric_weights, self.pool_stats,
         )
 
-    def _coverage(self) -> list[dict]:
-        """Compute coverage results for current roster (BallTree path)."""
-        return compute_coverage(self.members, self.thresholds, self.roster)
-
     def _access(self) -> float:
-        """Compute access score for current roster."""
-        if self.native is not None:
-            return self.native.score()
-        return access_score(self.members, self.thresholds, self.roster)
+        """Native coverage score (0-100) for the current roster."""
+        return self.native.score()
 
     def _add_entity(self, entity: str) -> None:
         self.roster_entities.add(entity.lower())
         self.outside_entities.discard(entity.lower())
         self.roster = pd.concat([self.roster, self.pool[self.pool["entity"] == entity]], ignore_index=True)
-        if self.native is not None:
-            self.native.add(entity)
+        self.native.add(entity)
 
     def _remove_entity(self, entity: str) -> None:
         self.roster_entities.discard(entity.lower())
         self.outside_entities.add(entity.lower())
         self.roster = self.roster[self.roster["entity"] != entity]
-        if self.native is not None:
-            self.native.remove(entity)
+        self.native.remove(entity)
 
     def _set_aside(self, entity: str, aside: bool) -> None:
-        if self.native is not None:
-            self.native.set_aside(entity, aside)
+        self.native.set_aside(entity, aside)
 
     def _log(self, message: str) -> None:
         if self.config.verbosity >= 1:
@@ -224,15 +176,7 @@ class RosterOptimizer:
     # ------------------------------------------------------------------
 
     def _candidates(self) -> list[str]:
-        """Ranked list of (possibly) improving candidates."""
-        if self.native is not None:
-            return self._native_candidates()
-        coverage = self._coverage()
-        return self.ranker.get_relevant_candidates(self.outside_entities, coverage)
-
-    def _native_candidates(self) -> list[str]:
         """Entities whose addition improves the score, sorted by delta desc."""
-        assert self.native is not None
         current = self._access()
         scored: list[tuple[str, float]] = []
         for entity in self.outside_entities:
@@ -248,29 +192,20 @@ class RosterOptimizer:
         """Weighted score after adding entity (no commit)."""
         entity_df = self.pool[self.pool["entity"] == entity]
         roster_df = pd.concat([self.roster, entity_df], ignore_index=True)
-        if self.native is not None:
-            score = self.native.candidate_score(entity)
-            if not self.config.metric_weights:
-                return score
-            return self._weighted_from_access(score, roster_df)
-        return weighted_objective(self.members, self.thresholds, roster_df,
-                                  self.config.metric_weights, self.pool_stats)
+        return weighted_score(
+            self.native.candidate_score(entity), roster_df,
+            self.config.metric_weights, self.pool_stats,
+        )
 
     def _eval_swap(self, outsider: str, insider: str) -> float:
         """Weighted score after swapping outsider in for insider (no commit)."""
-        if self.native is not None:
-            score = self.native.swap_score(outsider, insider)
-            if not self.config.metric_weights:
-                return score
-            roster_df = self.roster[self.roster["entity"] != insider]
-            outsider_df = self.pool[self.pool["entity"] == outsider]
-            roster_df = pd.concat([roster_df, outsider_df], ignore_index=True)
-            return self._weighted_from_access(score, roster_df)
         roster_df = self.roster[self.roster["entity"] != insider]
         outsider_df = self.pool[self.pool["entity"] == outsider]
         roster_df = pd.concat([roster_df, outsider_df], ignore_index=True)
-        return weighted_objective(self.members, self.thresholds, roster_df,
-                                  self.config.metric_weights, self.pool_stats)
+        return weighted_score(
+            self.native.swap_score(outsider, insider), roster_df,
+            self.config.metric_weights, self.pool_stats,
+        )
 
     # ------------------------------------------------------------------
     # Phases
@@ -279,8 +214,8 @@ class RosterOptimizer:
     def phase1_additions(self) -> list[str]:
         """Phase 1: Greedy additions.
 
-        Iteratively add the entity that gives the biggest score improvement.
-        Stops when no entity improves the score or max_rounds is reached.
+        Iteratively add one outside entity that improves the score the most.
+        Stops when no candidate improves or patience is exhausted.
         """
         self._log("\n--- Phase 1: Greedy Additions ---")
         added = []
@@ -305,52 +240,20 @@ class RosterOptimizer:
             if self.config.verbosity >= 2:
                 self._log(f"  Round {round_num + 1}: {len(candidates)} candidates (filtered from {len(self.outside_entities)})")
 
-            use_parallel = (
-                self.native is None
-                and self.config.n_jobs > 1
-                and len(candidates) > self.config.n_jobs
-            )
+            for entity in candidates:
+                score = self._eval_addition(entity)
+                improvement = score - initial_score
 
-            if use_parallel:
-                with ThreadPoolExecutor(max_workers=self.config.n_jobs) as executor:
-                    futures = [
-                        executor.submit(
-                            _score_candidate,
-                            self.pool, self.roster, entity, None,
-                            self.members, self.thresholds,
-                            self.config.metric_weights, self.pool_stats,
-                        )
-                        for entity in candidates
-                    ]
-                    for future in futures:
-                        entity, score = future.result()
-                        improvement = score - initial_score
+                if self.config.search_mode == "first_improvement" and improvement > 0:
+                    best_improvement = improvement
+                    best_score = score
+                    best_entity = entity
+                    break
 
-                        if self.config.search_mode == "first_improvement" and improvement > 0:
-                            best_improvement = improvement
-                            best_score = score
-                            best_entity = entity
-                            break
-
-                        if improvement > best_improvement:
-                            best_improvement = improvement
-                            best_score = score
-                            best_entity = entity
-            else:
-                for entity in candidates:
-                    score = self._eval_addition(entity)
-                    improvement = score - initial_score
-
-                    if self.config.search_mode == "first_improvement" and improvement > 0:
-                        best_improvement = improvement
-                        best_score = score
-                        best_entity = entity
-                        break
-
-                    if improvement > best_improvement:
-                        best_improvement = improvement
-                        best_score = score
-                        best_entity = entity
+                if improvement > best_improvement:
+                    best_improvement = improvement
+                    best_score = score
+                    best_entity = entity
 
             # Check convergence
             if self.config.convergence_threshold > 0:
@@ -427,56 +330,23 @@ class RosterOptimizer:
             in_entities = sorted(self.roster_entities)
             out_entities = self._candidates()
 
-            use_parallel = (
-                self.native is None
-                and self.config.n_jobs > 1
-                and len(in_entities) * len(out_entities) > self.config.n_jobs
-            )
+            for in_entity in in_entities:
+                for out_entity in out_entities:
+                    score = self._eval_swap(out_entity, in_entity)
+                    improvement = score - initial_score
 
-            if use_parallel:
-                tasks = [(in_e, out_e) for in_e in in_entities for out_e in out_entities]
-                with ThreadPoolExecutor(max_workers=self.config.n_jobs) as executor:
-                    futures = [
-                        executor.submit(
-                            _score_candidate,
-                            self.pool, self.roster, out_e, in_e,
-                            self.members, self.thresholds,
-                            self.config.metric_weights, self.pool_stats,
-                        )
-                        for in_e, out_e in tasks
-                    ]
-                    for idx, future in enumerate(futures):
-                        _, score = future.result()
-                        improvement = score - initial_score
-
-                        if self.config.search_mode == "first_improvement" and improvement > 0:
-                            best_improvement = improvement
-                            best_score = score
-                            best_swap = tasks[idx]
-                            break
-
-                        if improvement > best_improvement:
-                            best_improvement = improvement
-                            best_score = score
-                            best_swap = tasks[idx]
-            else:
-                for in_entity in in_entities:
-                    for out_entity in out_entities:
-                        score = self._eval_swap(out_entity, in_entity)
-                        improvement = score - initial_score
-
-                        if self.config.search_mode == "first_improvement" and improvement > 0:
-                            best_improvement = improvement
-                            best_score = score
-                            best_swap = (in_entity, out_entity)
-                            break
-
-                        if improvement > best_improvement:
-                            best_improvement = improvement
-                            best_score = score
-                            best_swap = (in_entity, out_entity)
-                    if self.config.search_mode == "first_improvement" and best_swap is not None:
+                    if self.config.search_mode == "first_improvement" and improvement > 0:
+                        best_improvement = improvement
+                        best_score = score
+                        best_swap = (in_entity, out_entity)
                         break
+
+                    if improvement > best_improvement:
+                        best_improvement = improvement
+                        best_score = score
+                        best_swap = (in_entity, out_entity)
+                if self.config.search_mode == "first_improvement" and best_swap is not None:
+                    break
 
             # Check convergence
             if self.config.convergence_threshold > 0:
