@@ -149,8 +149,8 @@ def d_master():
     B.append(txt(48, 374, "fast_engine.py → libengine.dylib", size=11, fill=INK, weight="700", mono=True))
     B.append(txt(48, 394, "C ABI · ctypes · one-time bitset precompute", size=9.5, fill=MUTED))
     B.append(txt(48, 412, "score = OR in-roster masks + popcount", size=9.5, fill=MUTED, mono=True))
-    B.append(txt(48, 430, "candidate / swap / set-aside: delta in µs — no rebuild", size=9.5, fill=MUTED))
-    B.append(pill(48, 448, 300, "native — ~0.1 ms vs ~0.06 s (numpy)", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
+    B.append(txt(48, 430, "weighted objective (coverage+distance+metrics) — one native call", size=9.5, fill=MUTED))
+    B.append(pill(48, 448, 360, "native — ~0.11 ms/candidate vs ~1.1 ms Python", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
     B.append(rect(604, 326, 548, 168, fill=NAVY_LIGHT, stroke=NAVY_STROKE, rx=12))
     B.append(bar(604, 326, 548, 5, NAVY))
     B.append(txt(624, 354, "NUMPY REFERENCE (parity oracle)", size=10.5, fill=NAVY, weight="800", ls="1"))
@@ -158,7 +158,7 @@ def d_master():
     B.append(txt(624, 394, "per-cell haversine → min over providers", size=9.5, fill=MUTED))
     B.append(txt(624, 412, "no production path — parity oracle only", size=9.5, fill=MUTED))
     B.append(txt(624, 430, "no sklearn · no threads · no prefilter", size=9.5, fill=MUTED))
-    B.append(pill(624, 448, 300, "parity oracle — 0.0005 pt", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
+    B.append(pill(624, 448, 340, "parity oracle — coverage 0.0005 · weighted 0.0002 pt", "#16243d", "#16243d", "#ffffff", fs=8.5, h=22))
     B.append(arrow(590, 498, 590, 524))
     # search loop
     B.append(rect(28, 528, 1124, 104, fill="#ffffff", stroke=LINE, rx=12))
@@ -169,8 +169,8 @@ def d_master():
     B.append(txt(48, 626, "best Δ candidate each round · patience + convergence stop", size=9.5, fill=MUTED))
     B.append(pill(410, 592, 300, "PHASE 2 — swap refinement", "#b45309", "#b45309", "#ffffff", fs=8.5, h=22))
     B.append(txt(410, 626, "in×out pairs · first-improvement | steepest · swap_only", size=9.5, fill=MUTED))
-    B.append(pill(772, 592, 356, "one objective, one engine", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
-    B.append(txt(772, 626, "score = mean per-cell coverage % × 100 (access)", size=9.5, fill=MUTED))
+    B.append(pill(772, 592, 356, "one weighted objective — one engine", "#0e7a6f", "#0e7a6f", "#ffffff", fs=8.5, h=22))
+    B.append(txt(772, 626, "score = access + distance + metrics — engine-owned", size=9.5, fill=MUTED))
     B.append(arrow(590, 636, 590, 662))
     # surfaces
     B.append(rect(28, 666, 548, 104, fill="#f6f7fb", stroke="#e3e7f0", rx=12))
@@ -446,7 +446,7 @@ def d_numpy_reference():
     B.append(rect(624, 108, 528, 130, fill="#ffffff", stroke=LINE, rx=10))
     B.append(bar(624, 108, 528, 5, "#1e2a4a"))
     B.append(txt(644, 134, "tests + demo", size=13, fill=NAVY, weight="800", mono=True))
-    B.append(txt(644, 154, "parity oracle — native proven against it (0.0005 pt)", size=10, fill=MUTED))
+    B.append(txt(644, 154, "parity oracle — native proven against it (0.0005 pt · weighted 0.0002 pt)", size=10, fill=MUTED))
     B.append(txt(644, 172, "per-cell coverage table in the demo script", size=10, fill=MUTED, mono=True))
     B.append(txt(644, 190, "shares no code with the native engine — independent oracle", size=9, fill=MUTED, opacity=0.85))
     B.append(arrow(280, 242, 280, 274, sw=2))
@@ -462,7 +462,7 @@ def d_numpy_reference():
     B.append(txt(48, 490, "an independent implementation of the same semantics — never trusted in production", size=9.5, fill=MUTED))
     B.append(rect(604, 448, 548, 56, fill="#ffffff", stroke=LINE, rx=10))
     B.append(txt(624, 472, "the cost", size=11.5, fill=AMBER, weight="800"))
-    B.append(txt(624, 490, "~0.06 s per full-pool access eval vs ~0.1 ms native (~600×)", size=9.5, fill=MUTED))
+    B.append(txt(624, 490, "~0.06 s per full-pool access eval vs ~0.1 ms native (~600×) — weighted ~1.1 ms vs ~0.11 ms", size=9.5, fill=MUTED))
     return f'<svg viewBox="0 0 1180 528" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="numpy reference">{defs()}<rect width="1180" height="528" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 5: search loop ─────────────────────────────────────────────────────
@@ -508,9 +508,9 @@ def d_search():
     B.append(rect(28, 508, 1124, 112, fill="#ffffff", stroke=LINE, rx=12))
     B.append(bar(28, 508, 1124, 5, NAVY))
     B.append(txt(48, 538, "THE OBJECTIVE", size=10, fill=NAVY, weight="800", ls="1.5"))
-    B.append(txt(48, 562, "score = access weight × mean cell coverage", size=12, fill=INK, weight="700", mono=True))
-    B.append(txt(48, 582, "+ Σ column-weight × normalized column metric (0–100 via pool min/max)", size=12, fill=INK, weight="700", mono=True))
-    B.append(txt(48, 606, "weights: access = 1 − Σ weights  ·  access-only when no weights configured", size=9.5, fill=MUTED))
+    B.append(txt(48, 562, "score = access × mean cell coverage + distance × county score + Σ column weight × metric", size=11, fill=INK, weight="700", mono=True))
+    B.append(txt(48, 582, "access = 1 − Σ weights (remainder)  ·  normalized via pool min/max  ·  engine-owned — one native call", size=10.5, fill=INK, weight="600", mono=True))
+    B.append(txt(48, 606, "weights: access = 1 − Σ weights  ·  access-only when no weights configured  ·  set via engine_set_objective", size=9.5, fill=MUTED))
     return f'<svg viewBox="0 0 1180 648" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Search loop">{defs()}<rect width="1180" height="648" fill="#fafaf8"/>{"".join(B)}</svg>'
 
 # ── diagram 6: web loop ───────────────────────────────────────────────────────
@@ -557,8 +557,8 @@ def d_webui():
     B.append(rect(28, 428, 1124, 104, fill=TEAL_LIGHT, stroke=TEAL_STROKE, rx=12))
     B.append(bar(28, 428, 1124, 5, TEAL))
     B.append(txt(48, 456, "WHY IT IS FAST", size=10, fill=TEAL, weight="800", ls="1.2"))
-    B.append(txt(48, 478, "a set-aside is a flag flip + a mask OR — the engine never recomputes anything", size=12, fill=INK, weight="700"))
-    B.append(txt(48, 502, "the whole re-optimize lands in ~0.6–4 s, so the user can push the edge and see the effect immediately", size=10.5, fill=MUTED))
+    B.append(txt(48, 478, "a set-aside is a flag flip — the engine never recomputes anything; weighted score = one native call", size=11.5, fill=INK, weight="700"))
+    B.append(txt(48, 502, "the whole re-optimize lands in ~0.5 s and /api/state re-renders in ~0.04 s — so the user can push the edge and see the effect immediately", size=10.5, fill=MUTED))
     B.append(txt(48, 518, "the roster stays in the roster; the plan is a preview; the roster and score only change when the user commits", size=9, fill=MUTED, opacity=0.8))
     return f'<svg viewBox="0 0 1180 546" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Web UI interactive loop">{defs()}<rect width="1180" height="546" fill="#fafaf8"/>{"".join(B)}</svg>'
 
