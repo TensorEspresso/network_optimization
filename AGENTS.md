@@ -1,8 +1,12 @@
 # Agent Instructions: Roster Optimizer
 
-**Read `docs/PLAN.md` first** — it is the consolidated plan: the product model
-(roster → networks → roster-level collective optimizer), the Phase 1 engine prune,
-national-scale validation, and the NPD deferral. This file is commands + architecture.
+**Read `docs/PLAN.md` first** — it is the single consolidated plan: the product model
+(roster → networks → roster-level collective optimizer) and the phase order as of 2026-11-30:
+**Phase 1 DONE** (real data layer: CMS NPD universe + CMS QHP membership → `data/roster_real.db`;
+Roster + Healthcare Universe pages conformed — national un-scoped universe search, state→county
+filter cascade, roster add/remove round-trips verified), **next = engine prune + cache
+(Phase 2)**, then the roster model (Phase 3). Evidence for the data sources:
+`docs/ASSESSMENT_npd_qhp_data_layer.md`.
 
 **Product model (locked 2026-11-29):** the roster is the payer-level master set of
 contracted entities (each with a *set* of lines of business — the `lobs` column,
@@ -34,7 +38,7 @@ roster — it's the optimizer's working set.
 - **Run**: `run-optimizer` or `python -m roster_optimizer` (entry point: `src/roster_optimizer/main.py`)
 - **CLI**: `--db` (default `data/roster.db`) and `--geography` (`se-michigan` / `michigan` (default) / `national` (disabled)) — everything reads SQLite. See README for full option list.
 - **Native engine** (only path): requires `engine/native/build/libengine.dylib` (build: `cd engine/native && cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release && cmake --build build`).
-- **Interactive web UI**: `--web` (default port 8765, `--web-port` to change, `--web-host 0.0.0.0` to serve on LAN). Requires the native engine — sidebar navigation (Roster / Networks / Optimization / Healthcare Universe / Documentation), geography picker (`--geography`, default michigan), a selection panel (counties × specialties × dataset-radii-or-global-radius — narrows the dataset before the engine builds), live coverage score, per-entity table with Add/Remove/Set-aside, one-click Optimize, and the running log.
+- **Interactive web UI**: `--web` (default port 8765, `--web-port` to change, `--web-host 0.0.0.0` to serve on LAN). Requires the native engine — sidebar navigation (Roster / Networks / Optimization / Healthcare Universe / Documentation), geography picker (`--geography`, default michigan), a selection panel (counties × specialties × dataset-radii-or-global-radius — narrows the dataset before the engine builds), live coverage score, per-entity table with Add/Remove/Set-aside, LOB editing on the Roster page (inline pill editor → `POST /api/set_lobs` writes `entities.lobs`), one-click Optimize, and the running log.
 - **Build the dev database (precursor — footnote)**: `python tools/build_database.py` — generates the synthetic dataset in memory and writes `data/roster.db` (`--seed`/`--entities`/`--members` to vary, `--roster` to seed the live roster, `--weights '{"efficiency": 0.3}'` to override the stored objective). This is a dev convenience, not part of the project — the data layer is the schema, not the generator.
 - **Entity size filters**: `--min-entity-size 20 --max-entity-size 500` to bound search space
 - **Parity test**: `python tests/test_native_parity.py` — native engine vs pure-numpy reference (expect diff < 0.5 pt)

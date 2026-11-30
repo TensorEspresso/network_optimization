@@ -1,223 +1,236 @@
-# Roster Optimizer — Consolidated Plan
+# Roster Optimizer — The Consolidated Plan (single source)
 
-**Date:** November 29, 2026 · **Status:** Phase 0 done; roster model built through the payer-master roster page + split views + Healthcare Universe (2026-11-29). Roster → networks → collective optimizer is the locked product direction.
+**Date:** 2026-11-30 (evening) · **Status:** Phase 1 DONE and accepted. Data layer, Roster page and
+Healthcare Universe page are solid on real national data. Next: Phase 2 (engine prune + cache),
+then Phase 3 (networks + collective optimizer).
 
-This document consolidates and supersedes the earlier plans:
-- `docs/PLAN_sqlite-national-scale.md` (superseded — its Phase 0 done, Phases 1–3 folded in below)
-- `docs/PLAN.md` (May 2026 — historical, replaced by this document)
+This document is the ONLY plan. It merges and supersedes:
+- `docs/PLAN.md` (2026-11-29 edition)
+- `docs/PLAN_national_real_data.md` (2026-11-30 — merged here, file removed)
+- `docs/PLAN_sqlite-national-scale.md` (superseded 2026-11-30, file removed from the tree; its
+  Phase 0 was done and every later phase lives here — history in git at 6293d26)
 
-Historical records (kept, not rewritten): `docs/AUDIT.md`, `docs/network_report.md` —
-see *Historical records* below. GPU R&D track (separate pillar): `gpu/PROJECT_PLAN.md`.
+Evidence docs (kept, not plans): `docs/ASSESSMENT_npd_qhp_data_layer.md` (measured NPD/QHP
+facts, 2026-11-30), `docs/AUDIT.md`, `docs/network_report.md`. GPU R&D track (separate pillar):
+`gpu/PROJECT_PLAN.md`.
 
 ---
 
 ## 1. The product model — LOCKED 2026-11-29
 
-### 1.1 The roster
-Payer-level master set of **contracted entities**. Each entity can be contracted for
-**multiple lines of business** (LOBs) — a tag is a *set* (e.g. commercial + medicare +
-a regional commercial), not a single value. The roster is shared across all networks of a payer.
-
-### 1.2 Networks — derived from the roster
-A network is: **geography × specialties × thresholds × objective × target LOB(s)**.
-It is a derived view over the roster — filter entities by LOB membership (+ geography
-eligibility), score the subset. A network defines what "good" looks like for that
-(service class × region × line of business) — coverage, thresholds, objective function.
-
-### 1.3 The optimizer — roster-level collective optimizer
-Changes to the roster **reverberate across the suite**, so the optimizer optimizes at the
-**roster level**, not per network. Its actions are:
-
-- **Add an entity** (new contract — higher marginal cost)
-- **Extend an entity** to a new LOB or to an existing LOB in a new network (an amendment —
-  cheaper; often structurally easier than a new contract)
-- **Remove** an entity (when the marginal benefit is negative)
-
-Each candidate action is priced: **suite-weighted score gain − marginal cost**
-(new contract vs amendment). Where marginal benefit is comparable, the optimizer **prefers
-the extension**. Extensions are the structurally cheaper move and the optimizer should
-capture that.
-
-Success metric = **Σ over networks of (network weight × score)** − costs.
-Per-network objectives are evidence (breakdowns), not the optimized quantity.
-
-### 1.4 Healthcare Universe
-The ecosystem umbrella: all payers × LOBs × networks. Built (2026-11-29) as the
-available-entity universe — every entity the payer could contract, under the current
-demo scope — as a read-only roll-up + table with an **Add** button per row. There are
-no LOBs on this page by design (LOBs are contract-level; they live on the roster).
-Adding an entity contracts it to the payer roster (tags it `commercial`, the one LOB
-this demo serves) and mirrors it into the live working roster. The ecosystem umbrella
-(all payers × LOBs × networks) is still Phase 5 — the universe page is the first
-concrete piece.
-
-### 1.5 The UI (sidebar)
-Left sidebar, five sections — **Roster** (default — payer-level master) · **Networks**
-(network definition — geography picker + counties × specialties × radius selection) ·
-**Optimization** (headline cards + objectives + roster & recommendations + plan) ·
-**Healthcare Universe** (full available universe + Add-to-roster) · **Documentation**.
-All five are built. They become **network-scoped** as the model lands (Phase 5): each
-network is a definition plus its derived entity selection.
+- **Roster:** payer-level master set of **contracted entities**; each entity carries a *set* of
+  lines of business (`entities.lobs`, JSON). Shared across all networks of a payer.
+- **Networks:** derived from the roster — geography × specialties × thresholds × objective ×
+  target LOB(s). A network defines what "good" looks like for a (service class × region × LOB).
+- **Optimizer:** roster-level collective optimization, suite-weighted. Actions: **add** (new
+  contract), **extend** (amend an entity to a new LOB/network — cheaper, preferred at comparable
+  marginal benefit), **remove**. Success = Σ over networks (weight × score) − costs.
+  Per-network breakdowns are evidence, not the optimized quantity.
+- **Healthcare Universe:** every entity the payer could contract under the current scope;
+  Add-to-roster contracts it (tags `commercial` in this demo). LOBs are contract-level, not
+  universe-level.
+- **UI (sidebar):** Roster · Networks · Optimization · Healthcare Universe · Documentation —
+  all built; they become network-scoped as the roster model lands (Phase 3).
 
 ---
 
 ## 2. Locked decisions
 
-### 2.1 The roster model (locked 2026-11-29, this session)
-- **Roster:** payer-level master set; entities carry a **set of LOBs**.
-- **Optimization:** roster-level collective optimizer — suite-weighted objective.
-- **Extension economics:** two action types (new contract vs extension); extension
-  preferred when marginal benefit is comparable; the extension rule is the optimizer's
-  distinguishing feature.
-- **Per-network breakdowns are evidence**, not the optimized quantity.
-- **Built 2026-11-29:** the roster table is the payer's contracted set (LOB tags in
-  `entities.lobs`); the Roster page renders it (roll-up + entity table with LOB badges);
-  split the UI into Roster / Networks / Optimization; the Healthcare Universe page lets
-  the user contract new entities into the roster. Remaining: LOBs-as-network-derivation
-  (Phase 5.2) and the collective optimizer (Phase 5.3).
+### 2.1 The roster model (locked 2026-11-29)
+- Roster = payer-level master; entities carry a set of LOBs; extension economics are the
+  optimizer's distinguishing feature; per-network breakdowns are evidence only.
+- Built 2026-11-29: `entities.lobs` tags (schema v2), payer roster table, Roster/Networks/
+  Optimization split, Healthcare Universe + Add-to-roster. Remaining: networks as derived
+  objects + the collective optimizer (Phase 3).
 
-### 2.2 Scale / national (locked 2026-11-28)
-- **Target scale:** 1M members × 6–10M providers, stratified ~3,100 counties, ~50–150K entities.
-- **Data source:** synthetic national dataset first (proves scale, cheap); real data after the gate.
-- **Score:** unweighted mean of per-cell coverage percentages (accepted trade-off — NOT a national access metric).
-- **Stratification:** population-proportional across counties (combined with unweighted scoring — flagged honestly).
+### 2.2 Scale / national (locked 2026-11-28; sources updated 2026-11-30)
+- **Target scale:** national — ~3,100 counties, ~1–2M members, millions of providers.
+  The **data layer is national; the engine is geography-scoped** (dataset nationwide, the
+  engine builds only the selected scope). "Running it all at once" is NOT required.
+- **Score:** unweighted mean of per-cell coverage percentages (accepted trade-off —
+  NOT a national access metric).
 - **Thresholds:** SQLite-only `cells` table; no JSON.
-- **Roster naming:** the live selection is the **roster**, everywhere — package, engine
-  ABI, CLI keys, web UI, every doc.
+- **Roster naming:** the live selection is the **roster**, everywhere.
 
-### 2.3 NPD real data (deferred 2026-11-29)
-NPD Practitioner streaming ingest — see Phase 4. Kept synthetic in the meantime.
+### 2.3 Real data (2026-11-30, measured — see ASSESSMENT doc for evidence)
+- **Universe:** CMS NPD bulk NDJSON, `https://directory.cms.gov/downloads/NN-Resource.ndjson.zst`:
+  06-Practitioner **7,538,602** (all active), 07-PractitionerRole **11,192,937** (THE join
+  table: 79.5% of roles carry `location[]` → exact site coords, 86.8% carry `organization` →
+  entity grouping; only 46.4% of practitioners appear in any role), 02-Location **2,569,108**
+  (has `position.lat/lon`), 01-Organization **2,074,486** (legal names). 04/05/08/09 are EMPTY
+  stubs — the payer-network half is unpublished; LOBs remain our construct.
+- **Membership:** CMS QHP Population Sample PY2025 — **2,166,060** points, 3,141 counties,
+  51 states (source page: qhpcertification.cms.gov Network Adequacy). Doubles as the
+  ZIP→centroid + ZIP→majority-county crosswalk for providers.
+- **Thresholds:** healthcare-desert `requirements` (CMS/state-benchmarked radius by
+  county-tier × NUCC specialty) × QHP `countyclass` per county → `cells` for every county.
+- **Data-layer decisions (owner, 2026-11-30):** entity tail **org+solo**; specialty set
+  **8 benchmarked** (family med, internal med, peds, OB/GYN, cardiology, orthopedics,
+  neurology, psychiatry); ZIP-centroid fallback **yes** with `location_confidence` flag;
+  the real-data roster starts **empty** (contract via the Universe Add button).
 
 ---
 
-## 3. Current state (2026-11-29)
+## 3. Current state (2026-11-30, end of day)
 
-**Built and verified (20 tests, `git log` on main):**
-- CLI + web UI (`--web`), native C++ bitset engine (only production scoring path)
-- SQLite data layer (8 tables) + `--db` flag; synthetic nationwide dataset as dev precursor
-- **Geography picker**: SE-Michigan (3 counties) / Michigan (22 counties, default) / Nationwide (disabled — Phase 1 pending)
-- **Selection panel**: counties × specialties × dataset-radii-or-global-radius-override — pure filter over (pool, members, thresholds); engine rebuilds over the narrowed dataset; roster + set-asides carried over
-- **Payer roster (Phase 5.5)**: `entities.lobs` JSON set tags (schema v2); the roster table (session `default`) is the payer's contracted set; the Roster page renders it (roll-up + LOB badges); `load_payer_roster` + `build_database.py --lobs`
-- **Split views**: Roster (payer master) / Networks (definition — geography + selection) / Optimization (cards + objectives + roster & recommendations + plan)
-- **Healthcare Universe**: the full available entity set under the current demo scope — roll-up + table + **Add** button per row (contracts to the roster, tags `commercial`); distinct from the contracted roster; no LOBs by design
-- **Sidebar navigation**: Roster · Networks · Optimization · Healthcare Universe · Documentation
-- Nationwide synthetic dataset built: **140,583 providers · 14,000 entities · 80,000 members · 222 counties · 12 states · 2,442 cells** (default run)
+**Built & verified:** real data layer (`data/roster_real.db`, schema v3, national); CLI + web UI
+serving it on the real DB; native C++ bitset engine (only scoring path); geography picker +
+selection panel; payer roster (LOB pill editor, **add + remove round-trips verified** against the
+payer table, live engine and roll-ups) ; Healthcare Universe (un-scoped national search, state →
+county cascade, Add/Remove in place). Synthetic layouts stay as parity fixtures (20 tests +
+native parity PASS).
 
-**Built — roster model partial:** LOB tags + payer-level roster + split views + universe
-page + Add-to-roster (Phase 5.1/5.5 done; 5.4 partial — Networks is the definition
-view, but networks are not yet derived objects tied to a definition).
+**Post-Phase-1 UI iteration (2026-11-30, owner-driven, verified):**
 
-**Not built — in order of value:**
-1. **The roster model** — networks as derived definitions (Phase 5.2), roster-level collective optimizer (add/extend/remove, extension economics — Phase 5.3), Networks + Optimization become network-scoped (Phase 5.4)
-2. **National scale** — engine prune + cache (Phase 1); 1M-member run (Phase 2)
-3. Real NPD ingest (Phase 4 — deferred)
+| Change | Semantics |
+|---|---|
+| Universe un-scoped (owner decision) | Search/filter ALL 261,965 entities from any scope; engine/scoring stays geography-scoped. Rows outside the scope carry `out_of_scope` + no Δ (they score once a geography covers them). |
+| State filter + county cascade | State select narrows the county typeahead via server-provided `counties_by_state`. With filters active, counts / sort order / county lists are computed **over the matching providers**, not the entity's national footprint. |
+| Roster provider counts | "X of Y" = providers here (current scope) · total everywhere — resolves the 713-vs-3 confusion. |
+| Remove from roster | `POST /api/remove_roster`; Remove buttons on both the Roster table and Universe rows (badge flips via re-fetch). DB row + live engine + roll-ups stay consistent. |
+| Action latency | Add/Remove return in ~0.8–0.9 s — the POST response IS the full state (no re-fetch). The optimizer preview is debounced (700 ms) and client-serialized: bursts coalesce into one run. |
+
+**Measured timings (real DB, native engine, se-michigan unless noted):** app ready ~100 s after
+launch; full-michigan engine build **4m07s** (one-off per scope — Phase 2's target); optimizer
+preview **4.2 s**; `/api/state` **0.6 s** (2,000 candidate delta evals per call). Universe search
+stays sub-second national (SQLite-direct). Serving: single instance, LAN-bound (`0.0.0.0:8797`).
+
+**Not built:** engine prune + cache (Phase 2), networks as derived objects + the collective
+roster optimizer (Phase 3).
+
+**Open decision (owner):** Add contracts a single org-NPI record; NPD carries ~700 same-named
+"ABILITY NETWORK" org records (site-level org NPIs). Should Add merge the whole same-name family?
+Pending — it defines entity identity for Phase 3.
 
 ---
 
 ## 4. Phases
 
-### Phase 0 — SQLite storage layer — DONE 2026-11-28
-Schema (`entities`, `providers`, `members`, `cells`, `weights`, `roster`, `runs`, `build_info`),
-build tool (`tools/build_database.py`, fingerprinting), loader (`database.py`), wiring (CLI/web `--db`),
-parity tests. Folds in from the old plan; done.
+### Phase 1 — REAL DATA LAYER + conform Roster/Universe — **DONE 2026-11-30**
 
-### Phase 1 — Engine scale-up (the real blocker for national)
-**1.1 Spatial + specialty-pruned precompute** (`engine/native/engine.cpp`):
-- County-reach prune: skip counties beyond R + extent (cheap extent checks, no distance matrix)
-- Specialty prune: skip cells whose specialty isn't in the entity's set (cell-level) AND filter
-  per provider (today filters only at entity level — wrong for mixed-specialty entities)
-- Local county-bucketed bitsets over ~322 members/county (~6 words, not 122 KB)
-- Keep the C ABI (`engine_build` / `engine_score` / etc.) unchanged
-- Expected: ~100K entities × ~7 pairs × ~40 providers × ~322 members ≈ 5–13B haversines, ~20–60 s
-  single-threaded; ~35 MB bitsets vs ~426 TB today
-**1.2 Build-once cache**: flat binary cache `engine/cache/<fingerprint>.bin`, keyed on dataset
-fingerprint + scope + radii; warm runs skip the build. This is "build once, store" — the UI loads
-instantly; scope/radius/metric changes invalidate.
-**1.3 Parity + benchmark**: `tests/test_national_scale.py` (1M members, 6–10M providers) — build
-time, scoring latency, memory budget; synthetic parity vs numpy reference (0.0005 target).
+Result: `data/roster_real.db` (242 MB, built in 15 min) — providers 837,621 (the 8 benchmark
+specialties; 80% exact site coords, 20% ZIP-centroid fallback), entities 264,731
+(107,295 orgs + 157,436 solos), members 2,166,060 (QHP exact), cells 25,136, roster starts empty.
+Specialty mapping corrected to real NUCC semantics (see ASSESSMENT §4 — the desert project's
+NUCC column was wrong). UI conformance live: `/api/universe` server-side search/filter/pagination,
+capped `state_json`, SQL-light roll-ups. Acceptance verified at michigan scope (4m build,
+cardiology×washtenaw search, real entity adds move the score).
 
-### Phase 2 — National data + validation gate
-- 2.1 Synthetic national dataset: ~1M members (~322/county), 6–10M providers, ~50–150K entities,
-  ~30–35K cells, radii sampled per county, population-proportional stratification, zero-member cells skipped.
-- 2.2 Validation gate (must pass before real data): row counts, no invalid coords, roll-up dedup sane;
-  engine + app < 4 GB; scoring < ~5 ms/candidate; full optimize < 60 s; plan renders < 500 ms.
-- 2.3 Real data decision — deferred on purpose (sourcing + target population are the owner's call).
+**1.1 `tools/build_real_database.py`** — streaming NPD+QHP ingest → `data/roster_real.db`
+(schema v3, additive columns: `entities.npi_org`, `entities.kind` ('org'|'solo'),
+`providers.npi`, `providers.location_confidence` ('site'|'zip_centroid');
+weights effectiveness/efficiency → 0; distance keeps a real value; access = remainder):
 
-### Phase 3 — UI/CLI at scale
-- Web: plan table capped at ~50 rows (show more/fewer); pool table search + pagination (top 100); status bar (providers · members · cells · score).
-- CLI: summary prints DB row counts.
-- Explainer page: scale section + merged data-layer section.
+```
+fetch 01/02/06/07 + QHP csv → data/sources/ (sha256 pin; fingerprint → build_info)
+QHP csv     → members (2,166,060) + staging_zip5 (centroid, majority county, countyclass)
+07 roles    → staging_role (practitioner, org, loc_ids)              [streamed zstd/JSON]
+02 location → staging_location (lat, lon, state, zip5)               [streamed]
+06 pract.   → staging_practitioner (NUCC-filtered quals; drop hhs-in-exclusion)  [streamed]
+assembly (SQL joins) →
+   coords  = first role location with position  → 'site' (~40%)
+             else zip5 centroid                 → 'zip_centroid' (~60%)
+   county  = zip5 majority county (works for both)
+   specialty = primary NUCC code mapped to the 8 (filter ^[0-9]{6}[A-Z0-9]{4}X$;
+               mirror families from npi-web-pilot/mirror_families.json)
+   entity  = org NPI (name via 01-Organization) else solo
+cells     → every member county × 8 specialties: countyclass tier × requirements radius
+weights   → effectiveness 0 · efficiency 0 · distance 0.3 · access remainder
+```
 
-### Phase 5 — The roster model (LOCKED — the real product direction)
-**5.1 LOB tags in the synthetic generator**: entities get a **set** of LOBs (commercial /
-medicare / regional commercial / …). Multi-LOB entities are a first-class case (an entity
-contracted for {commercial, medicare}).
-**5.2 Networks as derived definitions**: a new `networks` concept — geography × specialties ×
-thresholds × objective × target LOB(s) — stored (SQLite), each network deriving its candidate
-pool from the roster (filter by LOB).
-**5.3 Roster-level collective optimizer** (the engine-level work):
-- Actions: add (new contract) / extend (amend an entity's LOB set, adding a LOB) / remove
-- Marginal economics: suite-weighted score gain ÷ marginal cost; **prefer extension** when
-  marginal benefit is comparable — the distinguishing rule
-- Success metric: weighted sum of per-network scores − costs; per-network breakdowns as evidence
-**5.4 Networks view in the sidebar**: the Networks section becomes a real list of the payer's
-networks — each one shows its objective, the derived selection, and how a proposed roster change
-reverberates. The Roster/Optimization views become network-scoped as this lands.
-**5.5 Roster view: payer-level master** — the roster becomes the payer-level object (all
-contracted entities with their LOB sets); the per-network selection is a derived view.
+Never pandas over the big files. Budget: national build **target < 45 min**, DB ~2–2.5 GB
+(providers ~7.53M · entities ~7.5M org+solo · members 2.17M · cells ~30–35K).
 
-### Phase 4 — Real provider data (NPD ingest) — DEFERRED 2026-11-29
-Source: CMS NPD `06-Practitioner.ndjson.zst` (~845 MB compressed / ~17.2 GB uncompressed,
-~10M records). Practitioner has NPI / active / name / address (city/state/zip — NO county,
-NO coordinates) / specialty / flags (`cms-identity-verified`, `cms-medicare-enrollment`,
-`hhs-in-exclusion-list`, `cms-aligned-with-data-network`). Location has lat/lon but no
-Practitioner link (can't be the coordinate source directly). PractitionerRole/Endpoint are
-useless for geography. Streaming ingest (zstd + line-by-line parse, filtered to target states),
-never a full-file pandas load. Plan: Michigan first, then national via the geography picker;
-drop `hhs-in-exclusion-list == true` (free exclusion filter); zip→centroid geocode for
-coordinates; members stay synthetic. NPPES flat CSV is the alternative (older, no flags).
-Revisit when the synthetic roster-model demo ships and you want real providers.
+**1.2 Gates:** providers = 7,538,602 − 7,715 exclusions (±1%); members exact
+(2,166,060 · 3,141 counties · 51 states); 100% providers placed with valid coords (site/centroid
+split reported); county coverage ≈100% (orphan ZIPs counted); cells complete per member county ×
+8 specialties; roster add/remove round-trip green.
+
+**1.3 Conform Roster + Healthcare Universe to the real DB (testable through the app):**
+- Server-side **pagination + search** on the Universe and Roster tables (name / specialty /
+  county) — tables now hold millions of rows; no full-pool Python renders.
+- Roll-up cards via SQL aggregates (`COUNT`/`GROUP BY`).
+- Geography picker keeps its shape: on `--db data/roster_real.db`, `michigan` = 83 real
+  counties, `se-michigan` = real Wayne/Oakland/Macomb; `national` enables after Phase 2.
+- Add-to-roster unchanged semantically (tag `commercial`, mirror into the live roster), but
+  entity lookups become server-side.
+- Status bar row counts (providers · members · cells · score).
+
+**1.4 Acceptance (the foundation test):** web app on `roster_real.db` (michigan scope),
+search the real universe (e.g. cardiology in Washtenaw), **Add real entities through the UI**,
+watch them appear in Roster with LOB badges; the roster starts empty and grows through the app.
+
+**Measured cost (better than the estimates):** scope engine builds are one-off per scope —
+SE-Michigan ready ~100 s, full Michigan **4m07s** (vs the 25–35 min feared), michigan search/Add/
+remove interactive after that. Add/remove themselves never rebuild; only scope/selection changes
+do. Phase 2's prune + cache makes even the build instant.
+
+### Phase 2 — Engine scale-up (interactive scores at real scopes + unlock national)
+*Motivation measured 2026-11-30: real-DB scope switches cost minutes (MI 4m07s), optimizer
+preview 4.2 s at SE-MI and grows with the pool; goal = warm load under a second, any scope.*
+- 2.1 Spatial + specialty-pruned bitsets in `engine/native/engine.cpp`: county-reach prune,
+  per-provider specialty filter (today entity-level only), county-bucketed bitsets; C ABI unchanged.
+- 2.2 Build-once cache `engine/cache/<fingerprint>.bin` keyed on dataset fingerprint + scope +
+  radii — warm loads instant; scope/radius/metric changes invalidate.
+- 2.3 Parity + benchmark (`tests/test_national_scale.py`); enable `national` scope on the real DB.
+
+### Phase 3 — The roster model (the product direction)
+- 3.1 Networks as stored derived definitions (geography × specialties × thresholds × objective ×
+  target LOBs); each derives its pool from the roster by LOB.
+- 3.2 Roster-level collective optimizer: add / extend / remove with extension economics
+  (suite-weighted gain vs marginal cost; prefer extension).
+- 3.3 Networks view = real network list; Roster/Optimization become network-scoped.
+
+### Phase 4 — Real-data operations
+- Quarterly NPD re-fetch (last updated 2026-11-03) + PY2026 QHP when published; fingerprint
+  invalidates the engine cache.
+- Org alias dedup (provider-groups Stage 2–3 techniques); revisit LOB truth if CMS publishes the
+  payer-network half (04/05/08/09).
+- Optional: multi-specialty provider rows (one row per NPI in v1); effectiveness/efficiency stay
+  0 until a claims source exists.
 
 ### GPU R&D track — separate pillar (do NOT conflate)
-`gpu/PROJECT_PLAN.md` (three-node design: MacBook control plane / Office 5090 inference /
-Basement 4080 Super CUDA). CPU here is Phase 1; the GPU engine is an R&D track with its own
-parity gates. Not part of this plan's engine-scale work.
+`gpu/PROJECT_PLAN.md` (MacBook control plane / Office 5090 inference / Basement 4080 Super CUDA),
+rules in `gpu/AGENTS.md`. Relevant at Phase 2/3 scale; its own parity gates. Not part of this
+plan's CPU engine work.
 
 ---
 
-## 5. Suggested order of operations
+## 5. Order of operations (updated 2026-11-30)
 
-1. Phase 1.1–1.2 (engine prune + cache) — the hard blocker; parity + benchmark green early
-2. Phase 2.1–2.2 (synthetic national scale + gate) — before any real data
-3. Phase 5.1–5.3 (LOB tags → networks → collective optimizer) — the real product direction
-4. Phase 5.4–5.5 (Networks view + payer-level roster) — UI at scale
-5. Phase 4 (NPD) when you want real providers
+1. **Phase 1 — real DB (1.1–1.2) + conform Roster/Universe (1.3–1.4)** — the foundation;
+   test adds through the app
+2. Phase 2.1–2.2 (engine prune + cache) — scores become instant at any real scope
+3. Phase 3 (networks + collective optimizer) — the product direction
+4. Phase 4 (refresh + dedup) as ops
+
+The synthetic layouts stay as test fixtures (parity tests keep running on `se_michigan`);
+real data lives in the separate file `data/roster_real.db`.
 
 ---
 
 ## 6. Historical records (kept verbatim, not rewritten)
 
-- **`docs/AUDIT.md`** (2026-05-27) — pre-refactor audit. Most findings fixed since
-  (incremental evaluation → native engine, O(n²) cross-join → native bitsets, pool/network
-  overlap → SQLite, tests → green). Kept as a record.
-- **`docs/network_report.md`** (2026-06-01) — the June 2026 result report (6 entities, 82.39%,
-  Monroe-gap analysis). Historical.
-- **`docs/PLAN.md` (2026-05-27)** — superseded by this document; content preserved in git.
-- **`docs/PLAN_sqlite-national-scale.md`** — superseded by this document; Phase 0 done,
-  Phases 1–3 folded into this file; Phase 4 (NPD) preserved.
-- **`AGENTS.md`** — agent-facing commands/architecture; refreshed at the end of each session.
+- `docs/AUDIT.md` (2026-05-27) — pre-refactor audit; most findings since fixed. Record.
+- `docs/network_report.md` (2026-06-01) — the June 2026 result report. Historical.
+- `docs/PLAN.md` (May-2026 and Nov-29 editions) — superseded by this document; preserved in git.
+- `docs/PLAN_sqlite-national-scale.md` — removed from the tree 2026-11-30 (Phase 0 done, later
+  phases folded here); full text in git at 6293d26.
+- `docs/PLAN_national_real_data.md` (2026-11-30) — merged into this document; file removed.
+- `docs/ASSESSMENT_npd_qhp_data_layer.md` — evidence/measurement reference (not a plan).
+- `AGENTS.md` — agent-facing commands/architecture; refreshed at the end of each session.
 
 ---
 
-## 7. What the UI shows today (2026-11-29)
+## 7. What the UI shows today (2026-11-30)
 
-Left sidebar (five sections, §1.5). **Roster** (default): the payer-level master —
-roll-up cards (entities · providers · counties · specialties · LOBs · in-scope count) +
-entity table with LOB badges (providers · specialties · counties). **Networks**: the
-network definition — geography picker + county checkbox grid + specialty pills +
-radius override + Apply/Reset. **Optimization**: headline cards (objective/access/distance/roster)
-+ objectives panel + roster & recommendations (live roster / set-asides / all pool with
-add/remove/set-aside + Δ-vs-current) + optimize/clear/undo + recommended plan + status log.
-**Healthcare Universe**: the full available entity set — roll-up cards + entity table,
-an **Add** button per row (contracts to the roster — tags `commercial`), no LOBs by design.
-**Documentation**: `/docs` explainer page.
+Left sidebar (five sections, §1). **Roster** (default): payer-level master — roll-up cards +
+entity table with LOB badges + inline LOB pill editor (`POST /api/set_lobs`), "X of Y" provider
+counts (here · total), and **Remove** per row. **Networks**: network definition — geography picker
++ county checkbox grid + specialty pills + radius override. **Optimization**: headline cards +
+objectives panel + roster & recommendations (add/remove/set-aside, Δ-vs-current) + optimize/clear/
+undo + recommended plan (debounced auto-preview + explicit run) + status log. **Healthcare
+Universe**: the whole national universe (un-scoped) — name/state/specialty/county filters with
+state→county cascade, roll-up, Add/Remove per row, `out_of_scope` marking; no LOBs by design.
+**Documentation**: `/docs` explainer. Phase 3 makes Roster/Optimization network-scoped — the
+structure above is already what that rides on.
