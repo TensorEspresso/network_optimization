@@ -1,13 +1,14 @@
-"""Geography scopes for the nationwide demo.
+"""Geography scopes for the engine.
 
-The dataset is nationwide (12 states x ~20 counties), but the engine is scoped
-to the selected geography — a full national engine build is not runnable with
-the current full-space bitset engine (that is the plan's Phase 1 redesign), so
-the scope selector is how the demo stays interactive today:
+The database is nationwide (real build: 51 states x 3,142 counties), but the
+engine is scoped to the selected geography — a full national engine build is
+not runnable with the current full-space bitset engine (that is the plan's
+Phase 2 prune + cache work), so the scope selector is how the app stays
+interactive today:
 
-  - se-michigan  — 3 real MI counties (the original demo, ~0.2s build)
-  - michigan     — 22 MI counties (the default demo scope, ~12s build)
-  - national     — all states — NOT runnable yet (pending engine Phase 1)
+  - se-michigan  — 3 real MI counties (the original demo, ~1 min build on real data)
+  - michigan     — every MI county in the DB (~4 min build on real data)
+  - national     — all states — NOT runnable yet (pending Phase 2)
 """
 
 from __future__ import annotations
@@ -24,16 +25,16 @@ SCOPES: list[dict] = [
     },
     {
         "id": "michigan",
-        "label": "Michigan · 22 counties",
-        "description": "All synthetic MI counties (includes the 3 real ones)",
+        "label": "Michigan · all counties",
+        "description": "Every Michigan county in the loaded database (22 on synthetic, 83 on real)",
         "states": {"mi"},
         "counties": None,
         "enabled": True,
     },
     {
         "id": "national",
-        "label": "Nationwide · all 12 states",
-        "description": "Not runnable yet — needs the Phase 1 engine redesign (pruned bitsets); full-space bitsets at this scale are infeasible",
+        "label": "Nationwide · all states",
+        "description": "Not runnable yet — needs the engine prune + cache work (PLAN.md Phase 2); full-space bitsets at this scale are infeasible",
         "states": None,
         "counties": None,
         "enabled": False,
