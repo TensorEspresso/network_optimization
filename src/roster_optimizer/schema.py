@@ -9,13 +9,15 @@ The app reads from it via :mod:`roster_optimizer.database`;
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities (
-    id   INTEGER PRIMARY KEY,
-    name TEXT UNIQUE NOT NULL,
-    lobs TEXT NOT NULL DEFAULT '[]'
+    id      INTEGER PRIMARY KEY,
+    name    TEXT UNIQUE NOT NULL,
+    lobs    TEXT NOT NULL DEFAULT '[]',
+    kind    TEXT NOT NULL DEFAULT 'synthetic',   -- 'org' | 'solo' | 'synthetic' (schema v3)
+    npi_org INTEGER                              -- org NPI for kind='org' (schema v3)
 );
 
 CREATE TABLE IF NOT EXISTS providers (
@@ -27,7 +29,9 @@ CREATE TABLE IF NOT EXISTS providers (
     lat            REAL NOT NULL,
     lon            REAL NOT NULL,
     effectiveness  REAL,
-    efficiency     REAL
+    efficiency     REAL,
+    npi            INTEGER,                        -- practitioner NPI (schema v3)
+    location_confidence TEXT                        -- 'site' | 'zip_centroid' (schema v3)
 );
 
 CREATE TABLE IF NOT EXISTS members (
