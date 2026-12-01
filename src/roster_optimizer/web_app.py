@@ -662,7 +662,6 @@ document.querySelectorAll('.sidebar .nav-item').forEach(el => {
 const DOC_TABS = [
   { id: 'hardware',  label: 'Hardware Stack',  render: renderDocHardware },
   { id: 'datalayer', label: 'Data Layer',      render: renderDocDataLayer },
-  { id: 'plans',     label: 'Plans & Audits',  render: renderDocPlans },
 ];
 let docTab = 'hardware';
 
@@ -680,7 +679,6 @@ function renderDocs() {
   }
   body.innerHTML = (DOC_TABS.find(t => t.id === docTab) || DOC_TABS[0]).render();
 }
-renderDocs();
 
 function fig(title, svg) { return `<div class="doc-fig"><h3>${title}</h3>${svg}</div>`; }
 function svgText(x, y, s, attrs) {
@@ -858,13 +856,7 @@ function renderDocDataLayer() {
        + fig('Schema v6 — the nine tables the app knows', er)
        + sources;
 }
-
-function renderDocPlans() {
-  return `<div class="doc-fig" style="padding:0;overflow:hidden">
-    <iframe src="/docs" style="width:100%;height:75vh;border:0" title="Plans & audits"></iframe>
-  </div>
-  <div class="doc-note">PLAN.md · AUDIT.md · data-layer assessment · network report — the working markdown documents, served read-only.</div>`;
-}
+renderDocs();
 
 async function api(path, body) {
   const res = await fetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : '{}' });
