@@ -1,8 +1,8 @@
 # Roster Optimizer — The Consolidated Plan (single source)
 
-**Date:** 2026-11-30 (evening) · **Status:** Phase 1 DONE and accepted. Data layer, Roster page and
-Healthcare Universe page are solid on real national data. Next: Phase 2 (engine prune + cache),
-then Phase 3 (networks + collective optimizer).
+**Date:** 2026-12-01 · **Status:** Phase 1 DONE and accepted. Data layer, Roster page and
+Healthcare Universe page are solid on real national data. Next: Phase 2 (engine rearchitecture —
+network-scoped adequacy + access), then Phase 3 (networks + collective optimizer).
 
 This document is the ONLY plan. It merges and supersedes:
 - `docs/PLAN.md` (2026-11-29 edition)
@@ -68,6 +68,40 @@ facts, 2026-11-30), `docs/AUDIT.md`, `docs/network_report.md`. GPU R&D track (se
   **8 benchmarked** (family med, internal med, peds, OB/GYN, cardiology, orthopedics,
   neurology, psychiatry); ZIP-centroid fallback **yes** with `location_confidence` flag;
   the real-data roster starts **empty** (contract via the Universe Add button).
+
+### 2.4 Engine vocabulary (LOCKED 2026-12-01) — names are normative in code, UI and docs
+Resolves an existing collision: the UI and `networks.weights` already called coverage *adequacy*
+(22 sites) while engine/Python called the same thing *access* (7+8+5+20 sites).
+
+| Layer | Owns | Never owns |
+|---|---|---|
+| **distance** | the metric (haversine R=3958.8 mi; squared-chord for pass/fail), member spatial buckets, provider→bucket reach enumeration | roster state; any materialized member×provider matrix |
+| **adequacy** | per-cell member bitsets, roster union + refcounts, per-cell covered/total → **adequacy score** | anything past the pass/fail result |
+| **access** | per-(member, specialty) running min, per-cell mean, per-network normalization + no-access sentinel, and **its own clamped distance cache** (uint16 ≤ D) | the metric itself |
+| objective (thin) | weights, metric columns, `Σ w×score − costs` | geometry, bitsets |
+
+- **adequacy** — binary. A member of cell (county, specialty) is adequately covered if some
+  in-roster provider of that specialty is within `cells.radius_mi`.
+  `adequacy = 100 × (1/|cells|) · Σ_c covered_c / members_c` — unweighted mean over the network's
+  member-bearing cells. Verified invariant: `cells` and `members` cover the same **3,142**
+  `(state,county)` pairs, so `cell_count == scored_cell_count`; assert it, don't rely on it.
+- **access** — graded. `raw = (1/|cells|) · Σ_c (1/members_c) · Σ_m m1n(m, specialty(c))`, then
+  normalized per network against its best/worst singleton roster (closer = higher). Neither score
+  is member-count weighted (accepted trade-off, §2.2).
+- **adequacy_reach** = `radius_mi(c) + ρ` (ρ = member extent of the bucket). A *derived* discard
+  radius; exact by the triangle inequality — nothing outside it can flip a covered bit.
+  Measured 2026-12-01: MI county ρ median **20.3 mi** (13.9–48.3); a provider's reachable counties
+  average **10.0 of 83** → **8.3× fewer entity×cell pairs** than today's entity×all-cells scan.
+- **access_clamp** = D. *Chosen* per network, default `k × max(radius_mi)`, k ≥ 1 — never clamp a
+  distance that still counts as adequate. Replaces the scanned `max_distance` (a P×M haversine
+  scan for one scalar: 415M pairs SE-MI, 1.4B MI) and bounds the access cache. Dataset radii run
+  **10–60 mi** (cardiology 15–45, neurology/psychiatry 25–60).
+- **Scoping rule:** *cells and members are scoped by geography; providers are scoped by reach.*
+  `selection.py` filters the provider pool by county today, dropping providers that can cover:
+  cell (Wayne, cardiology) sees 371 in-county cardiologists but **1,135** within adequacy_reach
+  (r=45, ρ=21.6); Alger cardiology: 0 in-county, 14 in reach; SE-Michigan has 11,344 in-county
+  providers and **4,371 more within ~21 mi**. The engine already ignores provider county
+  (`fast_engine.py:169`) — the stripping happens upstream.
 
 ---
 
@@ -165,18 +199,62 @@ SE-Michigan ready ~100 s, full Michigan **4m07s** (vs the 25–35 min feared), m
 remove interactive after that. Add/remove themselves never rebuild; only scope/selection changes
 do. Phase 2's prune + cache makes even the build instant.
 
-### Phase 2 — Engine scale-up (interactive scores at real scopes + unlock national)
-*Motivation measured 2026-11-30: real-DB scope switches cost minutes (MI 4m07s), optimizer
-preview 4.2 s at SE-MI and grows with the pool; goal = warm load under a second, any scope.*
-- 2.1 Spatial + specialty-pruned bitsets in `engine/native/engine.cpp`: county-reach prune,
-  per-provider specialty filter (today entity-level only), county-bucketed bitsets; C ABI unchanged.
-- 2.2 Build-once cache `engine/cache/<fingerprint>.bin` keyed on dataset fingerprint + scope +
-  radii — warm loads instant; scope/radius/metric changes invalidate.
-- 2.3 Parity + benchmark (`tests/test_national_scale.py`); enable `national` scope on the real DB.
+### Phase 2 — Engine rearchitecture: network-scoped adequacy + access (started 2026-12-01)
+*Motivation (measured 2026-11-30/12-01):* the current layout is **O(entities × members)**.
+`entity_member_dist` is 4.5 GB resident at Michigan scale, 4.5 PB national; `entity_cell_mask` is
+46.7 GB virtual at MI (alive only because untouched pages stay zero-filled). Scope switches:
+SE-MI ~100 s, Michigan 4m07s. Optimizer preview 4.2 s at SE-MI; one greedy round at MI scale
+(10,451 candidates × roster × 664 cells × 842 words) is hours. `enable_swaps=False` is not a
+preference — `_eval_swap` is remove+add per pair and `engine_remove` (`engine.cpp:616`) runs a
+full distance recompute.
+*Structural change:* **scope comes from networks**, not from the geography picker. The `networks`
+row (states, counties, specialties, lobs, weights, radius_mode/radius_mi, suite_weight) already is
+a scope spec; the picker becomes a wrapper that builds an ad-hoc one. "National" stops being one
+giant scope and becomes many networks. Vocabulary per §2.4 — distance / adequacy / access.
+
+- **2.0 Measure first.** Phase timers inside the build + a C++ bench binary →
+  `engine/bench/baseline_<date>.txt` (same discipline as `gpu/bench/`). Every number below is
+  judged against it; the estimates here are arithmetic from pair counts, not measurement.
+- **2.1 Scope spec + locality.** Canonical `NetworkSpec` → cells, members, provider-in-reach sets.
+  First fix the duplicate representations in the `networks` row (`state` vs `states`,
+  `radius_mode`/`radius_mi` vs `radii`) and the `"mi:wayne"` → bare-county mapping — a scope hash
+  is only safe once one spelling of each field is authoritative. Then county-local bitsets
+  (MI masks 46.7 GB → ~150 MB), adequacy_reach prune, squared-chord pass/fail test. C ABI unchanged.
+- **2.2 Adequacy incremental.** Per-cell roster union + `uint8` refcounts per (cell, member-in-
+  bucket) = 8×M bytes (431 KB at MI, 17 MB national). Score → cached counts; candidate gain →
+  `Σ_c popcount(cand_c & ~union_c)`. Remove stops triggering a global recompute.
+- **2.3 Access engine proper.** `m1n` updated incrementally on add; on remove, recompute only the
+  (member, specialty) pairs the removed entity owned. Distance cache becomes network-local,
+  `uint16`, clamped at access_clamp; a no-access sentinel distinct from worst access; normalization
+  per network. Delete the P×M `max_distance` scan.
+- **2.4 Providers by reach, not county** (§2.4 scoping rule). Land behind a flag; show the score
+  move on networks 7 and 8 before it becomes the default.
+- **2.5 Cache + retrigger semantics.** `engine/cache/<build_fingerprint>-<scope_hash>.bin`, mmap on
+  load, atomic write. Roster add/remove → incremental state only. Network edit (add county /
+  specialty) → append those cells. Radii or fingerprint change → rebuild. Roster state is never in
+  the cache (replayed as an add-list).
+- **2.6 Networks as views over one build.** Not one engine per network: networks 7 and 8 differ
+  180× in cells (4 vs 736), and real suites overlap geographically. Shared build + per-network
+  view state (its cells' union/refcounts); the flat C ABI survives as an ad-hoc single network.
+- **2.7 Optimizer.** Lazy greedy with cached marginal gains + upper-bound prefilter; swaps ranked
+  by `gain(out) − loss(in)`, evaluated exactly only for the top-K pairs. Fix `search.py:149`
+  (pandas filter + concat per add is quadratic in pool size).
+- **2.8 Gates.** Parity vs the numpy oracle at declared tolerances (≤0.01 pt adequacy,
+  ≤0.01 mi access); `tests/test_network_scale.py` on network 7 (4 cells) and network 8 (736 cells);
+  warm scope switch < 1 s; SE-MI build ≤ 15 s and MI ≤ 60 s single-threaded (threading is 2.9);
+  reach-pool flag ON changes no adequacy result that county-scoping got right, only adds coverage.
+
+*Findings to carry:* two SE-MI providers disagree with their own coordinates — id 475356 tagged
+`oakland` at 40.42/−111.89 (Utah) and id 389025 tagged `wayne` at 18.21/−67.15 (Puerto Rico), both
+`location_confidence='site'`, so coords came from a real NPD role location while county came from
+ZIP-majority → the builder needs a county-vs-coords check. And `max_distance` currently conflates
+"no provider of this specialty exists" with "provider is absurdly far"; the §2.4 vocabulary forces
+them apart.
 
 ### Phase 3 — The roster model (the product direction)
-- 3.1 Networks as stored derived definitions (geography × specialties × thresholds × objective ×
-  target LOBs); each derives its pool from the roster by LOB.
+- 3.1 Networks are already stored (`networks` table — fixtures 7 and 8); Phase 2.1 gives them a
+  canonical scope spec and Phase 2.6 per-network view state. What remains: the UI makes
+  Roster/Optimization network-scoped and each network derives its roster by LOB.
 - 3.2 Roster-level collective optimizer: add / extend / remove with extension economics
   (suite-weighted gain vs marginal cost; prefer extension).
 - 3.3 Networks view = real network list; Roster/Optimization become network-scoped.
@@ -196,12 +274,15 @@ plan's CPU engine work.
 
 ---
 
-## 5. Order of operations (updated 2026-11-30)
+## 5. Order of operations (updated 2026-12-01)
 
 1. **Phase 1 — real DB (1.1–1.2) + conform Roster/Universe (1.3–1.4)** — the foundation;
    test adds through the app
-2. Phase 2.1–2.2 (engine prune + cache) — scores become instant at any real scope
-3. Phase 3 (networks + collective optimizer) — the product direction
+2. **Phase 2 — engine rearchitecture** (§2.4 vocabulary, 2.0–2.8): networks define scope;
+   distance/adequacy/access split; locality-first bitsets + incremental state + cache.
+   National becomes many networks rather than one scope.
+3. Phase 3 (networks as the optimizer's objective — `Σ w×score − costs`) — the product direction;
+   it sits directly on Phase 2's per-cell union/refcount layout, so it is designed in 2.6.
 4. Phase 4 (refresh + dedup) as ops
 
 The synthetic layouts stay as test fixtures (parity tests keep running on `se_michigan`);
@@ -224,6 +305,11 @@ real data lives in the separate file `data/roster_real.db`.
   the synthetic dataset as the data layer (9 "synthetic" mentions, zero references to
   `roster_real.db` or any real row count) and predates the LOB/roster model. `/docs` now 302s to
   `/#docs`. Full text in git at `82304c6`.
+- **Engine vocabulary renamed 2026-12-01** (owner): coverage-scoring was called *access* in the
+  engine/Python and *adequacy* in the UI + `networks.weights`. Locked as **adequacy** (pass/fail
+  radius test) and **access** (graded mean nearest-provider distance), with **adequacy_reach**
+  (derived discard radius) and **access_clamp** (chosen D). Supersedes "distance score" and the
+  distance-engine/optimization-engine phrasing. Code rename (~90 sites) lands with Phase 2.1.
 
 ---
 
