@@ -1,12 +1,18 @@
 # Agent Instructions: Roster Optimizer
 
-**Read `docs/PLAN.md` first** — it is the single consolidated plan: the product model
-(roster → networks → roster-level collective optimizer) and the phase order as of 2026-11-30:
-**Phase 1 DONE** (real data layer: CMS NPD universe + CMS QHP membership → `data/roster_real.db`;
-Roster + Healthcare Universe pages conformed — national un-scoped universe search, state→county
-filter cascade, roster add/remove round-trips verified), **next = engine prune + cache
-(Phase 2)**, then the roster model (Phase 3). Evidence for the data sources:
-`docs/ASSESSMENT_npd_qhp_data_layer.md`.
+**Read `docs/PLAN.md` first** — it is the single consolidated plan, organized as of 2026-12-01
+around the app's own shape: **Sections · Data layer · Scoring Engine · Optimization Engine**
+(§1 is the mental model). **Done:** the real data layer (CMS NPD universe + CMS QHP membership →
+`data/roster_real.db`) and all five sections (Roster, Networks, Optimization, Healthcare Universe,
+Documentation) — national un-scoped universe search, state→county filter cascade, roster
+add/remove round-trips verified. **Next:** Scoring Engine items **S1–S9** (baseline + the
+adequacy/access rename, network scope spec, locality, incremental adequacy + access, providers by
+reach, cache/retrigger, per-network views, gates, then threading) and Optimization Engine items
+**O1–O4** (search mechanics → network-scoped search → collective objective with extension
+economics). Data-layer items are **D1–D4**. Evidence for the data sources:
+`docs/ASSESSMENT_npd_qhp_data_layer.md`. Work IDs are component-prefixed deliberately:
+"Phase 1 / Phase 2" in `search.py` and `main.py` mean the optimizer's add-then-swap **search
+phases**, not plan phases.
 
 **Product model (locked 2026-11-29):** the roster is the payer-level master set of
 contracted entities (each with a *set* of lines of business — the `lobs` column,
