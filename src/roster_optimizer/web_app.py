@@ -657,8 +657,9 @@ document.querySelectorAll('.sidebar .nav-item').forEach(el => {
 });
 
 // Deep link: /#docs, /#roster, /#universe … opens that view on load.
+// A second segment picks a Documentation sub-tab: /#docs/scoring
 (function openLinkedView() {
-  const want = (location.hash || '').replace(/^#/, '');
+  const want = (location.hash || '').replace(/^#/, '').split('/')[0];
   if (!want) return;
   const nav = document.querySelector('.nav-item[data-view="' + want + '"]');
   if (nav) nav.click();
@@ -667,15 +668,22 @@ document.querySelectorAll('.sidebar .nav-item').forEach(el => {
 // ---- Documentation sub-tabs -------------------------------------------------
 // To add a section: append one entry to DOC_TABS and write its render fn.
 const DOC_TABS = [
+  { id: 'scoring',   label: 'Scoring Engine',  render: renderDocScoring },
   { id: 'hardware',  label: 'Hardware Stack',  render: renderDocHardware },
   { id: 'datalayer', label: 'Data Layer',      render: renderDocDataLayer },
 ];
-let docTab = 'hardware';
+let docTab = 'scoring';
 
 function renderDocs() {
   const bar = document.getElementById('doc-tabs');
   const body = document.getElementById('doc-body');
   if (!bar || !body) return;
+  // Deep link: /#docs/scoring · /#docs/hardware · /#docs/datalayer (one-shot)
+  const parts = (location.hash || '').split('/');
+  if (parts[0] === '#docs' && parts[1]) {
+    docTab = parts[1].replace(/[^a-z]/g, '');
+    history.replaceState(null, '', '#docs');
+  }
   bar.innerHTML = '';
   for (const t of DOC_TABS) {
     const b = document.createElement('div');
@@ -702,6 +710,238 @@ const T_TITLE = 'font-size:14px;font-weight:700;fill:#0b5d54';
 const T_SUB = 'font-size:11.5px;fill:#5c6b6a';
 const T_BODY = 'font-size:11.5px;fill:#31423f';
 const T_LBL = 'font-size:10.5px;fill:#0e7a6f;font-weight:600';
+
+function renderDocScoring() {
+  // Text is wrapped to the card width: ~4.75 px per glyph at font-size 9.5,
+  // with 12 px padding on each side. Heights follow the wrapped line count.
+  const wrapText = (s, maxc) => {
+    const words = s.split(' '); const out = []; let cur = '';
+    for (const wd of words) {
+      if (!cur.length) cur = wd;
+      else if ((cur + ' ' + wd).length <= maxc) cur += ' ' + wd;
+      else { out.push(cur); cur = wd; }
+    }
+    if (cur) out.push(cur);
+    return out;
+  };
+  const chipRows = (w, lines) => {
+    const maxc = Math.floor((w - 24) / 4.75);
+    const rows = [];
+    for (const raw of lines) {
+      const kind = raw[0] === '~' ? 'sub' : raw[0] === '!' ? 'hot' : 'body';
+      for (const seg of wrapText(raw.replace(/^[~!]/, ''), maxc)) rows.push([seg, kind]);
+    }
+    return rows;
+  };
+  const chipH = (w, lines) => 46 + chipRows(w, lines).length * 15;
+  const chip = (x, y, w, title, lines) => {
+    const rows = chipRows(w, lines);
+    let s = svgCard(x, y, w, chipH(w, lines), '#c3d2ce');
+    s += svgText(x + 12, y + 18, title, 'font-size:11px;font-weight:700;fill:#0b5d54');
+    let yy = y + 36;
+    for (const [seg, kind] of rows) {
+      const st = kind === 'sub' ? 'font-size:9.5px;fill:#5c6b6a'
+               : kind === 'hot' ? 'font-size:9.5px;font-weight:700;fill:#b45309'
+               : 'font-size:9.5px;fill:#31423f';
+      s += svgText(x + 12, yy, seg, st); yy += 15;
+    }
+    return s;
+  };
+  const band = (y, h, accent, fill) =>
+    `<rect x="24" y="${y}" width="912" height="${h}" rx="12" fill="${fill || '#f6f8f8'}" stroke="#d3e0dd" stroke-width="1.4"/>` +
+    `<rect x="24" y="${y}" width="912" height="4" rx="2" fill="${accent}"/>`;
+  const rowH = (xs, w, groups) => Math.max(...groups.map(g => chipH(w, g)));
+
+  // ---- Fig 1: the two journeys -----------------------------------------------
+  const pGroups = [
+    ['the network row is the scope:', 'states · counties · specialties · LOBs',
+     'cells + members enter by geography', '!providers enter by REACH, not county',
+     '~(selection.py:104 filters the pool by county today)',
+     'Wayne × cardiology: 371 in-county,', '1,135 inside r+ρ (r=45, ρ=21.6)',
+     'SE-Michigan: +4,371 providers just outside'],
+    ['lat/lon → sin, cos (float32)', '12 B/row · 26,049 MI rows = 0.36 MB',
+     'grid-bucketed for the sweep', '~never re-decoded from SQLite again',
+     'grouped by entity_id — the contract', '~(entity 2092 carries 713 provider rows:'],
+    ['for cell c: reach = radius(c) + ρ', 'ρ = member extent of the county',
+     '~MI ρ: 13.9–48.3 mi, median 20.3', 'exact by triangle inequality —',
+     'nothing outside can flip a bit', 'MI mean 307.8 providers per cell', '~(median 104, max 5,676)'],
+    ['dot product vs member sin/cos', '!no sin/cos/atan2 per pair',
+     'inside radius(c) → coverage bit', 'inside clamp D → distance candidate',
+     'writes only into the two hot tables', '!never an entity × member matrix',
+     '~(that matrix costs 4.50 GB at MI)'],
+  ];
+  const mGroups = [
+    ['QHP points already carry (state, county)', 'the county is the cell unit;',
+     'the ~5 mi bucket is the prune unit', 'county-local index 0 … m_c−1',
+     '~(Wayne has 8,762 members)', 'ρ = that county’s extent — it feeds', '~the provider reach radius'],
+    ['sin, cos float32 — 8 B/member', 'struct-of-arrays per bucket:',
+     'sin[], cos[], nearest[]', '~≈ 500-member bucket = 16 KB →', '~lives in L1/L2',
+     'cell members kept contiguous in memory'],
+    ['adequacy: one bit in that cell’s', 'coverage bitset',
+     'access: one slot in nearest[(member,', '~specialty)]',
+     'a member belongs to 8 cells (one per', 'specialty)',
+     '!so per-member cost is ×8 — and that', '!is the whole budget'],
+  ];
+  const hGroups = [
+    ['union bitset of covered members', 'uint8 refcount per member',
+     'add: OR the entity’s mask, refcount++', 'remove: refcount--, clear the bit',
+     '~only when it reaches 0', 'score: cached covered_c — O(1) per cell',
+     'candidate: popcount(cand AND NOT union)', '!MI: 0.05 MB bits + 0.43 MB refcounts',
+     '~(today: re-OR every roster mask on', '~every call, engine.cpp:170)'],
+    ['nearest distance + owner id +', 'second nearest, per (member, specialty)',
+     'uint16 miles, clamped at clamp D', 'remove the owner → second nearest',
+     '~becomes the nearest',
+     '“no provider” ≠ “provider is far”', '!→ a distinct no_access sentinel',
+     '!MI: 3.45 MB · national: 104 MB', '~(replaces entity_member_dist: E×M', '~doubles, 4.50 GB at MI)'],
+    ['weighted = w₁·adequacy + w₂·access', 'access normalized per network',
+     '~against its own best/worst singleton', '~roster (0–100)',
+     'today both networks: 0.7 / 0.3', '~(networks.weights)',
+     'cost terms land later (O3) — ascent', '~only until then',
+     'UI labels: Adequacy · Access · Weighted'],
+  ];
+  const pW = 196, mW = 264, hW = 288;
+  const pY = 34, pCY = pY + 52, pH = rowH([40, 252, 464, 676], pW, pGroups);
+  const bandA = pCY + pH - pY + 16;
+  const mY = pY + bandA + 10, mCY = mY + 52, mH = rowH([40, 320, 600], mW, mGroups);
+  const bandB = mCY + mH - mY + 16;
+  const hY = mY + bandB + 10, hCY = hY + 40, hHH = rowH([40, 336, 632], hW, hGroups);
+  const bandC = hCY + hHH - hY + 16;
+  const f1H = hY + bandC + 24;
+  const f1 = `<svg viewBox="0 0 960 ${f1H}" role="img" aria-label="scoring engine data flow">${SVG_DEFS}
+    ${svgText(24, 22, 'ONE PROVIDER · ONE MEMBER — WHAT ACTUALLY HAPPENS TO THEM', 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.08em')}
+    ${band(pY, bandA, '#0e7a6f')}
+    ${svgText(40, pY + 22, 'PROVIDER  ·  providers row — 837,621 national / 26,049 Michigan', 'font-size:11px;font-weight:700;fill:#0b5d54')}
+    ${svgText(40, pY + 38, 'entity_id · specialty · state/county · lat/lon · effectiveness · location_confidence', T_SUB)}
+    ${chip(40, pCY, pW, '1 · scope filter', pGroups[0])}
+    ${chip(252, pCY, pW, '2 · encode once', pGroups[1])}
+    ${chip(464, pCY, pW, '3 · reach enumeration', pGroups[2])}
+    ${chip(676, pCY, pW, '4 · squared-chord test', pGroups[3])}
+    <line x1="236" y1="${pCY + 30}" x2="252" y2="${pCY + 30}" stroke="#0e7a6f" stroke-width="1.6" marker-end="url(#docArrow)"/>
+    <line x1="448" y1="${pCY + 30}" x2="464" y2="${pCY + 30}" stroke="#0e7a6f" stroke-width="1.6" marker-end="url(#docArrow)"/>
+    <line x1="660" y1="${pCY + 30}" x2="676" y2="${pCY + 30}" stroke="#0e7a6f" stroke-width="1.6" marker-end="url(#docArrow)"/>
+    ${band(mY, bandB, '#16243d', '#f7f8fa')}
+    ${svgText(40, mY + 22, 'MEMBER  ·  members row — 2,166,060 national / 53,839 Michigan', 'font-size:11px;font-weight:700;fill:#0b5d54')}
+    ${svgText(40, mY + 38, 'id · state · county · lat/lon — one QHP population point; the roster never touches members', T_SUB)}
+    ${chip(40, mCY, mW, '1 · county + bucket', mGroups[0])}
+    ${chip(320, mCY, mW, '2 · encode once, SoA', mGroups[1])}
+    ${chip(600, mCY, mW, '3 · read by two sections', mGroups[2])}
+    <line x1="304" y1="${mCY + 30}" x2="320" y2="${mCY + 30}" stroke="#0e7a6f" stroke-width="1.6" marker-end="url(#docArrow)"/>
+    <line x1="584" y1="${mCY + 30}" x2="600" y2="${mCY + 30}" stroke="#0e7a6f" stroke-width="1.6" marker-end="url(#docArrow)"/>
+    ${band(hY, bandC, '#0e7a6f', '#ffffff')}
+    ${svgText(40, hY + 22, 'THE HOT STATE — everything else is derived, cached or transient', 'font-size:11px;font-weight:700;fill:#0b5d54')}
+    ${chip(40, hCY, hW, 'adequacy state  (per cell)', hGroups[0])}
+    ${chip(336, hCY, hW, 'access state  (per member × specialty)', hGroups[1])}
+    ${chip(632, hCY, hW, 'objective  (what the optimizer climbs)', hGroups[2])}
+    ${svgArrow(184, mY + bandB, 184, hCY - 4)}${svgArrow(736, mY + bandB, 736, hCY - 4)}
+    <path d="M940,${pY + 30} C956,${pY + 90} 956,${mY - 6} 940,${hCY - 4}" fill="none" stroke="#0e7a6f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#docArrow)"/>
+    ${svgText(24, f1H - 8, 'plain = already in the code today · amber = the change being planned · grey = aside or estimate · measured 2026-12-01', T_SUB)}
+  </svg>`;
+
+  // ---- Fig 2: pair-test and memory budget ------------------------------------
+  const rows = [
+    ['SE-Michigan', '296,808,270', '207,354,444', '1.43×', '0.72 GB', '1.64 MB'],
+    ['Michigan', '1,965,123,500', '417,796,491', '4.70×', '4.50 GB', '4.73 MB'],
+    ['National', '2,381,769,251,160', '24,387,738,430', '97.7×', '4.54 TB', '187 MB'],
+  ];
+  const cx = [44, 190, 386, 574, 660, 818];
+  const cellTxt = (i, y, s, b) => svgText(cx[i], y, s, b ? 'font-size:10.5px;font-weight:700;fill:#0b5d54' : 'font-size:10.5px;fill:#31423f');
+  let tbl = svgCard(30, 52, 900, 172, '#c3d2ce') +
+    svgText(44, 76, 'DISTANCE WORK PER ENGINE BUILD', 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.08em');
+  ['scope', 'today: trig calcs', 'planned: chord² tests', 'ratio', 'hot bytes today', 'hot bytes planned']
+    .forEach((h, i) => { tbl += cellTxt(i, 102, h, true); });
+  tbl += '<line x1="44" y1="110" x2="916" y2="110" stroke="#e0e9e6" stroke-width="1"/>';
+  let ry = 134;
+  for (const r of rows) { r.forEach((v, i) => { tbl += cellTxt(i, ry, v, i === 3); }); ry += 30; }
+  const b2 = [
+    ['the biggest single win is a deletion',
+     ['!1.40B of Michigan’s 1.97B trig calcs (71%)', 'go to the max_distance scan — a scan',
+      'that exists only to produce one scalar:', 'the worst distance in the dataset.',
+      'Clamp D replaces it.', '~(SE-Michigan: 207M of 297M;', '~national: 1.81T of 2.38T)']],
+    ['the prune is not what you’d guess',
+     ['at state scope it buys 1.4–4.7× on pair', 'tests — reach circles overlap heavily',
+      'in dense counties', '!its real value there: 4.50 GB → 4.73 MB,',
+      'and providers by reach, not by county', 'at national scope it is 97.7× — the',
+      '~difference between an engine and no engine']],
+    ['cache residency is the goal',
+     ['L3 on this box = 9 MB', 'Michigan hot state = 4.73 MB → L3-resident',
+      'national = 187 MB → it is not', '!so national runs as many networks (S7),',
+      '~each one’s view state back inside the cache']],
+  ];
+  const b2H = Math.max(...b2.map(g => chipH(292, g[1])));
+  const f2H = 52 + 172 + 44 + b2H + 44;
+  const f2 = `<svg viewBox="0 0 960 ${f2H}" role="img" aria-label="pair test and memory budget">${SVG_DEFS}
+    ${svgText(24, 24, 'MEASURED 2026-12-01 · REACH SWEEP REPLAYED OVER roster_real.db', 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.08em')}
+    ${tbl}
+    ${svgText(44, 250, 'today = the max_distance provider×member scan (engine.cpp:431) + the entity×member matrix (engine.cpp:439) — both haversine, with trig', T_SUB)}
+    ${svgText(44, 268, 'planned = one reach sweep per cell: providers inside radius+ρ tested against that county’s members — no trig, nothing stored', T_SUB)}
+    ${chip(30, 288, 292, b2[0][0], b2[0][1])}
+    ${chip(334, 288, 292, b2[1][0], b2[1][1])}
+    ${chip(638, 288, 292, b2[2][0], b2[2][1])}
+    ${svgText(24, f2H - 10, 'pair-test counts come from the reach sweep over the live DB (county centroid + ρ); the “today” column is those same row counts against the loops named above', T_SUB)}
+  </svg>`;
+
+  // ---- Fig 3: hardware -------------------------------------------------------
+  const hw = ['this box — the scoring host',
+    ['Intel i7-8750H (2018 mobile)', '6 physical cores · 12 threads',
+     '2.20 GHz base · 4.10 GHz turbo', 'L1d 32 KB · L2 256 KB per core', 'L3 9 MB shared',
+     '16 GB DDR4-2400, 2 channels', '~≈ 38.4 GB/s peak memory bandwidth',
+     'ISA available: AVX2 · BMI2 · POPCNT', '!ISA used today: baseline SSE2',
+     '!engine/CMakeLists.txt builds -O3 only —', '~no -march, no threads, no OpenMP',
+     '~(the GPU on this box plays no part)']];
+  const l1 = ['lever 1 — instructions',
+    ['haversine (sin, cos, atan2 per pair)', '!→ squared-chord: 3 mul + 2 add + cmp',
+     'AVX2 = 8 float32 lanes = 8 members/op', 'POPCNT = 64 members per coverage op',
+     'measured today: 1.97B trig calcs in the', '4m07s Michigan build = 7.96M calcs/s',
+     '!gate Michigan ≤ 60 s needs 6.96M/s', '~→ the reach prune alone clears that',
+     '!gate SE-Michigan ≤ 15 s needs 13.8M/s', '~→ needs the cheaper per-test work',
+     '~first cut: -march=native + chord², then', '~re-measure before believing anything']];
+  const l2 = ['lever 2 — memory and cache',
+    ['county-local bit indexing: a cell’s mask', 'is m_c/8 bytes, not E × m_c/8',
+     '(the 46.7 GB virtual at Michigan fix)', 'members grouped in ~5 mi buckets, SoA:',
+     'sin[], cos[], nearest[] — one bucket ≈ 16 KB',
+     'provider lists per cell contiguous, prefetched',
+     '!kill the temp vector allocated per cell', '!per call (engine.cpp:170) — use',
+     '!thread-local scratch', 'Michigan hot state 4.73 MB vs 9 MB L3:',
+     '~the working set becomes cache-resident']];
+  const z1 = ['zone 1 · build sweep',
+    ['partition providers into chunks, one per core',
+     'thread-local (cell, member) update buffers',
+     'merge = min-reduce on nearest, OR on coverage',
+     '!no locks, no atomics in the inner loop',
+     '!false sharing: pad counters to a cache line',
+     'this is where Michigan’s 4m07s lives', '~≈ 4–6× from 6 physical cores']]
+  const z2 = ['zone 2 · candidate delta sweep',
+    ['engine_score_candidate is READ-ONLY on', 'the roster state — nothing to sync',
+     'partition the 10,451 Michigan candidates', 'across cores; reduce only the winner',
+     'measured today: ~2,000 candidate deltas', '= 0.6 s (/api/state), preview 4.2 s,',
+     '~single-threaded — this is the loop the', '~optimizer hammers']];
+  const z3 = ['zone 3 · score reduce',
+    ['per-cell partials (covered count, distance', 'sum), then one combine pass — 664',
+     'Michigan cells over 12 threads ≈ 55 each',
+     'hyperthreading: the sweep is ALU-bound,',
+     '~so SMT adds ~10–30%, not another 2×',
+     '~national: 24.4B tests = 51 min at today’s',
+     '~scalar rate → ~16 min at 25M/s →',
+     '~≈ 1.4 min on 12 threads — arithmetic,', '~not measurement']];
+  const topH = Math.max(chipH(240, hw[1]), chipH(320, l1[1]), chipH(308, l2[1]));
+  const zY = 38 + topH + 26, zH = Math.max(chipH(288, z1[1]), chipH(288, z2[1]), chipH(298, z3[1]));
+  const f3H = zY + 26 + zH + 34;
+  const f3 = `<svg viewBox="0 0 960 ${f3H}" role="img" aria-label="cpu performance plan">${SVG_DEFS}
+    ${svgText(24, 24, 'SQUEEZING THE HARDWARE — INSTRUCTION, CACHE, THREAD', 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.08em')}
+    ${chip(30, 38, 240, hw[0], hw[1])}
+    ${chip(286, 38, 320, l1[0], l1[1])}
+    ${chip(622, 38, 308, l2[0], l2[1])}
+    ${band(zY, zH + 26, '#16243d', '#f7f8fa')}
+    ${svgText(40, zY + 20, 'lever 3 — threads (S9: only after the layout lands, so the speedup is attributed to the right change)', 'font-size:11px;font-weight:700;fill:#0b5d54')}
+    ${chip(40, zY + 30, 288, z1[0], z1[1])}
+    ${chip(336, zY + 30, 288, z2[0], z2[1])}
+    ${chip(632, zY + 30, 298, z3[0], z3[1])}
+    ${svgText(24, f3H - 10, 'thread multipliers are targets for S9 and get measured in engine/bench/ — the pair-test and byte figures are measured 2026-12-01', T_SUB)}
+  </svg>`;
+
+  const note = `<div class="doc-note">Everything numeric here was measured against <code>data/roster_real.db</code> on 2026-12-01 by replaying the reach sweep in numpy (county centroid + ρ), except the thread multipliers, which are arithmetic and belong to S9. Two earlier planning figures were wrong and are corrected here: the national entity×member store is <b>4.54 TB</b>, not 4.5 PB, and the <b>8.3×</b> reach figure was entity×cells, not pair tests — the measured pair-test ratios are 1.43× / 4.70× / 97.7× above. Reach pruning at state scope is a memory and correctness change; national scope is where it becomes an existence proof.</div>`;
+  return fig('Scoring Engine — the two journeys', f1) + fig('The budget — what one build actually pays', f2) + fig('The hardware — instruction, cache, thread', f3) + note;
+}
 
 function renderDocHardware() {
   const cardS = (x, y, w, h, stroke) =>

@@ -68,7 +68,7 @@ network-scoped as the roster model lands (O2/U1).
 | **Networks** | Network definition: geography picker + county checkbox grid + specialty pills + radius override; two stored networks (fixtures 7 and 8) with LOB overlap calc (`web_app.py:102–118`). | S2 (canonical scope spec), S7 (per-network score views) |
 | **Optimization** | Headline cards + objectives panel + roster & recommendations (add/remove/set-aside, Δ-vs-current) + optimize/clear/undo + recommended plan (debounced auto-preview + explicit run) + status log. | S1–S7 (scoring speed), O1 (swap ranking), O3 (collective objective) |
 | **Healthcare Universe** | The whole national universe, **un-scoped**: name/state/specialty/county filters with state→county cascade, roll-up, Add/Remove per row, `out_of_scope` marking; no LOBs by design. Sub-second national search (SQLite-direct). | nothing pending |
-| **Documentation** | In-app sub-tabs — **Hardware Stack** (topology, three machines, measured timings, as-of stamp) and **Data Layer** (source pins → builder → schema with real counts). Deep-link `/#docs`; `/docs` 302s there. | build-out paused by owner 2026-12-01 |
+| **Documentation** | In-app sub-tabs — **Scoring Engine** (the provider/member journeys, the measured pair-test and byte budget, the instruction/cache/thread plan), **Hardware Stack** (topology, three machines, measured timings, as-of stamp) and **Data Layer** (source pins → builder → schema with real counts). Deep links `/#docs` and `/#docs/scoring`; `/docs` 302s there. | build-out paused by owner 2026-12-01 |
 
 **Post-Phase-1 UI semantics (2026-11-30, owner-driven, verified):**
 
@@ -242,10 +242,12 @@ optimizer (search.py) — searches, does not evaluate. Not part of scoring.
 - **adequacy_reach** = `radius_mi(c) + ρ` (ρ = member extent of the bucket). A *derived* discard
   radius; exact by the triangle inequality — nothing outside it can flip a covered bit.
   Measured 2026-12-01: MI county ρ median **20.3 mi** (13.9–48.3); a provider's reachable counties
-  average **10.0 of 83** → **8.3× fewer entity×cell pairs** than today's entity×all-cells scan.
+  average **10.0 of 83** — an entity×cells saving of 8.3×, which is **not** a work saving: the
+  measured pair-test ratios are 1.43× / 4.70× / 97.7× (§4.4).
 - **access_clamp** = D. *Chosen* per network, default `k × max(radius_mi)`, k ≥ 1 — never clamp a
   distance that still counts as adequate. Replaces the scanned `max_distance` (a P×M haversine
-  scan for one scalar: 415M pairs SE-MI, 1.4B MI) and bounds the access cache.
+  scan for one scalar: 207.4M pairs SE-MI, **1.40B MI = 71% of that build**, 1.81T national) and
+  bounds the access cache.
 - **Scoping rule:** *cells and members are scoped by geography; providers are scoped by reach.*
   `selection.py` filters the provider pool by county today, dropping providers that can cover:
   cell (Wayne, cardiology) sees 371 in-county cardiologists but **1,135** within adequacy_reach
@@ -279,15 +281,30 @@ Lifecycle names stay as-is (`engine_build/free/add/remove/clear_roster/set_aside
 entity_count/cell_count`) — they belong to no scoring section. One opaque `Engine*` handle stays;
 the `_state` structs are internal. ~90 sites total.
 
-### 4.4 Cost model — why it does not scale today (measured 2026-11-30/12-01)
-The layout is **O(entities × members)**. Bitset store `E × C × ⌈M/64⌉ × 8`; distance store
-`E × M × 8`:
+### 4.4 Cost model — measured 2026-12-01 (reach sweep replayed in numpy over `roster_real.db`)
 
-| Scope | distance store | bitset store | build |
-|---|---|---|---|
-| SE-Michigan | 715 MB | 268 MB | ~100 s |
-| Michigan | 4.5 GB resident | 46.7 GB virtual (alive only on untouched zero pages) | **4m07s** |
-| National | 4.5 PB | 1.1e17 B | infeasible — not "slow" |
+Distance computations per engine build, and the hot-state bytes each layout needs (county centroid
++ ρ per county):
+
+| Scope | today: trig calcs | planned: chord² tests | ratio | hot bytes today | hot bytes planned |
+|---|---|---|---|---|---|
+| SE-Michigan | 296,808,270 | 207,354,444 | 1.43× | 0.72 GB | 1.64 MB |
+| Michigan | 1,965,123,500 | 417,796,491 | 4.70× | 4.50 GB | 4.73 MB |
+| National | 2,381,769,251,160 | 24,387,738,430 | 97.7× | 4.54 TB | 187 MB |
+
+- **today** = the `max_distance` provider×member scan (`:431`) + the entity×member matrix
+  (`:439`), both haversine with trig. **71% of Michigan's trig work is that one scan** — 1.40B of
+  1.97B calcs — and it exists to produce a single scalar. Deleting it is the largest measured win
+  available before any cleverness.
+- **Two of my earlier figures were wrong and are corrected here:** the national entity×member store
+  is **4.54 TB**, not 4.5 PB; and **8.3× was an entity×cells ratio, not a work ratio** — measured
+  pair-test ratios are 1.43× / 4.70× / 97.7×, because reach circles overlap heavily in dense
+  counties. So at state scope reach pruning is a **memory + correctness** change (providers by
+  reach, not county); at **national** scope it is an existence proof (97.7×).
+- The full-space bitset store stays the reason county-local indexing matters:
+  `E × C × ⌈M/64⌉ × 8` = **46.7 GB virtual at Michigan** (alive only on untouched zero pages) vs
+  **0.05 MB** for county-local masks. Michigan's whole planned hot state — 4.73 MB — fits inside
+  this box's **9 MB L3**; the national 187 MB does not, which is what S7 per-network views solve.
 
 Optimizer preview **4.2 s** at SE-Michigan. `/api/state` **0.6 s** — that call evaluates ~2,000
 candidate deltas. One greedy round at Michigan scale (pool 10,451 entities × roster × 664 cells ×
@@ -337,6 +354,10 @@ thread/omp/mutex anywhere; `CMakeLists.txt` uses `-O3 -Wall -Wextra`, no `-march
   ≤0.01 mi access); `tests/test_network_scale.py` on network 7 (4 cells) and network 8 (736 cells);
   warm scope switch < 1 s; SE-MI build ≤ 15 s and MI ≤ 60 s single-threaded; reach-pool flag ON
   changes no adequacy result that county-scoping got right, only adds coverage.
+  The gates are now rate-checked against measurement: today's scalar build runs
+  1.97B trig calcs in 4m07s = **7.96M calcs/s**, and MI ≤ 60 s over 417.8M tests needs only
+  **6.96M/s** — so the prune alone clears the Michigan gate, while SE-MI ≤ 15 s needs **13.8M/s**,
+  which is what the chord² + AVX2 work is for.
 - **S9 — threading (last).** `engine.cpp` has no thread/omp/mutex anywhere and `CMakeLists.txt`
   compiles with `-O3 -Wall -Wextra` (no `-march`). Build and scoring loops are parallelizable, but
   only after locality (S2) and incremental state (S3/S4) land — otherwise a parallel speedup masks
@@ -475,6 +496,13 @@ unchecked, so treat "Phase 0 on the basement box pending" as the live state.
   **adequacy_reach** (derived) and **access_clamp** (chosen). Sub-names are sections of one
   `libengine`, not separate engines. Supersedes "distance score" and the
   distance-engine/optimization-engine phrasing. Code rename (~90 sites) lands with S1.
+- **Measured cost baseline 2026-12-01** — pair tests and hot-state bytes per scope (§4.4), obtained
+  by replaying the reach sweep in numpy over `data/roster_real.db` (27 s for all 25,136 cells).
+  This replaces the arithmetic estimates in the 2026-11-30 plan and corrects two of my own figures:
+  the national entity×member store is 4.54 TB not 4.5 PB, and the 8.3× was an entity×cells ratio
+  rather than a work ratio. Same numbers shipped as the Documentation → **Scoring Engine** sub-tab
+  (three figures: the two journeys, the budget, the CPU plan), now the default doc tab, deep-linked
+  at `#docs/scoring`.
 - **App shape recorded 2026-12-01** (owner): App → Sections / Data layer / Scoring Engine /
   Optimization Engine, with Adequacy Score · Access Score · Weighted Score as the public score
   names, and the Optimization Engine's search space = Universe with the Roster as incumbent.
