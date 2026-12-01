@@ -9,7 +9,7 @@ The app reads from it via :mod:`roster_optimizer.database`;
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities (
@@ -69,6 +69,23 @@ CREATE TABLE IF NOT EXISTS runs (
     created_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS networks (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    session      TEXT NOT NULL DEFAULT 'default',
+    name         TEXT NOT NULL,
+    state        TEXT NOT NULL,                          -- primary state ('mi')
+    states       TEXT NOT NULL DEFAULT '[]',             -- JSON list of states (schema v5); [] = just state
+    counties     TEXT NOT NULL DEFAULT '[]',             -- JSON list of 'state:county'; [] = all in state(s)
+    specialties  TEXT NOT NULL DEFAULT '[]',             -- JSON list; [] = all in dataset
+    lobs         TEXT NOT NULL DEFAULT '[]',             -- JSON list of target LOBs
+    suite_weight REAL NOT NULL DEFAULT 1.0,
+    weights      TEXT NOT NULL DEFAULT '{}',             -- JSON {'distance': r, 'columns': {...}}
+    radius_mode  TEXT NOT NULL DEFAULT 'dataset',        -- 'dataset' | 'global' | 'specialty'
+    radius_mi    REAL,                                   -- used when radius_mode='global'
+    radii        TEXT NOT NULL DEFAULT '{}',             -- JSON {specialty: miles} when radius_mode='specialty' (v6)
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS build_info (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -87,6 +104,7 @@ TABLES = (
     "cells",
     "weights",
     "roster",
+    "networks",
     "runs",
     "build_info",
 )
@@ -95,6 +113,13 @@ TABLES = (
 def create_schema(conn) -> None:
     """Create every table and index (idempotent)."""
     conn.executescript(SCHEMA)
+    # v5 additive migration: multi-state networks on pre-v5 databases.
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(networks)")}
+    if "states" not in cols:
+        conn.execute("ALTER TABLE networks ADD COLUMN states TEXT NOT NULL DEFAULT '[]'")
+    # v6 additive migration: per-specialty network radii on pre-v6 databases.
+    if "radii" not in cols:
+        conn.execute("ALTER TABLE networks ADD COLUMN radii TEXT NOT NULL DEFAULT '{}'")
 
 
 def drop_schema(conn) -> None:

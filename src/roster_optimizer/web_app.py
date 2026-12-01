@@ -28,7 +28,191 @@ from .search import RosterOptimizer
 from .config import OptimizerConfig
 from .geography import SCOPES, get_scope
 from .database import load_all as _load_all, load_payer_roster as _load_payer_roster
+from .schema import SCHEMA_VERSION, create_schema
 from .selection import Selection, apply_selection, selection_options, validate as _validate_selection
+
+
+def _parse_network_row(row) -> dict:
+    net = {
+        "id": row[0], "name": row[1], "state": row[2],
+        "counties": json.loads(row[3] or "[]"),
+        "specialties": json.loads(row[4] or "[]"),
+        "lobs": json.loads(row[5] or "[]"),
+        "suite_weight": row[6],
+        "weights": json.loads(row[7] or "{}"),
+        "radius_mode": row[8], "radius_mi": row[9], "created_at": row[10],
+        "states": json.loads(row[11] or "[]") if len(row) > 11 and row[11] else [],
+        "radii": json.loads(row[12] or "{}") if len(row) > 12 and row[12] else {},
+    }
+    if not net["states"] and net["state"]:
+        net["states"] = [str(net["state"]).strip().lower()]
+    return net
+
+
+_NET_COLS = ("id, name, state, counties, specialties, lobs, suite_weight, "
+             "weights, radius_mode, radius_mi, created_at, states, radii")
+
+# CMS/state-benchmarked adequacy radii, urban tier (locked v1 benchmarks — same
+# constants as tools/build_real_database.py RADII; kept here to pre-fill the
+# network editor's per-specialty inputs).
+URBAN_RADII = {
+    "family_medicine": 10, "internal_medicine": 10, "neurology": 25, "psychiatry": 25,
+    "cardiology": 15, "pediatrics": 12, "obstetrics_gynecology": 15, "orthopedics": 15,
+}
+
+
+def _net_geo(net: dict) -> dict[str, list[str]]:
+    """Map state -> county-name list (empty list = whole state) for a network.
+
+    Counties are stored 'state:county'; bare names attach to the primary state.
+    """
+    states = [str(s).strip().lower() for s in (net.get("states") or [])] or \
+             ([str(net.get("state") or "").strip().lower()] if net.get("state") else [])
+    per: dict[str, list[str]] = {s: [] for s in states}
+    primary = states[0] if states else ""
+    for c in net.get("counties") or []:
+        c = str(c).strip().lower()
+        if not c:
+            continue
+        if ":" in c:
+            st, name = c.split(":", 1)
+            per.setdefault(st, []).append(name)
+        elif primary:
+            per.setdefault(primary, []).append(c)
+    return {s: sorted(set(v)) for s, v in per.items() if s}
+
+
+def _net_geo_where(geo: dict[str, list[str]]) -> tuple[str, list]:
+    """SQL WHERE fragment matching providers inside a network's geography."""
+    clauses: list[str] = []
+    params: list = []
+    for st, counties in geo.items():
+        sub = ["lower(p.state) = ?"]
+        pp: list = [st]
+        if counties:
+            sub.append(f"lower(p.county) IN ({','.join('?' * len(counties))})")
+            pp += counties
+        clauses.append("(" + " AND ".join(sub) + ")")
+        params += pp
+    return ("(" + " OR ".join(clauses) + ")" if clauses else "0"), params
+
+
+def _networks_list(db_path, payer_roster: pd.DataFrame) -> dict:
+    """Stored network definitions + roster overlap per network.
+
+    Overlap = roster entities whose LOB tags intersect the network's target LOBs
+    (all entities when the network targets no LOB yet) that have providers inside
+    the network geography (state · counties · specialties).
+    """
+    if db_path is None:
+        return {"networks": []}
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute(
+            f"SELECT {_NET_COLS} FROM networks WHERE session = 'default' ORDER BY id").fetchall()
+        nets = [_parse_network_row(r) for r in rows]
+        for net in nets:
+            cand: list[int] = []
+            if len(payer_roster):
+                targets = set(net["lobs"])
+                for _, r in payer_roster.iterrows():
+                    if not targets or (set(r["lobs"]) & targets):
+                        cand.append(int(float(r["entity_id"])))  # type: ignore[reportArgumentType]
+            overlap = {"entities": 0, "providers_here": 0, "providers_total": 0}
+            net["geo"] = _net_geo(net)
+            if cand:
+                marks = ",".join("?" * len(cand))
+                geo_where, geo_params = _net_geo_where(net["geo"])
+                where = [f"entity_id IN ({marks})", geo_where]
+                params: list = cand + geo_params
+                if net["specialties"]:
+                    where.append(f"specialty IN ({','.join('?' * len(net['specialties']))})")
+                    params += list(net["specialties"])
+                n_providers, n_entities = conn.execute(
+                    f"SELECT COUNT(*), COUNT(DISTINCT entity_id) FROM providers p "
+                    f"WHERE {' AND '.join(where)}", params).fetchone()
+                overlap = {
+                    "entities": int(n_entities),
+                    "providers_here": int(n_providers),
+                    "providers_total": int(float(  # type: ignore[reportArgumentType]
+                        payer_roster[payer_roster["entity_id"].isin(cand)]["providers"].sum())),
+                }
+            net["overlap"] = overlap
+    finally:
+        conn.close()
+    return {"networks": nets}
+
+
+def _save_network(db_path, body: dict) -> tuple[int, str | None]:
+    """Insert (or update when body['id'] present) a network definition.
+
+    Returns (network_id, error).
+    """
+    name = str(body.get("name") or "").strip()
+    states = sorted({str(s).strip().lower() for s in (body.get("states") or []) if str(s).strip()})
+    if not states and body.get("state"):
+        states = [str(body["state"]).strip().lower()]
+    if not name or not states:
+        return 0, "name and state are required"
+    primary = states[0]
+
+    def _county(c: str) -> str:
+        c = str(c).strip().lower()
+        return c if ":" in c else f"{primary}:{c}"
+
+    counties = sorted({_county(c) for c in (body.get("counties") or []) if str(c).strip()})
+    specialties = sorted({str(s).strip() for s in (body.get("specialties") or []) if str(s).strip()})
+    lobs = sorted({str(lob).strip() for lob in (body.get("lobs") or []) if str(lob).strip()})
+    try:
+        suite = float(body.get("suite_weight", 1.0))
+    except (TypeError, ValueError):
+        suite = 1.0
+    weights = body.get("weights") if isinstance(body.get("weights"), dict) else {}
+    mode = str(body.get("radius_mode") or "dataset")
+    radius_mode = mode if mode in ("dataset", "global", "specialty") else "dataset"
+    radius_raw = body.get("radius_mi")
+    radius_mi = None
+    if radius_raw not in (None, ""):
+        try:
+            radius_mi = float(radius_raw)
+        except (TypeError, ValueError):
+            radius_mi = None
+    raw = body.get("radii")
+    radii: dict[str, float] = {}
+    raw_radii = raw if isinstance(raw, dict) else {}
+    for sp, v in raw_radii.items():
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        if f > 0:
+            radii[str(sp)] = f
+    if radius_mode == "specialty" and not radii:
+        radii = dict(URBAN_RADII)
+    if radius_mode == "global" and radius_mi is None:
+        radius_mi = 15.0
+    conn = sqlite3.connect(str(db_path))
+    try:
+        if body.get("id"):
+            conn.execute(
+                "UPDATE networks SET name = ?, state = ?, states = ?, counties = ?, specialties = ?, "
+                "lobs = ?, suite_weight = ?, weights = ?, radius_mode = ?, radius_mi = ?, radii = ? "
+                "WHERE id = ? AND session = 'default'",
+                (name, primary, json.dumps(states), json.dumps(counties), json.dumps(specialties), json.dumps(lobs),
+                 suite, json.dumps(weights), radius_mode, radius_mi, json.dumps(radii), int(body["id"])))
+            nid = int(body["id"])
+        else:
+            cur = conn.execute(
+                "INSERT INTO networks (session, name, state, states, counties, specialties, lobs, "
+                "suite_weight, weights, radius_mode, radius_mi, radii) "
+                "VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (name, primary, json.dumps(states), json.dumps(counties), json.dumps(specialties), json.dumps(lobs),
+                 suite, json.dumps(weights), radius_mode, radius_mi, json.dumps(radii)))
+            nid = int(cur.lastrowid or 0)
+        conn.commit()
+    finally:
+        conn.close()
+    return nid, None
 
 HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -85,6 +269,24 @@ HTML = """<!DOCTYPE html>
   }
   .docs-link { color: #0e7a6f; font-weight: 700; text-decoration: none; }
   .docs-link:hover { text-decoration: underline; }
+  .doc-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .doc-tab { border: 1px solid #cfdcd9; padding: 6px 14px; border-radius: 16px;
+             cursor: pointer; font-size: 13px; background: #f2f7f6; color: #31423f; }
+  .doc-tab.on { background: #0e7a6f; color: #fff; border-color: #0e7a6f; }
+  .doc-fig { border: 1px solid #dfe7e5; border-radius: 10px; padding: 12px 14px;
+             margin-bottom: 14px; background: #fbfdfd; }
+  .doc-fig h3 { margin: 0 0 8px; font-size: 12px; color: #0b5d54;
+                text-transform: uppercase; letter-spacing: 0.06em; }
+  .doc-fig svg { width: 100%; height: auto; display: block; }
+  .hw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .hw-card { border: 1px solid #dfe7e5; border-radius: 10px; padding: 12px 14px; background: #fff; }
+  .hw-card h4 { margin: 0 0 2px; font-size: 14px; }
+  .hw-card .role { font-size: 11.5px; color: #0e7a6f; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+  .hw-card .row { font-size: 12.5px; margin: 3px 0; color: #31423f; }
+  .doc-chip { display: inline-block; background: #eef5f4; border: 1px solid #d5e2df;
+              border-radius: 10px; padding: 2px 9px; font-size: 11.5px; margin: 3px 3px 0 0; }
+  .doc-note { font-size: 12px; color: #5c6b6a; margin-top: 8px; }
+  .doc-body table.payer-table { margin-top: 6px; }
   .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
   .geo-bar { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #e5e5e0;
              border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; }
@@ -177,6 +379,8 @@ HTML = """<!DOCTYPE html>
   .lob-edit { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .lob-pill { border: 1px solid #d5d0c4; background: #faf8f3; color: #8a8577; border-radius: 999px; padding: 2px 9px; font-size: 10.5px; font-weight: 600; cursor: pointer; }
   .lob-pill.on { background: #0e7a6f; border-color: #0e7a6f; color: #fff; }
+  .net-card { border: 1px solid #e5e5e0; border-radius: 10px; padding: 12px 14px; margin: 10px 0; background: #fcfbf8; }
+  .net-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 2px; }
   .lob-new { border: 1px solid #d5d0c4; border-radius: 6px; padding: 3px 7px; font-size: 11px; width: 110px; }
   .muted.in-scope-note { color: #0e7a6f; font-weight: 600; }
   .muted.out-scope-note { color: #c2410c; font-weight: 600; }
@@ -217,7 +421,7 @@ HTML = """<!DOCTYPE html>
       <a class="nav-item" data-view="networks" href="#"><span class="icon">◎</span>Networks</a>
       <a class="nav-item" data-view="optimization" href="#"><span class="icon">⚙</span>Optimization</a>
       <a class="nav-item" data-view="universe" href="#"><span class="icon">⚕</span>Healthcare Universe</a>
-      <a class="nav-item" data-view="docs" href="/docs"><span class="icon">▤</span>Documentation</a>
+      <a class="nav-item" data-view="docs" href="#"><span class="icon">▤</span>Documentation</a>
     </nav>
     <div class="side-foot">Synthetic nationwide demo · 1M-member scale pending Phase 1</div>
   </aside>
@@ -244,34 +448,65 @@ HTML = """<!DOCTYPE html>
   </div><!-- /view[roster] -->
 
   <div class="view" data-view="networks">
-    <p class="view-intro">A network is a derived view over the payer roster — geography × specialties × thresholds × objective × target LOB. The demo scope below is the working example until real network definitions land (one network per geography/service-class).</p>
-  <div class="geo-bar" id="geo-bar">
-    <label for="geo-select">Geography</label>
-    <select id="geo-select"></select>
-    <span class="muted" id="geo-count"></span>
-  </div>
+    <p class="view-intro">A network is a stored definition — name · target LOBs · geography (state, counties) · specialty scope · thresholds · objective · network weight. Build them here; per-network scoring arrives with the engine cache (Phase 2).</p>
 
-  <div class="sel-bar" id="selection-bar">
-    <div class="sel-group sel-counties">
-      <label>Counties <span class="muted" id="sel-counties-hint"></span></label>
-      <div id="sel-counties" class="sel-checkgrid"></div>
+    <div class="panel">
+      <h2 class="panel-title" style="display:flex;align-items:center;gap:10px">Networks
+        <button class="small" id="net-new">+ New network</button></h2>
+      <div id="net-suite-summary" style="margin-bottom:12px"></div>
+      <div id="net-empty" class="muted">No networks yet — create the first one.</div>
+      <div id="net-list"></div>
     </div>
-    <div class="sel-group sel-specialties">
-      <label>Specialties <span class="muted" id="sel-specialties-hint"></span></label>
-      <div id="sel-specialties" class="sel-pills"></div>
-    </div>
-    <div class="sel-group sel-radius">
-      <label>Thresholds</label>
-      <label class="radio-row"><input type="radio" name="sel-radius-mode" value="dataset" checked> Dataset radii</label>
-      <label class="radio-row"><input type="radio" name="sel-radius-mode" value="global"> Global <input type="number" id="sel-radius-miles" min="1" max="100" step="1" value="15"> mi</label>
-    </div>
-    <div class="sel-actions">
-      <button id="sel-apply" class="btn">Apply selection</button>
-      <button id="sel-reset" class="btn ghost">Reset</button>
-    </div>
-  </div>
 
-  <div class="muted" id="sel-status" style="margin: 2px 0 10px; font-size: 11.5px; color: #999;"></div>
+    <div class="panel" id="net-editor-panel" style="display:none">
+      <h2 class="panel-title" id="net-editor-title">New network</h2>
+      <div class="net-form">
+        <div class="sel-group" style="margin-bottom:10px">
+          <label>Name</label>
+          <input type="text" id="net-name" placeholder="e.g. SE Michigan — Commercial" size="34">
+        </div>
+        <div class="sel-group" style="margin-bottom:10px">
+          <label>States <span class="muted">type + Enter to add · click a chip to remove</span></label>
+          <input type="text" id="net-state-input" list="net-state-list" placeholder="add state…" autocomplete="off" size="14">
+          <datalist id="net-state-list"></datalist>
+          <div id="net-state-chips" style="margin-top:5px"></div>
+        </div>
+        <div class="sel-group" style="margin-bottom:10px">
+          <label>Counties <span class="muted">type + Enter to add · click a chip to remove · none selected = all in state</span></label>
+          <input type="text" id="net-county-input" list="net-county-list" placeholder="add county…" autocomplete="off" size="22">
+          <datalist id="net-county-list"></datalist>
+          <div id="net-county-chips" style="margin-top:5px"></div>
+        </div>
+        <div class="sel-group" style="margin-bottom:10px">
+          <label>Specialties <span class="muted">none selected = all</span></label>
+          <div id="net-specialties" class="sel-pills"></div>
+        </div>
+        <div class="sel-group" style="margin-bottom:10px">
+          <label>Target LOBs <span class="muted">none selected = all LOBs</span></label>
+          <div id="net-lobs" class="sel-pills"></div>
+        </div>
+        <div class="sel-group" style="margin-bottom:10px">
+          <label>Thresholds</label>
+          <label class="radio-row"><input type="radio" name="net-radius-mode" value="dataset" checked> Dataset radii — CMS benchmarks per county tier × specialty</label>
+          <label class="radio-row"><input type="radio" name="net-radius-mode" value="specialty"> Per specialty — one radius per specialty, uniform across the network</label>
+          <div id="net-radii-grid" style="display:none;margin:4px 0 2px 18px"></div>
+          <label class="radio-row"><input type="radio" name="net-radius-mode" value="global"> Global — one radius for every specialty, everywhere in the network
+            <input type="number" id="net-radius-miles" min="1" max="100" step="1" value="15"> mi</label>
+        </div>
+        <div class="sel-group" style="margin-bottom:10px">
+          <label>Objective — adequacy + access weights must sum to 1 <span class="muted">(stored, not yet scored)</span></label>
+          <div id="net-weights"></div>
+        </div>
+        <div class="sel-group" style="margin-bottom:10px">
+          <label>Network weight <span class="muted" title="How much this network counts in the objective across all your networks — its share of the collective optimization once the roster optimizer scores the whole suite together (Phase 3). Higher weight = more influence; equal weights = all networks matter equally.">ℹ relative importance in the all-networks objective (used by the collective optimizer)</span></label>
+          <input type="number" id="net-suite-weight" min="0" max="10" step="0.1" value="1" size="4">
+        </div>
+        <div class="sel-actions" style="margin-top:12px">
+          <button id="net-save" class="btn">Save network</button>
+          <button id="net-cancel" class="btn ghost">Cancel</button>
+        </div>
+      </div>
+    </div>
 
   </div><!-- /view[networks] -->
 
@@ -380,20 +615,26 @@ HTML = """<!DOCTYPE html>
     </div>
   </div><!-- /view[universe] -->
 
+  <div class="view" data-view="docs">
+    <div class="doc-tabs" id="doc-tabs"></div>
+    <div id="doc-body" style="margin-top:14px"></div>
+  </div><!-- /view[docs] -->
+
   </main><!-- /main -->
 
 <script>
-const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null };
+const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, urban_radii: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null, networks: [] };
 let lobEdit = null;  // { entity, lobs } — inline LOB editor on the Roster page
 function pct(x) { return Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-const VIEW_TITLES = { roster: 'Roster', networks: 'Networks', optimization: 'Optimization', universe: 'Healthcare Universe' };
+const VIEW_TITLES = { roster: 'Roster', networks: 'Networks', optimization: 'Optimization', universe: 'Healthcare Universe', docs: 'Documentation' };
 const VIEW_SUBS = {
   roster: 'Payer-level master roster · contracted entities × LOBs',
   networks: 'Network definitions — geography × specialties × thresholds × objective',
   optimization: 'Objectives + roster + plan',
   universe: 'The full available universe — every entity the payer could contract from',
+  docs: 'How this system is built — diagrams first',
 };
 
 function showView(name) {
@@ -411,11 +652,219 @@ function showView(name) {
 
 document.querySelectorAll('.sidebar .nav-item').forEach(el => {
   el.addEventListener('click', (e) => {
-    if (el.dataset.view === 'docs') return;   // real link to /docs
     e.preventDefault();
     showView(el.dataset.view);
   });
 });
+
+// ---- Documentation sub-tabs -------------------------------------------------
+// To add a section: append one entry to DOC_TABS and write its render fn.
+const DOC_TABS = [
+  { id: 'hardware',  label: 'Hardware Stack',  render: renderDocHardware },
+  { id: 'datalayer', label: 'Data Layer',      render: renderDocDataLayer },
+  { id: 'plans',     label: 'Plans & Audits',  render: renderDocPlans },
+];
+let docTab = 'hardware';
+
+function renderDocs() {
+  const bar = document.getElementById('doc-tabs');
+  const body = document.getElementById('doc-body');
+  if (!bar || !body) return;
+  bar.innerHTML = '';
+  for (const t of DOC_TABS) {
+    const b = document.createElement('div');
+    b.className = 'doc-tab' + (t.id === docTab ? ' on' : '');
+    b.textContent = t.label;
+    b.addEventListener('click', () => { docTab = t.id; renderDocs(); });
+    bar.appendChild(b);
+  }
+  body.innerHTML = (DOC_TABS.find(t => t.id === docTab) || DOC_TABS[0]).render();
+}
+renderDocs();
+
+function fig(title, svg) { return `<div class="doc-fig"><h3>${title}</h3>${svg}</div>`; }
+function svgText(x, y, s, attrs) {
+  return `<text x="${x}" y="${y}" ${attrs ? `style="${attrs}"` : ''}>${s}</text>`;
+}
+function svgCard(x, y, w, h, stroke) {
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="#fff" stroke="${stroke || '#c3d2ce'}" stroke-width="1.4"/>`;
+}
+function svgArrow(x1, y1, x2, y2, dashed) {
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#0e7a6f" stroke-width="1.6" ${dashed ? 'stroke-dasharray="5 4"' : ''} marker-end="url(#docArrow)"/>`;
+}
+const SVG_DEFS = `<defs><marker id="docArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0e7a6f"/></marker></defs>`;
+const T_TITLE = 'font-size:14px;font-weight:700;fill:#0b5d54';
+const T_SUB = 'font-size:11.5px;fill:#5c6b6a';
+const T_BODY = 'font-size:11.5px;fill:#31423f';
+const T_LBL = 'font-size:10.5px;fill:#0e7a6f;font-weight:600';
+
+function renderDocHardware() {
+  const svg = `<svg viewBox="0 0 960 400" role="img" aria-label="hardware topology">${SVG_DEFS}
+    ${svgCard(40, 268, 230, 100)}
+    ${svgText(58, 292, 'Clients', T_TITLE)}
+    ${svgText(58, 310, 'iPad · laptop · office workstation', T_SUB)}
+    ${svgText(58, 330, 'browser over LAN / Tailscale', T_BODY)}
+    ${svgCard(330, 120, 300, 160, '#0e7a6f')}
+    ${svgText(348, 144, 'App host — MacBook Pro 15" (2017)', T_TITLE)}
+    ${svgText(348, 162, 'macOS 15.8.1 · Intel x86_64', T_SUB)}
+    ${svgText(348, 184, 'i7-8750H · 6C/12T @ 2.20 GHz', T_BODY)}
+    ${svgText(348, 202, '16 GB DDR4-2400 · SSD 250 GB', T_BODY)}
+    ${svgText(348, 220, 'Radeon Pro 555X 4 GB + UHD 630', T_BODY)}
+    ${svgText(348, 246, 'web app :8797 · native C++ engine · SQLite 242 MB', T_BODY)}
+    ${svgCard(690, 40, 240, 120)}
+    ${svgText(706, 64, 'Office PC — "5090 box"', T_TITLE)}
+    ${svgText(706, 82, 'Windows · Ryzen 7 9800X3D', T_SUB)}
+    ${svgText(706, 102, 'RTX 5090 32 GB · 64 GB DDR5-6000', T_BODY)}
+    ${svgText(706, 124, 'Strata model server :8080 (dev assistant)', T_BODY)}
+    ${svgCard(690, 250, 240, 120)}
+    ${svgText(706, 274, 'Basement PC — GPU R&amp;D', T_TITLE)}
+    ${svgText(706, 292, 'Windows · Ryzen 7 9800X3D', T_SUB)}
+    ${svgText(706, 312, 'RTX 4080 Super 16 GB (sm_89)', T_BODY)}
+    ${svgText(706, 334, 'CUDA engine bring-up + benches (gpu/)', T_BODY)}
+    ${svgArrow(270, 296, 330, 250)}
+    ${svgText(120, 240, 'LAN 10.0.0.228:8797', T_LBL)}
+    ${svgText(120, 254, 'Tailscale 100.118.212.127:8797', T_LBL)}
+    ${svgArrow(630, 165, 690, 110)}
+    ${svgText(588, 128, 'model API :8080', T_LBL)}
+    <path d="M450,280 C560,340 640,330 690,305" fill="none" stroke="#0e7a6f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#docArrow)"/>
+    ${svgText(478, 330, 'git → CUDA builds / ncu benches (sm_89)', T_LBL)}
+    ${svgText(40, 386, 'LAN 10.0.0.0/24 (app .228 · model server .227) · Tailscale mesh for off-network devices', T_SUB)}
+  </svg>`;
+  const cards = `<div class="hw-grid">
+    <div class="hw-card"><div class="role">App host · everything the user touches</div><h4>MacBook Pro 15" (2017)</h4>
+      <div class="row">macOS 15.8.1 · Intel Core i7-8750H (6C/12T @ 2.20 GHz)</div>
+      <div class="row">16 GB DDR4-2400 · 250 GB SSD · Radeon Pro 555X 4 GB + Intel UHD 630</div>
+      <div><span class="doc-chip">web UI :8797</span><span class="doc-chip">native engine (C++/ctypes)</span><span class="doc-chip">roster_real.db 242 MB</span></div></div>
+    <div class="hw-card"><div class="role">Dev assistant · model inference</div><h4>Office PC — "5090 box"</h4>
+      <div class="row">Windows · AMD Ryzen 7 9800X3D (8C/16T)</div>
+      <div class="row">GeForce RTX 5090 32 GB · 64 GB DDR5-6000</div>
+      <div><span class="doc-chip">Strata engine :8080</span><span class="doc-chip">LAN 10.0.0.227</span></div></div>
+    <div class="hw-card"><div class="role">GPU R&D target · Phase 0+</div><h4>Basement PC</h4>
+      <div class="row">Windows · AMD Ryzen 7 9800X3D (8C/16T)</div>
+      <div class="row">GeForce RTX 4080 Super 16 GB — all CUDA builds pinned to -arch=sm_89</div>
+      <div><span class="doc-chip">gpu/ + engine/phase1</span><span class="doc-chip">nsys / ncu benches</span></div></div>
+  </div>
+  <div class="doc-note">The optimizer itself is CPU bitset scoring (native C++ via ctypes) — the GPU machines are the R&amp;D track for the next engine generation, not a runtime dependency of this app.</div>`;
+  return fig('System topology — where everything runs', svg) + cards;
+}
+
+function renderDocDataLayer() {
+  const pipe = `<svg viewBox="0 0 960 300" role="img" aria-label="data pipeline">${SVG_DEFS}
+    ${svgCard(30, 20, 250, 250)}
+    ${svgText(46, 44, 'Sources — pinned', T_TITLE)}
+    ${svgText(46, 66, 'CMS NPD (national provider):', T_BODY)}
+    ${svgText(56, 84, '01-Organization.ndjson.zst · 287 MB', T_BODY)}
+    ${svgText(56, 101, '02-Location.ndjson.zst · 194 MB', T_BODY)}
+    ${svgText(56, 118, '06-Practitioner.ndjson.zst · 849 MB', T_BODY)}
+    ${svgText(56, 135, '07-PractitionerRole.ndjson.zst · 901 MB', T_BODY)}
+    ${svgText(46, 158, 'SHA256SUMS-pinned in data/sources/', T_SUB)}
+    ${svgText(46, 182, 'CMS QHP population sample (SQLite)', T_BODY)}
+    ${svgText(46, 199, '(ZIP centroids + county crosswalk)', T_SUB)}
+    ${svgText(46, 223, 'NUCC taxonomy → 8 benchmark families', T_BODY)}
+    ${svgText(46, 240, '(validated code→label, not requirements col)', T_SUB)}
+    ${svgArrow(280, 145, 350, 145)}
+    ${svgCard(350, 55, 250, 190, '#0e7a6f')}
+    ${svgText(366, 79, 'tools/build_real_database.py', T_TITLE)}
+    ${svgText(366, 100, 'streaming ingest → staging tables', T_BODY)}
+    ${svgText(366, 118, 'NUCC codes → 8 specialties', T_BODY)}
+    ${svgText(366, 136, 'coords: role site, else ZIP centroid', T_BODY)}
+    ${svgText(366, 154, 'entity = org name, else solo practitioner', T_BODY)}
+    ${svgText(366, 172, 'cells = member county × specialty,', T_BODY)}
+    ${svgText(366, 190, 'radius by county tier (urban/sub/rural)', T_BODY)}
+    ${svgText(366, 214, 'fingerprint = SHA256 of source set', T_SUB)}
+    ${svgArrow(600, 145, 670, 145)}
+    ${svgCard(670, 30, 260, 240)}
+    ${svgText(686, 54, 'data/roster_real.db', T_TITLE)}
+    ${svgText(686, 72, 'schema v6 · 242 MB', T_SUB)}
+    ${svgText(686, 96, 'entities     264,731', T_BODY)}
+    ${svgText(686, 113, 'providers    837,621', T_BODY)}
+    ${svgText(686, 130, 'members    2,166,060', T_BODY)}
+    ${svgText(686, 147, 'cells         25,136', T_BODY)}
+    ${svgText(686, 164, 'weights · roster · networks', T_BODY)}
+    ${svgText(686, 181, 'runs · build_info', T_BODY)}
+    ${svgText(686, 206, 'built 2026-11-30', T_SUB)}
+    ${svgText(686, 223, 'fingerprint 970c6aa1…', T_SUB)}
+    ${svgText(686, 248, 'app reads it directly (SQLite)', T_SUB)}
+  </svg>`;
+  const er = `<svg viewBox="0 0 960 480" role="img" aria-label="schema diagram">${SVG_DEFS}
+    ${svgCard(30, 30, 230, 130, '#0e7a6f')}
+    ${svgText(46, 52, 'entities  · 264,731', T_TITLE)}
+    ${svgText(46, 72, 'id PK · name UNIQUE', T_BODY)}
+    ${svgText(46, 89, 'lobs JSON · kind org|solo', T_BODY)}
+    ${svgText(46, 106, 'npi_org (org rows)', T_BODY)}
+    ${svgText(46, 128, '107,295 org · 157,436 solo', T_SUB)}
+    ${svgArrow(260, 95, 340, 95)}
+    ${svgText(272, 86, '1 : N', T_LBL)}
+    ${svgCard(340, 20, 270, 190, '#0e7a6f')}
+    ${svgText(356, 42, 'providers  · 837,621', T_TITLE)}
+    ${svgText(356, 62, 'id PK · entity_id FK → entities', T_BODY)}
+    ${svgText(356, 79, 'specialty (8 benchmark families)', T_BODY)}
+    ${svgText(356, 96, 'state · county · lat · lon', T_BODY)}
+    ${svgText(356, 113, 'effectiveness · efficiency', T_BODY)}
+    ${svgText(356, 130, 'npi (practitioner)', T_BODY)}
+    ${svgText(356, 147, 'location_confidence:', T_BODY)}
+    ${svgText(356, 164, 'site 671,645 · zip_centroid rest', T_SUB)}
+    ${svgText(356, 186, 'the searchable universe', T_SUB)}
+    ${svgCard(30, 210, 230, 100)}
+    ${svgText(46, 232, 'roster', T_TITLE)}
+    ${svgText(46, 252, 'entity_id FK · session PK', T_BODY)}
+    ${svgText(46, 269, 'role (member)', T_BODY)}
+    ${svgText(46, 291, 'payer contracted set (session default)', T_SUB)}
+    ${svgArrow(145, 210, 145, 160)}
+    ${svgText(152, 190, 'N : 1', T_LBL)}
+    ${svgCard(670, 20, 260, 240, '#0e7a6f')}
+    ${svgText(686, 42, 'networks  · stored defs', T_TITLE)}
+    ${svgText(686, 62, 'id · name · session', T_BODY)}
+    ${svgText(686, 79, 'state + states JSON (v5)', T_BODY)}
+    ${svgText(686, 96, 'counties JSON (state:county)', T_BODY)}
+    ${svgText(686, 113, 'specialties · lobs JSON', T_BODY)}
+    ${svgText(686, 130, 'suite_weight (network weight)', T_BODY)}
+    ${svgText(686, 147, 'weights JSON (adequacy/access)', T_BODY)}
+    ${svgText(686, 164, 'radius_mode dataset|global|specialty', T_BODY)}
+    ${svgText(686, 181, 'radius_mi · radii JSON (v6)', T_BODY)}
+    ${svgText(686, 204, 'definition only — scored in Phase 2', T_SUB)}
+    ${svgText(686, 224, 'geography: [] = whole state(s)', T_SUB)}
+    ${svgCard(340, 260, 270, 110)}
+    ${svgText(356, 282, 'members  · 2,166,060', T_TITLE)}
+    ${svgText(356, 302, 'id · state · county · lat · lon', T_BODY)}
+    ${svgText(356, 324, 'QHP sample · 51 states · 3,142 counties', T_SUB)}
+    ${svgCard(670, 300, 260, 120)}
+    ${svgText(686, 322, 'cells  · 25,136', T_TITLE)}
+    ${svgText(686, 342, 'state+county+specialty PK', T_BODY)}
+    ${svgText(686, 359, 'radius_mi (dataset tier)', T_BODY)}
+    ${svgText(686, 382, 'coverage thresholds per geography', T_SUB)}
+    <line x1="610" y1="310" x2="670" y2="330" stroke="#0e7a6f" stroke-width="1.4" stroke-dasharray="5 4"/>
+    <line x1="610" y1="300" x2="670" y2="345" stroke="#0e7a6f" stroke-width="1.4" stroke-dasharray="5 4"/>
+    ${svgCard(30, 360, 230, 100)}
+    ${svgText(46, 382, 'meta tables', T_TITLE)}
+    ${svgText(46, 402, 'weights (metric → value)', T_BODY)}
+    ${svgText(46, 419, 'runs (optimize history)', T_BODY)}
+    ${svgText(46, 436, 'build_info (fingerprint…)', T_BODY)}
+    ${svgText(340, 430, 'v5 + v6 columns were added in place with idempotent ALTER TABLE migrations at app startup.', T_SUB)}
+    ${svgText(340, 448, 'Engine bitsets: per entity × (county, specialty) — built once, scored by OR + popcount.', T_SUB)}
+  </svg>`;
+  const sources = `<div class="doc-fig"><h3>Sources</h3>
+    <table class="payer-table"><thead><tr><th>Source</th><th>Size</th><th>Role</th></tr></thead><tbody>
+      <tr><td>CMS NPD 01-Organization</td><td>287 MB</td><td>org names, org NPI — entity identity</td></tr>
+      <tr><td>CMS NPD 02-Location</td><td>194 MB</td><td>practice locations (coords when present)</td></tr>
+      <tr><td>CMS NPD 06-Practitioner</td><td>849 MB</td><td>people + NUCC taxonomy → 8 specialties</td></tr>
+      <tr><td>CMS NPD 07-PractitionerRole</td><td>901 MB</td><td>practitioner → org + location wiring</td></tr>
+      <tr><td>CMS QHP population sample</td><td>SQLite attach</td><td>2.17 M members · ZIP centroids · county crosswalk</td></tr>
+      <tr><td>SHA256SUMS</td><td>pinned</td><td>exact source-file fingerprints → DB fingerprint</td></tr>
+    </tbody></table>
+    <div class="doc-note">Specialty mapping: every practitioner's NUCC qualification codes are regex-matched against the 8 benchmark families (most-specific family wins); practitioners with no match are excluded. The mapping was validated against NPD's own code→display labels — a third-party "requirements" taxonomy column was found to be wrong and is not used.</div>
+  </div>`;
+  return fig('Ingest pipeline — sources to the single SQLite store', pipe)
+       + fig('Schema v6 — the nine tables the app knows', er)
+       + sources;
+}
+
+function renderDocPlans() {
+  return `<div class="doc-fig" style="padding:0;overflow:hidden">
+    <iframe src="/docs" style="width:100%;height:75vh;border:0" title="Plans & audits"></iframe>
+  </div>
+  <div class="doc-note">PLAN.md · AUDIT.md · data-layer assessment · network report — the working markdown documents, served read-only.</div>`;
+}
 
 async function api(path, body) {
   const res = await fetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : '{}' });
@@ -432,8 +881,8 @@ function render() {
   const cards = document.getElementById('cards');
   cards.innerHTML = '';
   const entries = [['Objective', pct(state.score), 'weighted score'],
-                   ['Access', pct(state.access), 'mean coverage across cells'],
-                   ['Distance', pct(state.distance), 'mean county distance'],
+                   ['Adequacy', pct(state.access), 'members within threshold distance'],
+                   ['Access', pct(state.distance), 'travel-distance score'],
                    ['Roster', state.roster ? state.roster.length : 0, `${state.aside ? state.aside.length : 0} set aside · ${state.providers || 0} providers`]];
   for (const [n, v, l] of entries) {
     const c = document.createElement('div');
@@ -455,7 +904,7 @@ function render() {
 }
 
 function renderPayerRoster() {
-  const rollup = state.payer_rollup || { entities: 0, providers: 0, counties: [], specialties: [], lobs: [], in_scope: 0 };
+  const rollup = state.payer_rollup || { entities: 0, providers: 0, lob_counts: {}, networks: {} };
   const rows = state.payer_roster || [];
 
   const count = document.getElementById('payer-count');
@@ -464,23 +913,29 @@ function renderPayerRoster() {
   const rollupEl = document.getElementById('payer-rollup');
   if (rollupEl) {
     rollupEl.innerHTML = '';
+    const nets = rollup.networks || { networks: 0, counties: 0, members: 0, county_sample: [] };
+    const tc = c => c.charAt(0).toUpperCase() + c.slice(1);
+    const netLabel = nets.networks
+      ? `served by ${nets.networks} network${nets.networks > 1 ? 's' : ''}` +
+        ((nets.county_sample || []).length
+          ? ` — ${nets.county_sample.map(tc).join(' · ')}${nets.counties > nets.county_sample.length ? ' · …' : ''}`
+          : '')
+      : 'no networks defined yet';
     const entries = [['Entities', rows.length, 'contracted'],
                      ['Providers', rollup.providers || 0, 'contracted — all geographies'],
-                     ['Counties', (rollup.counties || []).length, (rollup.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · ')],
-                     ['Specialties', (rollup.specialties || []).length, (rollup.specialties || []).join(' · ')]];
+                     ['Counties', nets.counties || 0, netLabel],
+                     ['Members', (nets.members || 0).toLocaleString(), 'distinct — served by networks']];
     for (const [n, v, l] of entries) {
       const c = document.createElement('div');
       c.className = 'card';
       c.innerHTML = `<div class="n">${v}</div><div class="l">${n} — ${esc(l)}</div>`;
       rollupEl.appendChild(c);
     }
-    const lobs = (rollup.lobs || []);
-    if (lobs.length) {
-      const c = document.createElement('div');
-      c.className = 'card';
-      c.innerHTML = `<div class="n">${lobs.length}</div><div class="l">LOB${lobs.length > 1 ? 's' : ''} — ${lobs.map(esc).join(' · ')}</div>`;
-      rollupEl.appendChild(c);
-    }
+    const lc = Object.entries(rollup.lob_counts || {});
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML = `<div class="n">${rows.length}</div><div class="l">Entities by LOB — ${lc.length ? lc.map(([k, v]) => `${esc(k)} ${v}`).join(' · ') : 'no LOB tags'}</div>`;
+    rollupEl.appendChild(c);
   }
 
   const table = document.getElementById('payer-table');
@@ -498,8 +953,8 @@ function renderPayerRoster() {
       <td><strong>${esc(r.entity)}</strong>${inView ? ' <span class="muted">· in live roster</span>' : ''}</td>
       <td>${lobCell}</td>
       <td>${r.providers_in_scope}<span class="muted"> of ${r.providers}</span></td>
-      <td>${esc((r.specialties || []).join(' · '))}</td>
-      <td>${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}</td>
+      <td title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length}</td>
+      <td title="${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}">${(r.counties || []).length}</td>
       <td class="row-actions"><button class="small ghost rm-btn" data-e="${esc(r.entity)}" title="Un-contract from the payer roster">Remove</button></td>`;
     if (editing) wireLobEditor(tr, r);
     else {
@@ -587,8 +1042,6 @@ function renderUniverse() {
     rollupEl.innerHTML = '';
     const entries = [['Entities', (rollup.entities || 0).toLocaleString(), 'nationwide — all geographies'],
                      ['Providers', (rollup.providers || 0).toLocaleString(), 'nationwide — all geographies'],
-                     ['Members', (rollup.members || 0).toLocaleString(), 'in current scope'],
-                     ['Counties', (rollup.counties || []).length, (rollup.counties || []).slice(0, 6).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · ') + ((rollup.counties || []).length > 6 ? ' · …' : '')],
                      ['Specialties', (rollup.specialties || []).length, (rollup.specialties || []).join(' · ')]];
     for (const [n, v, l] of entries) {
       const c = document.createElement('div');
@@ -849,137 +1302,6 @@ function renderPool() {
   }
 }
 
-function renderSelection() {
-  const sel = state.selection || {counties: null, specialties: null, radius_miles: null};
-  const counties = state.selection_counties || [];
-  const specialties = state.selection_specialties || [];
-  const checkedCounties = sel.counties ? new Set(sel.counties) : new Set(counties.map(c => c.county));
-  const checkedSpecialties = sel.specialties ? new Set(sel.specialties) : new Set(specialties);
-
-  const countiesHost = document.getElementById('sel-counties');
-  countiesHost.innerHTML = counties.map(c => `
-    <label class="sel-check">
-      <input type="checkbox" name="sel-county" value="${esc(c.county)}" ${checkedCounties.has(c.county) ? 'checked' : ''}>
-      <span>${esc(c.county)}</span><span class="muted">${c.members.toLocaleString()}</span>
-    </label>`).join('');
-  document.getElementById('sel-counties-hint').textContent =
-    `${checkedCounties.size}/${counties.length}`;
-
-  const specHost = document.getElementById('sel-specialties');
-  specHost.innerHTML = specialties.map(s => `
-    <label class="sel-pill ${checkedSpecialties.has(s) ? 'on' : ''}">
-      <input type="checkbox" name="sel-specialty" value="${esc(s)}" ${checkedSpecialties.has(s) ? 'checked' : ''}>
-      ${esc(s)}
-    </label>`).join('');
-  document.getElementById('sel-specialties-hint').textContent =
-    `${checkedSpecialties.size}/${specialties.length}`;
-
-  const globalOn = sel.radius_miles != null;
-  const mode = globalOn ? 'global' : 'dataset';
-  document.querySelectorAll('input[name="sel-radius-mode"]').forEach(r => { r.checked = r.value === mode; });
-  const radiusInput = document.getElementById('sel-radius-miles');
-  radiusInput.value = globalOn ? sel.radius_miles : 15;
-  radiusInput.disabled = !globalOn;
-
-  // keep pill styling in sync on change
-  specHost.querySelectorAll('input[type=checkbox]').forEach(cb => {
-    cb.addEventListener('change', () => {
-      cb.closest('.sel-pill').classList.toggle('on', cb.checked);
-      const n = [...specHost.querySelectorAll('input[type=checkbox]:checked')].length;
-      document.getElementById('sel-specialties-hint').textContent = `${n}/${specialties.length}`;
-    });
-  });
-  countiesHost.querySelectorAll('input[type=checkbox]').forEach(cb => {
-    cb.addEventListener('change', () => {
-      const n = [...countiesHost.querySelectorAll('input[type=checkbox]:checked')].length;
-      document.getElementById('sel-counties-hint').textContent = `${n}/${counties.length}`;
-    });
-  });
-}
-
-async function applySelection() {
-  const btn = document.getElementById('sel-apply');
-  btn.disabled = true;
-  const logLine = document.getElementById('sel-status');
-  if (logLine) logLine.textContent = 'rebuilding engine…';
-  const counties = [...document.querySelectorAll('#sel-counties input[type=checkbox]:checked')].map(i => i.value);
-  const specialties = [...document.querySelectorAll('#sel-specialties input[type=checkbox]:checked')].map(i => i.value);
-  const radiusRadio = document.querySelector('input[name="sel-radius-mode"]:checked').value;
-  const radius = radiusRadio === 'global'
-    ? parseFloat(document.getElementById('sel-radius-miles').value)
-    : null;
-  const allCounties = (state.selection_counties || []).length;
-  const allSpecialties = (state.selection_specialties || []).length;
-  const body = {
-    counties: counties.length === allCounties ? null : counties,
-    specialties: specialties.length === allSpecialties ? null : specialties,
-    radius: radius,
-  };
-  try {
-    const data = await api('/api/set_selection', body);
-    if (data.error) {
-      state.log = data.error;
-      btn.disabled = false;
-      if (logLine) logLine.textContent = data.error;
-      return;
-    }
-    state.selection = data.selection || state.selection;
-    state.selection_counties = data.selection_counties || state.selection_counties;
-    state.selection_specialties = data.selection_specialties || state.selection_specialties;
-    state.score = data.score; state.access = data.access; state.distance = data.distance;
-    state.access_weight = data.access_weight; state.distance_weight = data.distance_weight;
-    state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
-    state.providers = data.providers || 0; state.rows = data.rows || [];
-    state.payer_roster = data.payer_roster || []; state.payer_rollup = data.payer_rollup || null;
-    state.universe_rollup = data.universe_rollup || state.universe_rollup;
-    state.universe_offset = 0; state.universe_q = ''; state.universe_state = ''; state.universe_specialty = ''; state.universe_county = '';
-    state.plan = null;
-    state.log = data.log || state.log;
-    render();
-  } catch (err) {
-    state.log = String(err);
-  } finally {
-    btn.disabled = false;
-    if (logLine) logLine.textContent = '';
-  }
-}
-
-document.getElementById('sel-apply').addEventListener('click', applySelection);
-document.getElementById('sel-reset').addEventListener('click', async () => {
-  const btn = document.getElementById('sel-apply');
-  btn.disabled = true;
-  try {
-    const data = await api('/api/set_selection', { counties: null, specialties: null, radius: null });
-    if (data.error) { state.log = data.error; return; }
-    state.selection = data.selection || null;
-    state.selection_counties = data.selection_counties || state.selection_counties;
-    state.selection_specialties = data.selection_specialties || state.selection_specialties;
-    state.score = data.score; state.access = data.access; state.distance = data.distance;
-    state.access_weight = data.access_weight; state.distance_weight = data.distance_weight;
-    state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
-    state.providers = data.providers || 0; state.rows = data.rows || [];
-    state.payer_roster = data.payer_roster || []; state.payer_rollup = data.payer_rollup || null;
-    state.universe_rollup = data.universe_rollup || state.universe_rollup;
-    state.universe_offset = 0; state.universe_q = ''; state.universe_state = ''; state.universe_specialty = ''; state.universe_county = '';
-    state.plan = null;
-    state.log = data.log || state.log;
-    render();
-  } catch (err) {
-    state.log = String(err);
-  } finally {
-    btn.disabled = false;
-  }
-});
-document.querySelectorAll('input[name="sel-radius-mode"]').forEach(r => {
-  r.addEventListener('change', () => {
-    const globalOn = document.querySelector('input[name="sel-radius-mode"]:checked').value === 'global';
-    document.getElementById('sel-radius-miles').disabled = !globalOn;
-  });
-});
-document.getElementById('sel-radius-miles').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') applySelection();
-});
-
 async function refresh() {
   const res = await fetch('/api/state');
   applyState(await res.json());
@@ -991,14 +1313,13 @@ function applyState(data) {
   state.selection = data.selection || null;
   state.selection_counties = data.selection_counties || [];
   state.selection_specialties = data.selection_specialties || [];
-  renderGeography();
-  renderSelection();
   state.score = data.score;
   state.access = data.access;
   state.distance = data.distance;
   state.access_weight = data.access_weight;
   state.distance_weight = data.distance_weight;
   state.weights = data.weights || {};
+  state.urban_radii = data.urban_radii || state.urban_radii;
   state.roster = data.roster;
   state.aside = data.aside;
   state.providers = data.providers;
@@ -1040,7 +1361,7 @@ function renderObjectivePanel() {
   const d = state.distance_weight || 0;
   const dOn = d > 0;
   html += `<div class="obj-row ${dOn ? '' : 'off'}" data-key="distance">
-    <span class="obj-label"><input type="checkbox" id="obj-dist-toggle" ${dOn ? 'checked' : ''}> Distance</span>
+    <span class="obj-label"><input type="checkbox" id="obj-dist-toggle" ${dOn ? 'checked' : ''}> Access (travel distance)</span>
     <input type="range" id="obj-dist-slider" min="0" max="${maxFor('distance').toFixed(2)}" step="0.05" value="${d}">
     <span class="obj-val" id="obj-dist-val">${Math.round(d * 100)}%</span>
   </div>`;
@@ -1055,7 +1376,7 @@ function renderObjectivePanel() {
     </div>`;
   }
   html += `<div class="obj-row readonly" data-key="access">
-    <span class="obj-label">Access <span class="muted">— remainder</span></span>
+    <span class="obj-label">Adequacy <span class="muted">— remainder</span></span>
     <span class="obj-val" id="obj-access-val">${Math.round(objRemainder() * 100)}%</span>
   </div>`;
   host.innerHTML = html;
@@ -1078,7 +1399,7 @@ function renderObjectivePanel() {
     slider.addEventListener('change', () => applyObjective(col, parseFloat(slider.value) || 0));
   }
 
-  total.innerHTML = `non-access weights <b>${Math.round(objTotal() * 100)}%</b> · access remainder <b>${Math.round(objRemainder() * 100)}%</b> · instant re-score · re-optimize stays explicit above`;
+  total.innerHTML = `non-adequacy weights <b>${Math.round(objTotal() * 100)}%</b> · adequacy remainder <b>${Math.round(objRemainder() * 100)}%</b> · instant re-score · re-optimize stays explicit above`;
 }
 
 async function applyObjective(key, newVal) {
@@ -1180,55 +1501,6 @@ document.getElementById('unaside-btn').addEventListener('click', async () => {
   schedulePlan();
 });
 
-function renderGeography() {
-  const sel = document.getElementById('geo-select');
-  const count = document.getElementById('geo-count');
-  const scopes = state.scopes || [];
-  sel.innerHTML = '';
-  for (const sc of scopes) {
-    const opt = document.createElement('option');
-    opt.value = sc.id;
-    opt.textContent = sc.id === (state.scope && state.scope.id) ? `${sc.label} · current` : sc.label;
-    opt.disabled = !sc.enabled;
-    opt.title = sc.description;
-    sel.appendChild(opt);
-  }
-  if (state.scope && state.scope.id) sel.value = state.scope.id;
-  if (count) count.textContent = state.scope && state.scope.label ? state.scope.label : '';
-}
-
-document.getElementById('geo-select').addEventListener('change', async (e) => {
-  const sel = e.target;
-  const scopeId = sel.value;
-  if (!scopeId || scopeId === (state.scope && state.scope.id)) { sel.value = state.scope ? state.scope.id : ''; return; }
-  const sc = (state.scopes || []).find(s => s.id === scopeId);
-  if (sc && !sc.enabled) { sel.value = state.scope.id; return; }
-  sel.disabled = true;
-  const logLine = document.getElementById('geo-count');
-  if (logLine) logLine.textContent = 'rebuilding engine…';
-  try {
-    const data = await api('/api/set_geography', { scope: scopeId });
-    if (data.error) {
-      state.log = data.error;
-    }
-    state.scope = data.scope;
-    state.scopes = data.scopes || state.scopes;
-    state.score = data.score; state.access = data.access; state.distance = data.distance;
-    state.access_weight = data.access_weight; state.distance_weight = data.distance_weight;
-    state.weights = data.weights || {}; state.roster = data.roster || []; state.aside = data.aside || [];
-    state.providers = data.providers || 0; state.rows = data.rows || [];
-    state.payer_roster = data.payer_roster || []; state.payer_rollup = data.payer_rollup || null;
-    state.universe_rollup = data.universe_rollup || state.universe_rollup;
-    state.universe_offset = 0; state.universe_q = ''; state.universe_state = ''; state.universe_specialty = ''; state.universe_county = '';
-    state.plan = null;
-    state.log = data.log || state.log;
-    render();
-  } finally {
-    sel.disabled = false;
-    sel.value = state.scope ? state.scope.id : '';
-  }
-});
-
 document.getElementById('uni-apply').addEventListener('click', () => {
   state.universe_q = (document.getElementById('uni-q').value || '').trim();
   state.universe_state = document.getElementById('uni-state').value;
@@ -1259,7 +1531,305 @@ document.getElementById('uni-next').addEventListener('click', () => {
   if (n < (state.universe_total || 0)) { state.universe_offset = n; fetchUniverse(false); }
 });
 
+// ── networks (stored definitions; scoring per-network arrives with Phase 2) ──
+let netEdit = null;  // form draft while creating/editing
+
+async function fetchNetworks() {
+  const res = await fetch('/api/networks');
+  const data = await res.json();
+  state.networks = data.networks || [];
+  renderNetworks();
+}
+
+function netCountyLabel(c, multi) {
+  const i = String(c).indexOf(':');
+  if (i < 0) return String(c);
+  const st = c.slice(0, i), name = c.slice(i + 1);
+  return multi ? `${name} (${st})` : name;
+}
+
+function renderNetworks() {
+  const list = document.getElementById('net-list');
+  const empty = document.getElementById('net-empty');
+  const summary = document.getElementById('net-suite-summary');
+  if (!list) return;
+  list.innerHTML = '';
+  const nets = state.networks || [];
+  if (empty) empty.style.display = nets.length ? 'none' : 'block';
+  if (summary) {
+    if (nets.length) {
+      const wTotal = nets.reduce((s, n) => s + (Number(n.suite_weight) || 0), 0);
+      summary.innerHTML = `<table class="payer-table" style="font-size:12px">
+        <thead><tr><th>Network</th><th>Geography</th><th>Objective</th>
+        <th title="How much each network counts in the objective across all your networks (collective optimizer, Phase 3). Any positive number: ×2 counts twice as much as ×1.">Network weight</th>
+        <th title="This network's normalized share of the all-networks objective once weights are divided by their total — the same 0-100% format as the objective weights">Share of objective</th></tr></thead>
+        <tbody>${nets.map(n => {
+          const sts = (n.states && n.states.length) ? n.states : [n.state];
+          const w = n.weights || {};
+          const adeq = w.adequacy != null ? Number(w.adequacy)
+            : (w.distance != null ? +(1 - Number(w.distance)).toFixed(2) : null);
+          const share = wTotal > 0 ? Math.round(((Number(n.suite_weight) || 0) / wTotal) * 100) + '%' : '—';
+          return `<tr><td><strong>${esc(n.name)}</strong></td><td>${esc(sts.join(', '))}</td>` +
+            `<td>adequacy ${adeq != null ? adeq : '—'} · access ${w.distance != null ? w.distance : '—'}</td>` +
+            `<td><strong>×${n.suite_weight}</strong></td><td><strong>${share}</strong></td></tr>`;
+        }).join('')}</tbody></table>
+        <div class="muted" style="font-size:11px;margin-top:4px">network weight = relative multiplier you set (×2 counts twice as much as ×1); share of objective = that weight normalized over the whole suite — they say the same thing; adding a network rebalances shares, never your ×N inputs</div>`;
+    } else summary.innerHTML = '';
+  }
+  for (const n of nets) {
+    const card = document.createElement('div');
+    card.className = 'net-card';
+    const lobHtml = (n.lobs && n.lobs.length ? n.lobs : ['all LOBs'])
+      .map(l => `<span class="lob-badge">${esc(l)}</span>`).join('');
+    const spHtml = (n.specialties && n.specialties.length ? n.specialties : ['all specialties'])
+      .map(s => `<span class="lob-badge">${esc(s)}</span>`).join('');
+    const sts = (n.states && n.states.length) ? n.states : [n.state];
+    const multi = sts.length > 1;
+    const geo = `${sts.join(', ')} · ` + (n.counties && n.counties.length
+      ? `${n.counties.length} counties${n.counties.length <= 8 ? ' (' + esc(n.counties.map(c => netCountyLabel(c, multi)).join(', ')) + ')' : ''}`
+      : 'all counties');
+    const rr = Object.values(n.radii || {}).map(Number).filter(v => v > 0);
+    const radius = n.radius_mode === 'global' ? `global ${n.radius_mi} mi`
+      : n.radius_mode === 'specialty' ? (rr.length ? `specialty radii ${Math.min(...rr)}–${Math.max(...rr)} mi` : 'specialty radii')
+      : 'dataset radii';
+    const w = n.weights || {};
+    const adeq = w.adequacy != null ? Number(w.adequacy)
+      : (w.distance != null ? +(1 - Number(w.distance)).toFixed(2) : null);
+    const wsum = `adequacy ${adeq != null ? adeq : '—'} · access ${w.distance != null ? w.distance : '—'}`;
+    const suiteBadge = `<span class="lob-badge" title="Network weight — how much this network counts in the objective across all your networks">weight ×${n.suite_weight}</span>`;
+    card.innerHTML = `
+      <div class="net-card-head"><strong>${esc(n.name)}</strong>
+        <span class="row-actions">
+          <button class="small ghost" data-edit="${n.id}">Edit</button>
+          <button class="small ghost" data-del="${n.id}">Delete</button>
+        </span></div>
+      <div class="muted" style="font-size:11.5px;margin:2px 0 4px">${geo} · ${radius} · objective: ${esc(wsum)}</div>
+      <div>${suiteBadge} ${lobHtml}</div>
+      <div style="margin-top:3px">${spHtml}</div>
+      <div class="muted" style="margin-top:4px">roster overlap: <strong>${n.overlap.entities}</strong> entities ·
+        <strong>${Number(n.overlap.providers_here).toLocaleString()}</strong> providers in geography
+        (of ${Number(n.overlap.providers_total).toLocaleString()} contracted under these LOBs)</div>`;
+    const eb = card.querySelector('[data-edit]');
+    eb.addEventListener('click', () => openNetEditor(n));
+    const db = card.querySelector('[data-del]');
+    db.addEventListener('click', async () => {
+      if (!confirm(`Delete network '${n.name}'?`)) return;
+      const data = await api('/api/delete_network', { id: n.id });
+      state.networks = data.networks || [];
+      state.log = data.log || '';
+      renderNetworks();
+    });
+    list.appendChild(card);
+  }
+}
+
+function openNetEditor(n) {
+  const roll = state.universe_rollup || {};
+  const base = n ? JSON.parse(JSON.stringify(n)) : {
+    id: null, name: '',
+    states: [],
+    counties: [], specialties: [], lobs: [], suite_weight: 1,
+    weights: { adequacy: +(1 - (state.distance_weight || 0.3)).toFixed(2),
+               distance: state.distance_weight || 0.3, columns: {} },
+    radius_mode: 'dataset', radius_mi: null, radii: null,
+  };
+  if (n && !(base.states && base.states.length)) base.states = base.state ? [base.state] : ['mi'];
+  if (!base.weights) base.weights = { adequacy: 0.7, distance: 0.3, columns: {} };
+  if (!base.weights.columns) base.weights.columns = {};
+  if (!base.radii) base.radii = null;
+  delete base.overlap;
+  netEdit = base;
+  document.getElementById('net-editor-panel').style.display = 'block';
+  document.getElementById('net-editor-title').textContent = n ? `Edit — ${n.name}` : 'New network';
+  document.getElementById('net-name').value = base.name || '';
+  document.getElementById('net-suite-weight').value = base.suite_weight;
+  document.getElementById('net-radius-miles').value = base.radius_mi || 15;
+  document.querySelectorAll('input[name="net-radius-mode"]').forEach(r => { r.checked = (r.value === base.radius_mode); });
+  updateNetRadiusUI();
+  renderNetStates();
+  updateNetCountyList();
+  renderNetChips();
+  renderNetPills('net-specialties', 'specialties', (roll.specialties || []).slice().sort());
+  renderNetPills('net-lobs', 'lobs', lobVocab());
+  renderNetWeights();
+  document.getElementById('net-editor-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderNetStates() {
+  const chips = document.getElementById('net-state-chips');
+  chips.innerHTML = netEdit.states.map(s =>
+    `<button class="lob-pill on" data-s="${esc(s)}" style="margin:0 4px 3px 0">${esc(s)} ×</button>`).join('');
+  chips.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    netEdit.states = netEdit.states.filter(s => s !== b.dataset.s);
+    netEdit.counties = netEdit.counties.filter(c => !String(c).startsWith(b.dataset.s + ':'));
+    renderNetStates(); renderNetChips(); updateNetCountyList();
+  }));
+  const roll = state.universe_rollup || {};
+  const list = document.getElementById('net-state-list');
+  list.innerHTML = (roll.states || []).filter(s => !netEdit.states.includes(s))
+    .map(s => `<option value="${esc(s)}">`).join('');
+}
+
+function updateNetCountyList() {
+  const byState = (state.universe_rollup && state.universe_rollup.counties_by_state) || {};
+  const list = document.getElementById('net-county-list');
+  const multi = netEdit.states.length > 1;
+  const sel = new Set(netEdit.counties);
+  const opts = [];
+  for (const st of netEdit.states) {
+    for (const c of (byState[st] || [])) {
+      const key = `${st}:${c}`;
+      if (!sel.has(key) && !sel.has(c)) opts.push(`<option value="${esc(netCountyLabel(key, multi))}">`);
+    }
+  }
+  list.innerHTML = opts.join('');
+}
+
+function renderNetChips() {
+  const chips = document.getElementById('net-county-chips');
+  const multi = netEdit.states.length > 1;
+  chips.innerHTML = netEdit.counties.map(c =>
+    `<button class="lob-pill on" data-c="${esc(c)}" style="margin:0 4px 3px 0">${esc(netCountyLabel(c, multi))} ×</button>`).join('');
+  chips.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    netEdit.counties = netEdit.counties.filter(c => c !== b.dataset.c);
+    renderNetChips();
+    updateNetCountyList();
+  }));
+}
+
+function renderNetPills(elId, key, vocab) {
+  const el = document.getElementById(elId);
+  el.innerHTML = vocab.map(v =>
+    `<button class="lob-pill${netEdit[key].includes(v) ? ' on' : ''}" data-v="${esc(v)}" style="margin:0 4px 3px 0">${esc(v)}</button>`).join('');
+  el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    const v = b.dataset.v;
+    netEdit[key] = netEdit[key].includes(v) ? netEdit[key].filter(x => x !== v) : [...netEdit[key], v];
+    renderNetPills(elId, key, vocab);
+  }));
+}
+
+function renderNetWeights() {
+  const el = document.getElementById('net-weights');
+  const acc = netEdit.weights.distance != null ? Number(netEdit.weights.distance) : 0.3;
+  const adeq = netEdit.weights.adequacy != null ? Number(netEdit.weights.adequacy) : +(1 - acc).toFixed(2);
+  el.innerHTML = `<label class="radio-row">adequacy <input type="number" data-w="adequacy" min="0" max="1" step="0.05" value="${adeq}" size="4"></label>` +
+    `<label class="radio-row">access <input type="number" data-w="distance" min="0" max="1" step="0.05" value="${acc}" size="4"></label>` +
+    `<span class="muted" id="net-w-sum"></span>`;
+  const upd = () => {
+    const a = Number(el.querySelector('[data-w="adequacy"]').value) || 0;
+    const d = Number(el.querySelector('[data-w="distance"]').value) || 0;
+    const ok = Math.abs(a + d - 1) <= 0.011;
+    el.querySelector('#net-w-sum').textContent = ok ? '✓ sum 1' : `sum ${+(a + d).toFixed(2)} — must be 1`;
+    netEdit.weights = { adequacy: a, distance: d, columns: netEdit.weights.columns || {} };
+  };
+  el.querySelectorAll('input').forEach(inp => inp.addEventListener('input', upd));
+  upd();
+}
+
+function updateNetRadiusUI() {
+  const mode = netEdit.radius_mode;
+  document.getElementById('net-radii-grid').style.display = mode === 'specialty' ? 'block' : 'none';
+  document.getElementById('net-radius-miles').disabled = mode !== 'global';
+  if (mode === 'global') {
+    netEdit.radius_mi = Number(document.getElementById('net-radius-miles').value) || 15;
+  }
+  if (mode === 'specialty' && !(netEdit.radii && Object.keys(netEdit.radii).length)) {
+    netEdit.radii = { ...(state.urban_radii || {}) };  // pre-fill from CMS urban benchmarks
+  }
+  renderNetRadii();
+}
+
+function renderNetRadii() {
+  const el = document.getElementById('net-radii-grid');
+  const radii = netEdit.radii || {};
+  const specs = Object.keys({ ...(state.urban_radii || {}), ...radii }).sort();
+  el.innerHTML = specs.map(sp =>
+    `<label class="radio-row">${esc(sp)} <input type="number" data-r="${esc(sp)}" min="1" max="200" step="1" value="${radii[sp] != null ? radii[sp] : (state.urban_radii || {})[sp] || ''}" size="4"> mi</label>`).join('');
+  el.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => {
+    netEdit.radii = netEdit.radii || {};
+    const v = Number(inp.value);
+    if (v > 0) netEdit.radii[inp.dataset.r] = v; else delete netEdit.radii[inp.dataset.r];
+  }));
+}
+
+document.getElementById('net-new').addEventListener('click', () => openNetEditor(null));
+document.getElementById('net-cancel').addEventListener('click', () => {
+  netEdit = null;
+  document.getElementById('net-editor-panel').style.display = 'none';
+});
+const netStateInput = document.getElementById('net-state-input');
+netStateInput.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (!netEdit) return;
+  const roll = state.universe_rollup || {};
+  const v = netStateInput.value.trim().toLowerCase();
+  const opts = roll.states || [];
+  const hit = opts.includes(v) ? v : opts.find(s => s.startsWith(v));
+  if (hit && !netEdit.states.includes(hit)) {
+    netEdit.states = [...netEdit.states, hit].sort();
+    renderNetStates(); renderNetChips(); updateNetCountyList();
+  }
+  netStateInput.value = '';
+});
+const netCountyInput = document.getElementById('net-county-input');
+netCountyInput.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const raw = netCountyInput.value.trim().toLowerCase();
+  if (!raw || !netEdit) return;
+  const byState = (state.universe_rollup && state.universe_rollup.counties_by_state) || {};
+  let key = null;
+  const m = raw.match(/^([^(]+)\\((\\w{2})\\)\\s*$/);        // "wayne (mi)" from the datalist
+  if (m) key = `${m[2]}:${m[1].trim()}`;
+  else if (raw.includes(':')) key = raw;
+  else {
+    for (const st of netEdit.states) {
+      const opts = byState[st] || [];
+      const hit = opts.includes(raw) ? raw : opts.find(c => c.startsWith(raw));
+      if (hit) { key = `${st}:${hit}`; break; }
+    }
+  }
+  if (key && !netEdit.counties.includes(key)) {
+    netEdit.counties = [...netEdit.counties, key].sort();
+    renderNetChips();
+    updateNetCountyList();
+  }
+  netCountyInput.value = '';
+});
+document.querySelectorAll('input[name="net-radius-mode"]').forEach(r =>
+  r.addEventListener('change', (e) => { netEdit.radius_mode = e.target.value; updateNetRadiusUI(); }));
+document.getElementById('net-radius-miles').addEventListener('input', (e) => {
+  if (netEdit) netEdit.radius_mi = Number(e.target.value);
+});
+document.getElementById('net-save').addEventListener('click', async () => {
+  if (!netEdit) return;
+  const payload = {
+    id: netEdit.id,
+    name: document.getElementById('net-name').value.trim(),
+    states: netEdit.states,
+    counties: netEdit.counties,
+    specialties: netEdit.specialties,
+    lobs: netEdit.lobs,
+    suite_weight: Number(document.getElementById('net-suite-weight').value) || 1,
+    weights: netEdit.weights,
+    radius_mode: netEdit.radius_mode,
+    radius_mi: netEdit.radius_mi,
+    radii: netEdit.radii || {},
+  };
+  if (!payload.name) { state.log = 'Network needs a name'; return; }
+  if (!payload.states.length) { state.log = 'Network needs at least one state'; return; }
+  const wa = Number(netEdit.weights.adequacy), wd = Number(netEdit.weights.distance);
+  if (!(Math.abs(wa + wd - 1) <= 0.011)) { state.log = 'Objective weights must sum to 1'; return; }
+  const data = await api('/api/save_network', payload);
+  if (data.error) { state.log = data.error; return; }
+  state.networks = data.networks || [];
+  state.log = data.log || '';
+  netEdit = null;
+  document.getElementById('net-editor-panel').style.display = 'none';
+  renderNetworks();
+});
+
 refresh();
+fetchNetworks();
 </script>
 </body>
 </html>
@@ -1273,6 +1843,7 @@ class _State:
         self.scope = scope
         self.db_path = db_path
         self._nat_rollup = None
+        self._member_census: dict[tuple[str, str], int] | None = None
         self.payer_roster = payer_roster if payer_roster is not None else pd.DataFrame()
         self.scope_info = None
         if scope:
@@ -1313,6 +1884,50 @@ class _State:
             native=self.engine,
         )
         return optimizer
+
+    def _ensure_member_census(self) -> dict[tuple[str, str], int]:
+        """(state, county) -> member count over the full national census. One scan, cached."""
+        if self._member_census is None:
+            census: dict[tuple[str, str], int] = {}
+            if self.db_path is not None:
+                conn = sqlite3.connect(str(self.db_path))
+                try:
+                    for st, ct, n in conn.execute(
+                            "SELECT lower(state), county, COUNT(*) FROM members GROUP BY 1,2"):
+                        census[(str(st), str(ct).lower())] = int(n)
+                finally:
+                    conn.close()
+            self._member_census = census
+        return self._member_census
+
+    def _network_coverage(self) -> dict:
+        """Distinct counties / members served by the union of stored network geographies."""
+        census = self._ensure_member_census()
+        coverage: set[tuple[str, str]] = set()
+        states: set[str] = set()
+        n_nets = 0
+        if self.db_path is not None:
+            conn = sqlite3.connect(str(self.db_path))
+            try:
+                rows = conn.execute(
+                    "SELECT id, name, state, counties, specialties, lobs, suite_weight, "
+                    "weights, radius_mode, radius_mi, created_at, states "
+                    "FROM networks WHERE session = 'default'").fetchall()
+            finally:
+                conn.close()
+            for r in rows:
+                n_nets += 1
+                net = _parse_network_row(r)
+                for st, counties in _net_geo(net).items():
+                    states.add(st)
+                    if counties:
+                        coverage.update((st, c) for c in counties)
+                    else:  # whole state: every county the census knows for it
+                        coverage.update(k for k in census if k[0] == st)
+        members = sum(census.get(k, 0) for k in coverage)
+        sample = sorted({c for _, c in coverage})
+        return {"networks": n_nets, "counties": len(coverage), "members": int(members),
+                "states": sorted(states), "county_sample": sample[:6]}
 
     def _universe_rollup(self) -> dict:
         """Universe roll-up over the FULL national universe (un-scoped by design:
@@ -1506,6 +2121,7 @@ class _State:
         non_access_w = self.distance_weight + sum(self.weights.values())
         payer_roster = []
         in_scope = 0
+        _lob_counts: dict[str, int] = {}
         scope_pool_counts = self.pool["entity"].astype(str).str.lower().value_counts().to_dict()
         for _, r in self.payer_roster.iterrows():
             providers_here = int(scope_pool_counts.get(str(r["name"]).lower(), 0))
@@ -1518,15 +2134,16 @@ class _State:
                 "counties": list(r["counties"]),
                 "state": r["state"],
             })
+            for lob in (r["lobs"] or ["(no LOB tag)"]):
+                _lob_counts[lob] = _lob_counts.get(lob, 0) + 1
             # How much of this entity is visible in the current (scope/selection) view?
             in_scope += 1 if providers_here else 0
         payer_rollup = {
             "entities": len(payer_roster),
             "providers": sum(r["providers"] for r in payer_roster),
-            "specialties": sorted({sp for r in payer_roster for sp in r["specialties"]}),
-            "counties": sorted({c for r in payer_roster for c in r["counties"]}),
-            "lobs": sorted({lob for r in payer_roster for lob in r["lobs"]}),
+            "lob_counts": dict(sorted(_lob_counts.items())),
             "in_scope": in_scope,
+            "networks": self._network_coverage(),
         }
         universe_rollup = self._universe_rollup()
         return {
@@ -1549,6 +2166,7 @@ class _State:
             "access_weight": round(max(0.0, 1.0 - non_access_w), 3),
             "distance_weight": self.distance_weight,
             "weights": dict(self.weights),
+            "urban_radii": URBAN_RADII,
             "roster": self.engine.roster_entities(),
             "aside": self.engine.aside_entities(),
             "providers": int(len(self.pool)),
@@ -1640,6 +2258,11 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                     offset=int((qs.get("offset") or ["0"])[0] or 0),
                     limit=int((qs.get("limit") or ["50"])[0] or 50),
                 ))
+            return
+        if path == "/api/networks":
+            with self.lock:
+                self._send_json(200, _networks_list(
+                    self.server.app_db_path, self.app_state.payer_roster))  # type: ignore[attr-defined]
             return
         self._send_json(404, {"error": "not found", "path": path})
 
@@ -1737,6 +2360,33 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 log = (f"Removed '{entity}' from roster" if deleted
                        else f"'{entity}' was not on the roster")
                 self._send_json(200, state.state_json(log=log))
+                return
+            if path == "/api/save_network":
+                db_path = self.server.app_db_path  # type: ignore[attr-defined]
+                nid, err = _save_network(db_path, body)
+                if err:
+                    self._send_json(400, {"error": err})
+                    return
+                payload = _networks_list(db_path, state.payer_roster)
+                payload["log"] = f"Saved network '{str(body.get('name')).strip()}'"
+                self._send_json(200, payload)
+                return
+            if path == "/api/delete_network":
+                db_path = self.server.app_db_path  # type: ignore[attr-defined]
+                net_id = body.get("id")
+                if not net_id:
+                    self._send_json(400, {"error": "missing id"})
+                    return
+                conn = sqlite3.connect(str(db_path))
+                try:
+                    conn.execute("DELETE FROM networks WHERE id = ? AND session = 'default'",
+                                 (int(net_id),))
+                    conn.commit()
+                finally:
+                    conn.close()
+                payload = _networks_list(db_path, state.payer_roster)
+                payload["log"] = "Network deleted"
+                self._send_json(200, payload)
                 return
             if path == "/api/set_lobs":
                 entity = body.get("entity")
@@ -1973,6 +2623,16 @@ def run_web_app(
     payer_roster=None,
 ):
     state = _State(pool, members, thresholds, weights, initial_roster, distance_weight, scope=scope, payer_roster=payer_roster, db_path=db_path)
+    if db_path is not None:
+        # Additive migration: guarantees v4 tables (networks) exist on older DBs.
+        conn = sqlite3.connect(str(db_path))
+        try:
+            create_schema(conn)
+            conn.execute("INSERT OR REPLACE INTO build_info (key, value) VALUES ('schema_version', ?)",
+                         (str(SCHEMA_VERSION),))
+            conn.commit()
+        finally:
+            conn.close()
     server = ThreadingHTTPServer((host, port), OptimizerHandler)
     server.app_state = state  # type: ignore[attr-defined]
     server.app_db_path = db_path  # type: ignore[attr-defined]
