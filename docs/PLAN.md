@@ -133,6 +133,38 @@ distinct `no_access` sentinel), *reach bound / cap D* in prose.
   providers and **4,371 more within ~21 mi**. The engine already ignores provider county
   (`fast_engine.py:169`) — the stripping happens upstream.
 
+### 2.5 App shape (LOCKED 2026-12-01) — the public vocabulary
+This is the level we speak at in the UI, prose and planning. §2.4's geometry/adequacy/access/
+objective split is the engine-internal register and stays internal.
+
+```
+App: Roster Optimizer
+├── Sections   Roster · Networks · Optimization · Healthcare Universe · Documentation
+├── Data layer SQLite: CMS NPD (entities, providers) · QHP (members) ·
+│              derived threshold cells · app state (roster, runs, networks)
+├── Scoring Engine     Adequacy Score · Access Score → Weighted Score
+└── Optimization Engine  greedy local search; evaluates through the Scoring Engine
+```
+
+- **Adequacy Score** — mean of per-cell coverage percentages.
+- **Access Score** — mean over cells of (mean over that county's members of the minimum distance
+  to a roster provider of that specialty), normalized 0–100 within the network (closer = higher).
+- **Weighted Score** — `w₁·adequacy + w₂·access` (both stored networks: 0.7 / 0.3). This is the
+  number the Optimization Engine ascends; the two component scores alone are not an objective.
+- **Optimization Engine** — one search space, not two. **The Universe in scope is the search space;
+  the Roster is the incumbent point inside it** (`roster.entity_id REFERENCES entities(id)` — the
+  roster is a subset of the Universe by schema, not a separate pool). Moves: **add** from
+  `outside_entities = universe − roster` (`search.py:112`), **drop** from the incumbent, **swap** =
+  one of each (currently disabled — `engine_remove` triggers a full recompute; see 2.2/2.3).
+  `aside` entities are in the Universe but excluded from the move set. Ascent only — there is no
+  descent until cost terms exist (3.2). Shipped default is `first_improvement`, not `steepest`.
+- **LOB status (measured 2026-12-01):** the Scoring Engine and Optimization Engine are **LOB-blind**
+  — zero `lob` references in `search.py`, `fast_engine.py`, `selection.py` or `engine.cpp`.
+  `entities.lobs` (JSON) is consulted only by the Networks page overlap calc (`web_app.py:102–118`).
+  So "expand an existing roster member into another LOB" is not yet expressible as a move: it needs
+  LOB visible to the engine, per-network scoring views (2.6), and cost terms (3.2). Both current
+  roster entities carry `lobs = ["commercial"]` only.
+
 ---
 
 ## 3. Current state (2026-11-30, end of day)
