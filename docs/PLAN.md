@@ -254,6 +254,13 @@ optimizer (search.py) — searches, does not evaluate. Not part of scoring.
   (r=45, ρ=21.6); Alger cardiology: 0 in-county, 14 in reach; SE-Michigan has 11,344 in-county
   providers and **4,371 more within ~21 mi**. The engine already ignores provider county
   (`fast_engine.py:169`) — the stripping happens upstream.
+- **Measured eligibility error (2026-12-01, plotted in `#docs/scoring` figure 1):** Wayne × cardiology
+  has 371 in-county cardiologists and 1,135 inside r+ρ (r 45, ρ 21.6) — **1,119 of those actually cover a
+  Wayne member**, and **748 of the covering providers sit outside the county**: 621 in other Michigan
+  counties and **127 in Ohio** (Ohio rows are 136 in reach). County filtering deletes two thirds of the
+  providers that keep that cell's adequacy nonzero. Alger × cardiology is the mirror case: 0 in-county,
+  14 in reach, **0 within 15 mi of any member** → adequacy 0% either way, but only reach enumeration
+  can ever prove it.
 - **Deprecated — do not reintroduce:** *distance score* (was access), *access* for coverage (the
   old misuse), *distance engine* as a peer of adequacy/access (geometry sits below scoring, and
   materialized distances are access's cache), *max_distance* (splits into `access_clamp` and a
