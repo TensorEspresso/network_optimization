@@ -219,6 +219,11 @@ real data lives in the separate file `data/roster_real.db`.
 - `docs/PLAN_national_real_data.md` (2026-11-30) — merged into this document; file removed.
 - `docs/ASSESSMENT_npd_qhp_data_layer.md` — evidence/measurement reference (not a plan).
 - `AGENTS.md` — agent-facing commands/architecture; refreshed at the end of each session.
+- `src/roster_optimizer/explainer.html` + `tools/build_explainer.py` — **retired 2026-12-01**: the
+  standalone explainer duplicated the in-app Documentation sub-tabs and had gone stale — it describes
+  the synthetic dataset as the data layer (9 "synthetic" mentions, zero references to
+  `roster_real.db` or any real row count) and predates the LOB/roster model. `/docs` now 302s to
+  `/#docs`. Full text in git at `82304c6`.
 
 ---
 
@@ -232,5 +237,5 @@ objectives panel + roster & recommendations (add/remove/set-aside, Δ-vs-current
 undo + recommended plan (debounced auto-preview + explicit run) + status log. **Healthcare
 Universe**: the whole national universe (un-scoped) — name/state/specialty/county filters with
 state→county cascade, roll-up, Add/Remove per row, `out_of_scope` marking; no LOBs by design.
-**Documentation**: `/docs` explainer. Phase 3 makes Roster/Optimization network-scoped — the
+**Documentation**: in-app sub-tabs — **Hardware Stack** (topology, the three machines, measured timings, as-of stamp) and **Data Layer** (source pins → builder → schema with real counts). Deep-link with `/#docs`; `/docs` 302s there (the standalone `explainer.html` was retired 2026-12-01). Phase 3 makes Roster/Optimization network-scoped — the
 structure above is already what that rides on.

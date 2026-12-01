@@ -13,7 +13,7 @@ This repository is the merged product of two projects:
 
 The app's native engine is the C++ half of that track: bitset-based delta scoring, the same one-time-precompute + delta-evaluation strategy the GPU kernel will use, proven on macOS before the Basement PC CUDA port.
 
-**New here? Read the interactive explainer** — a full flowchart-style walkthrough of the data layer (the database schema), the distance engine, the bitset itself (data structure, OR semantics, pruning, scale math), the search loop, and the web UI, served alongside the app: `http://<host>:8765/docs` (after `--web`) or `src/roster_optimizer/explainer.html`. Regenerate it with `python tools/build_explainer.py`.
+**New here? Open the Documentation tab in the app** — the **Hardware Stack** sub-tab (topology + the three machines, with measured timings) and the **Data Layer** sub-tab (source pins → builder → the eight-table schema with real row counts). Run `--web` and visit `http://<host>:8765/#docs`; `/docs` redirects there. (The standalone `explainer.html` and `tools/build_explainer.py` were retired 2026-12-01 — the in-app sub-tabs are the single docs surface.)
 
 ## Approach
 
@@ -260,7 +260,7 @@ roster_optimizer/
 ├── tools/
 │   ├── synthetic_data.py     # Precursor: seeded in-memory synthetic dataset generator (dev only)
 │   ├── build_database.py     # Precursor: builds data/roster.db from the generator (drop + recreate)
-│   └── build_explainer.py    # Regenerates explainer.html (/docs)
+│   └── build_real_database.py # National builder: CMS NPD + QHP → data/roster_real.db
 └── tests/
     ├── test_native_parity.py  # Native vs numpy reference parity (0.0005 pt diff)
     └── test_database.py       # SQLite storage layer: build, dataset match, idempotence, roster round-trip

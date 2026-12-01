@@ -18,7 +18,6 @@ import threading
 import time
 import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pandas as pd
@@ -423,7 +422,7 @@ HTML = """<!DOCTYPE html>
       <a class="nav-item" data-view="universe" href="#"><span class="icon">⚕</span>Healthcare Universe</a>
       <a class="nav-item" data-view="docs" href="#"><span class="icon">▤</span>Documentation</a>
     </nav>
-    <div class="side-foot">Synthetic nationwide demo · 1M-member scale pending Phase 1</div>
+    <div class="side-foot">Real CMS data — 264,731 entities · 2.17M members<br>Native C++ bitset engine · no cloud dependency</div>
   </aside>
 
   <main class="main">
@@ -657,6 +656,14 @@ document.querySelectorAll('.sidebar .nav-item').forEach(el => {
   });
 });
 
+// Deep link: /#docs, /#roster, /#universe … opens that view on load.
+(function openLinkedView() {
+  const want = (location.hash || '').replace(/^#/, '');
+  if (!want) return;
+  const nav = document.querySelector('.nav-item[data-view="' + want + '"]');
+  if (nav) nav.click();
+})();
+
 // ---- Documentation sub-tabs -------------------------------------------------
 // To add a section: append one entry to DOC_TABS and write its render fn.
 const DOC_TABS = [
@@ -699,62 +706,58 @@ const T_LBL = 'font-size:10.5px;fill:#0e7a6f;font-weight:600';
 function renderDocHardware() {
   const cardS = (x, y, w, h, stroke) =>
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#fff" stroke="${stroke || '#c3d2ce'}" stroke-width="1.4" filter="url(#docShadow)"/>`;
+  const rule = (x1, x2, y) => `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="#e0e9e6" stroke-width="1"/>`;
   const T_EYE = 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.08em';
-  const svg = `<svg viewBox="0 0 960 400" role="img" aria-label="hardware topology">${SVG_DEFS}
+  const svg = `<svg viewBox="0 0 960 440" role="img" aria-label="hardware topology">${SVG_DEFS}
     <defs><filter id="docShadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#31423f" flood-opacity="0.13"/></filter></defs>
-    ${cardS(40, 150, 210, 100)}
-    ${svgText(60, 176, 'CLIENTS', T_EYE)}
-    ${svgText(60, 198, 'Browser clients', T_TITLE)}
-    ${svgText(60, 218, 'iPad · laptop · workstation', T_BODY)}
-    ${svgText(60, 235, 'LAN + Tailscale mesh', T_SUB)}
-    ${cardS(320, 95, 310, 195, '#9db8b2')}
-    <rect x="320" y="107" width="5" height="171" rx="2.5" fill="#0e7a6f"/>
-    ${svgText(342, 124, 'OPTIMIZATION SERVER', T_EYE)}
-    ${svgText(342, 148, 'MacBook Pro 15" (2017)', T_TITLE)}
-    ${svgText(342, 172, 'macOS 15.8.1 · Intel i7-8750H (6C/12T @ 2.20 GHz)', T_BODY)}
-    ${svgText(342, 190, '16 GB DDR4-2400 · 250 GB SSD', T_BODY)}
-    ${svgText(342, 208, 'Radeon Pro 555X 4 GB + Intel UHD 630', T_BODY)}
-    <line x1="342" y1="224" x2="608" y2="224" stroke="#e0e9e6" stroke-width="1"/>
-    ${svgText(342, 246, 'web app · native C++ optimizer engine', T_BODY)}
-    ${svgText(342, 264, 'roster_real.db (SQLite, national)', T_SUB)}
-    ${cardS(680, 25, 250, 185)}
-    ${svgText(700, 51, 'LOCAL AI SERVER', T_EYE)}
-    ${svgText(700, 73, 'Windows · Ryzen 7 9800X3D', T_TITLE)}
-    ${svgText(700, 95, 'RTX 5090 32 GB · 64 GB DDR5-6000', T_BODY)}
-    <line x1="700" y1="111" x2="910" y2="111" stroke="#e0e9e6" stroke-width="1"/>
-    ${svgText(700, 133, 'Engine — Strata 0.1.70 (GPU)', T_BODY)}
-    ${svgText(700, 153, 'Model — Qwen 3.8 Flash Next · IQ3_S', T_BODY)}
-    ${svgText(700, 173, '256K context · int8 KV · dflash2 drafting', T_SUB)}
-    ${svgText(700, 191, 'vision input · model resident in VRAM', T_SUB)}
-    ${cardS(680, 245, 250, 125)}
-    ${svgText(700, 271, 'GPU-ACCELERATED · R&amp;D', T_EYE)}
-    ${svgText(700, 293, 'Windows · Ryzen 7 9800X3D', T_TITLE)}
-    ${svgText(700, 315, 'RTX 4080 Super 16 GB (sm_89)', T_BODY)}
-    ${svgText(700, 336, 'GPU-accelerated optimizer · benches', T_SUB)}
-    ${svgArrow(250, 200, 320, 200)}
-    ${svgText(258, 190, 'browser', T_LBL)}
-    ${svgArrow(630, 140, 680, 120)}
-    ${svgText(612, 96, 'model API', T_LBL)}
-    <path d="M490,290 C570,345 630,335 680,312" fill="none" stroke="#0e7a6f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#docArrow)"/>
-    ${svgText(508, 352, 'git → GPU builds + benches', T_LBL)}
+    ${cardS(24, 170, 190, 100)}
+    ${svgText(42, 194, 'CLIENTS', T_EYE)}
+    ${svgText(42, 215, 'Browser clients', T_TITLE)}
+    ${svgText(42, 234, 'iPad · laptop · workstation', T_BODY)}
+    ${svgText(42, 251, 'LAN + Tailscale mesh', T_SUB)}
+    ${cardS(268, 62, 300, 290, '#9db8b2')}
+    <rect x="268" y="74" width="5" height="266" rx="2.5" fill="#0e7a6f"/>
+    ${svgText(290, 92, 'OPTIMIZER RUNTIME', T_EYE)}
+    ${svgText(290, 116, 'MacBook Pro 15" (2017)', T_TITLE)}
+    ${svgText(290, 138, 'macOS 15.8.1 · Intel Core i7-8750H', T_BODY)}
+    ${svgText(290, 156, '6C/12T @ 2.20 GHz · 16 GB DDR4-2400', T_BODY)}
+    ${svgText(290, 174, '250 GB SSD · Radeon Pro 555X 4 GB', T_BODY)}
+    ${svgText(290, 192, 'the GPU is unused — CPU bitset scoring', T_SUB)}
+    ${rule(290, 546, 206)}
+    ${svgText(290, 228, 'web app (stdlib http server)', T_BODY)}
+    ${svgText(290, 246, 'native C++ engine via ctypes', T_BODY)}
+    ${svgText(290, 264, 'roster_real.db · SQLite · 242 MB', T_BODY)}
+    ${rule(290, 546, 278)}
+    ${svgText(290, 300, 'build → load → score → search', T_LBL)}
+    ${svgText(290, 320, 'measured 2026-11-30 · SE-Michigan scope:', T_SUB)}
+    ${svgText(290, 337, 'ready ~100 s · preview 4.2 s · state 0.6 s', T_SUB)}
+    ${cardS(660, 20, 272, 176)}
+    ${svgText(678, 44, 'MODEL INFERENCE · ASSISTANT', T_EYE)}
+    ${svgText(678, 66, 'Windows · Ryzen 7 9800X3D', T_TITLE)}
+    ${svgText(678, 88, 'RTX 5090 32 GB · 64 GB DDR5-6000', T_BODY)}
+    ${rule(678, 914, 102)}
+    ${svgText(678, 124, 'Engine — Strata 0.1.70 (GPU)', T_BODY)}
+    ${svgText(678, 142, 'Model — Qwen 3.8 Flash Next · IQ3_S', T_BODY)}
+    ${svgText(678, 160, '256K ctx · int8 KV · dflash2 · vision', T_SUB)}
+    ${svgText(678, 178, 'model resident in VRAM', T_SUB)}
+    ${cardS(660, 240, 272, 166)}
+    ${svgText(678, 264, 'GPU R&D TARGET', T_EYE)}
+    ${svgText(678, 286, 'Windows · Ryzen 7 9800X3D', T_TITLE)}
+    ${svgText(678, 308, 'RTX 4080 Super 16 GB · sm_89 pinned', T_BODY)}
+    ${rule(678, 914, 322)}
+    ${svgText(678, 344, 'engine/phase1 CPU reference — built', T_BODY)}
+    ${svgText(678, 362, 'benched 2026-11-25 · 1K → 100K×100K', T_SUB)}
+    ${svgText(678, 380, 'Phase 0 bring-up on this box pending', T_SUB)}
+    ${svgArrow(214, 214, 268, 214)}
+    ${svgText(222, 204, 'browser', T_LBL)}
+    ${svgArrow(568, 108, 660, 92)}
+    ${svgText(580, 78, 'model API', T_LBL)}
+    <path d="M470,352 C545,392 600,388 660,368" fill="none" stroke="#0e7a6f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#docArrow)"/>
+    ${svgText(470, 410, 'git + ssh → builds', T_LBL)}
+    ${svgText(24, 424, 'as of 2026-12-01 · roster_real.db built 2026-11-30 · fingerprint 970c6aa1…', T_SUB)}
   </svg>`;
-  const cards = `<div class="hw-grid">
-    <div class="hw-card"><div class="role">Optimizer runtime · everything the user touches</div><h4>Optimization Server — MacBook Pro 15" (2017)</h4>
-      <div class="row">macOS 15.8.1 · Intel Core i7-8750H (6C/12T @ 2.20 GHz)</div>
-      <div class="row">16 GB DDR4-2400 · 250 GB SSD · Radeon Pro 555X 4 GB + Intel UHD 630</div>
-      <div><span class="doc-chip">web app</span><span class="doc-chip">native engine (C++/ctypes)</span><span class="doc-chip">roster_real.db 242 MB</span></div></div>
-    <div class="hw-card"><div class="role">Model inference · dev assistant</div><h4>Local AI Server — Office PC</h4>
-      <div class="row">Windows · AMD Ryzen 7 9800X3D (8C/16T)</div>
-      <div class="row">GeForce RTX 5090 32 GB · 64 GB DDR5-6000</div>
-      <div class="row">Strata 0.1.70 · Qwen 3.8 Flash Next (IQ3_S quant)</div>
-      <div><span class="doc-chip">ctx 262,144</span><span class="doc-chip">int8 KV</span><span class="doc-chip">dflash2 drafting</span><span class="doc-chip">vision input</span></div></div>
-    <div class="hw-card"><div class="role">GPU R&D target · Phase 0+</div><h4>GPU-Accelerated Optimizer Server (R&D) — Basement PC</h4>
-      <div class="row">Windows · AMD Ryzen 7 9800X3D (8C/16T)</div>
-      <div class="row">GeForce RTX 4080 Super 16 GB — all GPU builds pinned to -arch=sm_89</div>
-      <div><span class="doc-chip">gpu/ + engine/phase1</span><span class="doc-chip">nsys / ncu benches</span></div></div>
-  </div>
-  <div class="doc-note">The optimizer itself is CPU bitset scoring (native C++ via ctypes) — the GPU machines are the R&amp;D track for the next engine generation, not a runtime dependency of this app.</div>`;
-  return fig('System topology — where everything runs', svg) + cards;
+  const note = `<div class="doc-note">The optimizer itself is CPU bitset scoring (native C++ via ctypes) — the two Windows boxes are the R&amp;D track for the next engine generation, not a runtime dependency of this app.</div>`;
+  return fig('System topology — where everything runs', svg) + note;
 }
 
 function renderDocDataLayer() {
@@ -2180,15 +2183,6 @@ class _State:
         }
 
 
-def _load_explainer() -> str | None:
-    """Read the generated docs page from the package directory."""
-    path = Path(__file__).resolve().parent / "explainer.html"
-    try:
-        return path.read_text(encoding="utf-8")
-    except OSError:
-        return None
-
-
 class OptimizerHandler(BaseHTTPRequestHandler):
     server_version = "RosterOptimizer/1.0"
     protocol_version = "HTTP/1.1"
@@ -2240,11 +2234,12 @@ class OptimizerHandler(BaseHTTPRequestHandler):
             self._send_html(200, HTML)
             return
         if path == "/docs":
-            html = _load_explainer()
-            if html is None:
-                self._send_json(404, {"error": "explainer.html not found", "hint": "regenerate: python tools/build_explainer.py"})
-                return
-            self._send_html(200, html)
+            # The standalone explainer was retired 2026-12-01: Documentation now
+            # lives in the app (Hardware Stack / Data Layer sub-tabs).
+            self.send_response(302)
+            self.send_header("Location", "/#docs")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         if path == "/api/state":
             with self.lock:
