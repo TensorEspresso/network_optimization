@@ -661,8 +661,14 @@ document.querySelectorAll('.sidebar .nav-item').forEach(el => {
 (function openLinkedView() {
   const want = (location.hash || '').replace(/^#/, '').split('/')[0];
   if (!want) return;
-  const nav = document.querySelector('.nav-item[data-view="' + want + '"]');
-  if (nav) nav.click();
+  // The nav click handlers are attached inside DOMContentLoaded — a click fired
+  // at parse time lands on nothing, so the deep link has to wait for them.
+  const go = () => {
+    const nav = document.querySelector('.nav-item[data-view="' + want + '"]');
+    if (nav) nav.click();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
+  else go();
 })();
 
 // ---- Documentation sub-tabs -------------------------------------------------
