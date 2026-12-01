@@ -697,47 +697,53 @@ const T_BODY = 'font-size:11.5px;fill:#31423f';
 const T_LBL = 'font-size:10.5px;fill:#0e7a6f;font-weight:600';
 
 function renderDocHardware() {
+  const cardS = (x, y, w, h, stroke) =>
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#fff" stroke="${stroke || '#c3d2ce'}" stroke-width="1.4" filter="url(#docShadow)"/>`;
+  const T_EYE = 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.08em';
   const svg = `<svg viewBox="0 0 960 400" role="img" aria-label="hardware topology">${SVG_DEFS}
-    ${svgCard(40, 268, 230, 100)}
-    ${svgText(58, 292, 'Clients', T_TITLE)}
-    ${svgText(58, 310, 'iPad · laptop · office workstation', T_SUB)}
-    ${svgText(58, 330, 'browser over LAN / Tailscale', T_BODY)}
-    ${svgCard(330, 120, 300, 160, '#0e7a6f')}
-    ${svgText(348, 144, 'App host — MacBook Pro 15" (2017)', T_TITLE)}
-    ${svgText(348, 162, 'macOS 15.8.1 · Intel x86_64', T_SUB)}
-    ${svgText(348, 184, 'i7-8750H · 6C/12T @ 2.20 GHz', T_BODY)}
-    ${svgText(348, 202, '16 GB DDR4-2400 · SSD 250 GB', T_BODY)}
-    ${svgText(348, 220, 'Radeon Pro 555X 4 GB + UHD 630', T_BODY)}
-    ${svgText(348, 246, 'web app :8797 · native C++ engine · SQLite 242 MB', T_BODY)}
-    ${svgCard(690, 40, 240, 120)}
-    ${svgText(706, 64, 'Office PC — "5090 box"', T_TITLE)}
-    ${svgText(706, 82, 'Windows · Ryzen 7 9800X3D', T_SUB)}
-    ${svgText(706, 102, 'RTX 5090 32 GB · 64 GB DDR5-6000', T_BODY)}
-    ${svgText(706, 124, 'Strata model server :8080 (dev assistant)', T_BODY)}
-    ${svgCard(690, 250, 240, 120)}
-    ${svgText(706, 274, 'Basement PC — GPU R&amp;D', T_TITLE)}
-    ${svgText(706, 292, 'Windows · Ryzen 7 9800X3D', T_SUB)}
-    ${svgText(706, 312, 'RTX 4080 Super 16 GB (sm_89)', T_BODY)}
-    ${svgText(706, 334, 'CUDA engine bring-up + benches (gpu/)', T_BODY)}
-    ${svgArrow(270, 296, 330, 250)}
-    ${svgText(120, 240, 'LAN 10.0.0.228:8797', T_LBL)}
-    ${svgText(120, 254, 'Tailscale 100.118.212.127:8797', T_LBL)}
-    ${svgArrow(630, 165, 690, 110)}
-    ${svgText(588, 128, 'model API :8080', T_LBL)}
-    <path d="M450,280 C560,340 640,330 690,305" fill="none" stroke="#0e7a6f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#docArrow)"/>
-    ${svgText(478, 330, 'git → CUDA builds / ncu benches (sm_89)', T_LBL)}
-    ${svgText(40, 386, 'LAN 10.0.0.0/24 (app .228 · model server .227) · Tailscale mesh for off-network devices', T_SUB)}
+    <defs><filter id="docShadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#31423f" flood-opacity="0.13"/></filter></defs>
+    ${cardS(40, 150, 210, 100)}
+    ${svgText(60, 176, 'CLIENTS', T_EYE)}
+    ${svgText(60, 198, 'Browser clients', T_TITLE)}
+    ${svgText(60, 218, 'iPad · laptop · workstation', T_BODY)}
+    ${svgText(60, 235, 'LAN + Tailscale mesh', T_SUB)}
+    ${cardS(320, 95, 310, 195, '#9db8b2')}
+    <rect x="320" y="107" width="5" height="171" rx="2.5" fill="#0e7a6f"/>
+    ${svgText(342, 124, 'OPTIMIZATION SERVER', T_EYE)}
+    ${svgText(342, 148, 'MacBook Pro 15" (2017)', T_TITLE)}
+    ${svgText(342, 172, 'macOS 15.8.1 · Intel i7-8750H (6C/12T @ 2.20 GHz)', T_BODY)}
+    ${svgText(342, 190, '16 GB DDR4-2400 · 250 GB SSD', T_BODY)}
+    ${svgText(342, 208, 'Radeon Pro 555X 4 GB + Intel UHD 630', T_BODY)}
+    <line x1="342" y1="224" x2="608" y2="224" stroke="#e0e9e6" stroke-width="1"/>
+    ${svgText(342, 246, 'web app · native C++ optimizer engine', T_BODY)}
+    ${svgText(342, 264, 'roster_real.db (SQLite, national)', T_SUB)}
+    ${cardS(680, 25, 250, 125)}
+    ${svgText(700, 51, 'LOCAL AI SERVER', T_EYE)}
+    ${svgText(700, 73, 'Windows · Ryzen 7 9800X3D', T_TITLE)}
+    ${svgText(700, 95, 'RTX 5090 32 GB · 64 GB DDR5-6000', T_BODY)}
+    ${svgText(700, 116, 'Strata model serving (dev assistant)', T_SUB)}
+    ${cardS(680, 245, 250, 125)}
+    ${svgText(700, 271, 'CUDA OPTIMIZER SERVER · R&amp;D', T_EYE)}
+    ${svgText(700, 293, 'Windows · Ryzen 7 9800X3D', T_TITLE)}
+    ${svgText(700, 315, 'RTX 4080 Super 16 GB (sm_89)', T_BODY)}
+    ${svgText(700, 336, 'engine bring-up + benches', T_SUB)}
+    ${svgArrow(250, 200, 320, 200)}
+    ${svgText(258, 190, 'browser', T_LBL)}
+    ${svgArrow(630, 135, 680, 100)}
+    ${svgText(612, 92, 'model API', T_LBL)}
+    <path d="M490,290 C570,345 630,335 680,312" fill="none" stroke="#0e7a6f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#docArrow)"/>
+    ${svgText(508, 352, 'git → CUDA builds + benches', T_LBL)}
   </svg>`;
   const cards = `<div class="hw-grid">
-    <div class="hw-card"><div class="role">App host · everything the user touches</div><h4>MacBook Pro 15" (2017)</h4>
+    <div class="hw-card"><div class="role">Optimizer runtime · everything the user touches</div><h4>Optimization Server — MacBook Pro 15" (2017)</h4>
       <div class="row">macOS 15.8.1 · Intel Core i7-8750H (6C/12T @ 2.20 GHz)</div>
       <div class="row">16 GB DDR4-2400 · 250 GB SSD · Radeon Pro 555X 4 GB + Intel UHD 630</div>
-      <div><span class="doc-chip">web UI :8797</span><span class="doc-chip">native engine (C++/ctypes)</span><span class="doc-chip">roster_real.db 242 MB</span></div></div>
-    <div class="hw-card"><div class="role">Dev assistant · model inference</div><h4>Office PC — "5090 box"</h4>
+      <div><span class="doc-chip">web app</span><span class="doc-chip">native engine (C++/ctypes)</span><span class="doc-chip">roster_real.db 242 MB</span></div></div>
+    <div class="hw-card"><div class="role">Model inference · dev assistant</div><h4>Local AI Server — Office PC</h4>
       <div class="row">Windows · AMD Ryzen 7 9800X3D (8C/16T)</div>
       <div class="row">GeForce RTX 5090 32 GB · 64 GB DDR5-6000</div>
-      <div><span class="doc-chip">Strata engine :8080</span><span class="doc-chip">LAN 10.0.0.227</span></div></div>
-    <div class="hw-card"><div class="role">GPU R&D target · Phase 0+</div><h4>Basement PC</h4>
+      <div><span class="doc-chip">Strata model server</span><span class="doc-chip">on LAN</span></div></div>
+    <div class="hw-card"><div class="role">GPU R&D target · Phase 0+</div><h4>CUDA Optimizer Server (R&D) — Basement PC</h4>
       <div class="row">Windows · AMD Ryzen 7 9800X3D (8C/16T)</div>
       <div class="row">GeForce RTX 4080 Super 16 GB — all CUDA builds pinned to -arch=sm_89</div>
       <div><span class="doc-chip">gpu/ + engine/phase1</span><span class="doc-chip">nsys / ncu benches</span></div></div>
