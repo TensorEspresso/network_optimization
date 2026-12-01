@@ -69,17 +69,47 @@ facts, 2026-11-30), `docs/AUDIT.md`, `docs/network_report.md`. GPU R&D track (se
   neurology, psychiatry); ZIP-centroid fallback **yes** with `location_confidence` flag;
   the real-data roster starts **empty** (contract via the Universe Add button).
 
-### 2.4 Engine vocabulary (LOCKED 2026-12-01) — names are normative in code, UI and docs
+### 2.4 Engine nomenclature (LOCKED 2026-12-01) — normative in code, UI and docs
 Resolves an existing collision: the UI and `networks.weights` already called coverage *adequacy*
 (22 sites) while engine/Python called the same thing *access* (7+8+5+20 sites).
 
-| Layer | Owns | Never owns |
-|---|---|---|
-| **distance** | the metric (haversine R=3958.8 mi; squared-chord for pass/fail), member spatial buckets, provider→bucket reach enumeration | roster state; any materialized member×provider matrix |
-| **adequacy** | per-cell member bitsets, roster union + refcounts, per-cell covered/total → **adequacy score** | anything past the pass/fail result |
-| **access** | per-(member, specialty) running min, per-cell mean, per-network normalization + no-access sentinel, and **its own clamped distance cache** (uint16 ≤ D) | the metric itself |
-| objective (thin) | weights, metric columns, `Σ w×score − costs` | geometry, bitsets |
+**One native library, four responsibilities, one optimizer above it.** The sub-names are sections,
+not separate engines — "engine" is already overloaded three ways in this repo (`libengine`, the
+`NativeEngine` wrapper class, and the GPU track's prose), and the GPU track stays its own pillar.
 
+```
+libengine
+├── geometry      metric + member buckets + provider reach enumeration. No roster state, no
+│                 materialized member×provider matrix.
+└── scoring       turns a roster projection into numbers
+    ├── adequacy    pass/fail radius test          → adequacy_score
+    ├── access      graded nearest-provider dist   → access_score
+    └── objective   weights + normalization + metric/cost terms → weighted_score
+
+optimizer (search.py) — searches, does not evaluate. Not part of scoring.
+```
+
+| Canonical name | Means | Symbol / key | Bound it uses |
+|---|---|---|---|
+| **geometry** | the metric and the spatial index | `dist(p,m)`, chord² test | — |
+| **adequacy** | binary coverage of a cell's members | `adequacy_score` | **adequacy_reach** (derived) |
+| **access** | graded proximity of nearest provider | `access_score`, `access_score_norm` | **access_clamp** (chosen) |
+| **objective** | the combination function | `weighted_score`, `networks.weights` | suite_weight |
+| **optimizer** | add/drop/swap search | `RosterOptimizer` | time_budget, patience |
+
+UI labels: **Adequacy**, **Access**, **Weighted**. Stored weights key for coverage stays
+`adequacy`; the proximity key becomes `access` (migration reads the legacy `distance` key).
+
+**Deprecated — do not reintroduce:** *distance score* (was access), *access* for coverage (was the
+old misuse), *distance engine* as a peer of adequacy/access (geometry is a layer below scoring, and
+materialized distances are access's cache), *max_distance* (splits into `access_clamp` and a
+distinct `no_access` sentinel), *reach bound / cap D* in prose.
+
+- **geometry** — the metric and the index. Haversine R = 3958.8 mi today; a squared-chord
+  comparison replaces the pass/fail test (decision-equivalent, and with per-member sin/cos
+  precomputed the per-pair test is a dot product — no trig per pair).
+  Owns member buckets and provider→bucket reach enumeration. Distances are materialized only
+  inside **access**, as its own cache, bounded by adequacy_reach / access_clamp.
 - **adequacy** — binary. A member of cell (county, specialty) is adequately covered if some
   in-roster provider of that specialty is within `cells.radius_mi`.
   `adequacy = 100 × (1/|cells|) · Σ_c covered_c / members_c` — unweighted mean over the network's
@@ -210,7 +240,8 @@ full distance recompute.
 *Structural change:* **scope comes from networks**, not from the geography picker. The `networks`
 row (states, counties, specialties, lobs, weights, radius_mode/radius_mi, suite_weight) already is
 a scope spec; the picker becomes a wrapper that builds an ad-hoc one. "National" stops being one
-giant scope and becomes many networks. Vocabulary per §2.4 — distance / adequacy / access.
+giant scope and becomes many networks. Nomenclature per §2.4 — geometry (substrate) under scoring
+(adequacy / access / objective), optimizer above it.
 
 - **2.0 Measure first.** Phase timers inside the build + a C++ bench binary →
   `engine/bench/baseline_<date>.txt` (same discipline as `gpu/bench/`). Every number below is
@@ -278,9 +309,9 @@ plan's CPU engine work.
 
 1. **Phase 1 — real DB (1.1–1.2) + conform Roster/Universe (1.3–1.4)** — the foundation;
    test adds through the app
-2. **Phase 2 — engine rearchitecture** (§2.4 vocabulary, 2.0–2.8): networks define scope;
-   distance/adequacy/access split; locality-first bitsets + incremental state + cache.
-   National becomes many networks rather than one scope.
+2. **Phase 2 — engine rearchitecture** (§2.4 nomenclature, 2.0–2.8): networks define scope;
+   geometry substrate + adequacy/access/objective scoring; locality-first bitsets + incremental
+   state + cache. National becomes many networks rather than one scope.
 3. Phase 3 (networks as the optimizer's objective — `Σ w×score − costs`) — the product direction;
    it sits directly on Phase 2's per-cell union/refcount layout, so it is designed in 2.6.
 4. Phase 4 (refresh + dedup) as ops
@@ -305,10 +336,12 @@ real data lives in the separate file `data/roster_real.db`.
   the synthetic dataset as the data layer (9 "synthetic" mentions, zero references to
   `roster_real.db` or any real row count) and predates the LOB/roster model. `/docs` now 302s to
   `/#docs`. Full text in git at `82304c6`.
-- **Engine vocabulary renamed 2026-12-01** (owner): coverage-scoring was called *access* in the
+- **Engine nomenclature locked 2026-12-01** (owner): coverage-scoring was called *access* in the
   engine/Python and *adequacy* in the UI + `networks.weights`. Locked as **adequacy** (pass/fail
-  radius test) and **access** (graded mean nearest-provider distance), with **adequacy_reach**
-  (derived discard radius) and **access_clamp** (chosen D). Supersedes "distance score" and the
+  radius test) and **access** (graded mean nearest-provider distance) under **scoring**, with
+  **geometry** as the shared substrate below it and **objective** as the combiner; bounds are
+  **adequacy_reach** (derived) and **access_clamp** (chosen). Sub-names are sections of one
+  `libengine`, not separate engines. Supersedes "distance score" and the
   distance-engine/optimization-engine phrasing. Code rename (~90 sites) lands with Phase 2.1.
 
 ---
