@@ -722,21 +722,21 @@ function renderDocHardware() {
     ${svgText(700, 73, 'Windows · Ryzen 7 9800X3D', T_TITLE)}
     ${svgText(700, 95, 'RTX 5090 32 GB · 64 GB DDR5-6000', T_BODY)}
     <line x1="700" y1="111" x2="910" y2="111" stroke="#e0e9e6" stroke-width="1"/>
-    ${svgText(700, 133, 'Engine — Strata 0.1.70 (CUDA)', T_BODY)}
+    ${svgText(700, 133, 'Engine — Strata 0.1.70 (GPU)', T_BODY)}
     ${svgText(700, 153, 'Model — Qwen 3.8 Flash Next · IQ3_S', T_BODY)}
     ${svgText(700, 173, '256K context · int8 KV · dflash2 drafting', T_SUB)}
     ${svgText(700, 191, 'vision input · model resident in VRAM', T_SUB)}
     ${cardS(680, 245, 250, 125)}
-    ${svgText(700, 271, 'CUDA OPTIMIZER SERVER · R&amp;D', T_EYE)}
+    ${svgText(700, 271, 'GPU-ACCELERATED · R&amp;D', T_EYE)}
     ${svgText(700, 293, 'Windows · Ryzen 7 9800X3D', T_TITLE)}
     ${svgText(700, 315, 'RTX 4080 Super 16 GB (sm_89)', T_BODY)}
-    ${svgText(700, 336, 'engine bring-up + benches', T_SUB)}
+    ${svgText(700, 336, 'GPU-accelerated optimizer · benches', T_SUB)}
     ${svgArrow(250, 200, 320, 200)}
     ${svgText(258, 190, 'browser', T_LBL)}
     ${svgArrow(630, 140, 680, 120)}
     ${svgText(612, 96, 'model API', T_LBL)}
     <path d="M490,290 C570,345 630,335 680,312" fill="none" stroke="#0e7a6f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#docArrow)"/>
-    ${svgText(508, 352, 'git → CUDA builds + benches', T_LBL)}
+    ${svgText(508, 352, 'git → GPU builds + benches', T_LBL)}
   </svg>`;
   const cards = `<div class="hw-grid">
     <div class="hw-card"><div class="role">Optimizer runtime · everything the user touches</div><h4>Optimization Server — MacBook Pro 15" (2017)</h4>
@@ -748,9 +748,9 @@ function renderDocHardware() {
       <div class="row">GeForce RTX 5090 32 GB · 64 GB DDR5-6000</div>
       <div class="row">Strata 0.1.70 · Qwen 3.8 Flash Next (IQ3_S quant)</div>
       <div><span class="doc-chip">ctx 262,144</span><span class="doc-chip">int8 KV</span><span class="doc-chip">dflash2 drafting</span><span class="doc-chip">vision input</span></div></div>
-    <div class="hw-card"><div class="role">GPU R&D target · Phase 0+</div><h4>CUDA Optimizer Server (R&D) — Basement PC</h4>
+    <div class="hw-card"><div class="role">GPU R&D target · Phase 0+</div><h4>GPU-Accelerated Optimizer Server (R&D) — Basement PC</h4>
       <div class="row">Windows · AMD Ryzen 7 9800X3D (8C/16T)</div>
-      <div class="row">GeForce RTX 4080 Super 16 GB — all CUDA builds pinned to -arch=sm_89</div>
+      <div class="row">GeForce RTX 4080 Super 16 GB — all GPU builds pinned to -arch=sm_89</div>
       <div><span class="doc-chip">gpu/ + engine/phase1</span><span class="doc-chip">nsys / ncu benches</span></div></div>
   </div>
   <div class="doc-note">The optimizer itself is CPU bitset scoring (native C++ via ctypes) — the GPU machines are the R&amp;D track for the next engine generation, not a runtime dependency of this app.</div>`;
