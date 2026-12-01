@@ -509,7 +509,21 @@ unchecked, so treat "Phase 0 on the basement box pending" as the live state.
   the national entity×member store is 4.54 TB not 4.5 PB, and the 8.3× was an entity×cells ratio
   rather than a work ratio. Same numbers shipped as the Documentation → **Scoring Engine** sub-tab
   (three figures: the two journeys, the budget, the CPU plan), now the default doc tab, deep-linked
-  at `#docs/scoring`.
+  at `#docs/scoring`. Rebuilt the same day as a narrative: a journey strip plus six step figures
+  (network → cells → members/providers/radius → bitsets → score arithmetic → cost → hardware),
+  all tied to one real network, replacing the three text-card figures.
+- **Worked fixture 2026-12-01 — network 7 (`Test MI Comm`).** The sub-tab now follows this network
+  end to end, and it is the intended fixture for S1–S9. Definition: state `mi`, counties
+  washtenaw+wayne, specialties cardiology+family_medicine, LOB commercial, `radius_mode=global`
+  r=15 (dataset radii for those cells would be 45/30/30/15 — the network overrides them),
+  weights 0.7 adequacy / 0.3 access. It resolves to **4 cells**, 10,231 members, **20,462
+  member-visits**, universe 817 entities / 3,165 provider rows. Per cell (r=15): wayne×cardiology
+  371 in-county providers, 718 within r+ρ, 709 covering, **338 of them outside the county**;
+  washtenaw×cardiology 138 / 605 / 358 with 220 outside. Score replay, same cells, two rosters:
+  **adequacy 70.51 for the single entity 2092 (Regents of Michigan) vs 99.93 for the full universe**,
+  raw access 9.57 mi vs 1.79 mi. Cost: today 12.31M cell scans + 35.90M max_distance haversines
+  = 48.21M, planned 23.55M chord² tests (2.05×); planned hot state **0.13 MB** — inside one core's
+  L2. Access normalization was deliberately not replayed, so no graded access value is claimed.
 - **App shape recorded 2026-12-01** (owner): App → Sections / Data layer / Scoring Engine /
   Optimization Engine, with Adequacy Score · Access Score · Weighted Score as the public score
   names, and the Optimization Engine's search space = Universe with the Roster as incumbent.
