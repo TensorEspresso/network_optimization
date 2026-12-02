@@ -28,8 +28,9 @@ from .search import RosterOptimizer
 from .config import OptimizerConfig
 from .geography import SCOPES, get_scope
 from .database import (load_all as _load_all, load_members, load_payer_roster as _load_payer_roster,
-                       load_pool, load_thresholds)
+                       load_pool, load_thresholds, _scope_where)
 from .schema import SCHEMA_VERSION, create_schema
+from .scope import derive_scope_from_networks, empty_scope
 from .selection import Selection, apply_selection, selection_options, validate as _validate_selection
 
 
@@ -156,17 +157,27 @@ def _networks_list(db_path, payer_roster: pd.DataFrame) -> dict:
             "GROUP BY network_id")}
         scores = {}
         for r in conn.execute("SELECT network_id, scored_at, membership_hash, entities, adequacy, "
-                              "access, weighted, radius_text FROM network_scores"):
+                              "access, weighted, radius_text, detail FROM network_scores"):
+            try:
+                objective = _stored_objective(json.loads(r[8] or "{}"))
+            except (ValueError, TypeError):
+                objective = None
             scores[int(r[0])] = {"scored_at": r[1], "membership_hash": r[2], "entities": r[3],
                                  "adequacy": r[4], "access": r[5], "weighted": r[6],
-                                 "radius_text": r[7],
-                                 "stale": r[2] != hashes.get(int(r[0]))}
+                                 "radius_text": r[7], "objective": objective}
         for net in nets:
             nid = int(net["id"])
             net["entity_count"] = counts.get(nid, 0)
             net["membership_hash"] = hashes.get(nid, _membership_hash(""))
-            net["score"] = scores.get(nid)
             net["radius"] = _radius_in_force(net)
+            sc = scores.get(nid)
+            if sc:
+                sc["stale_reasons"] = _score_staleness(
+                    sc["membership_hash"], net["membership_hash"],
+                    sc.get("radius_text"), net["radius"]["text"],
+                    sc.pop("objective"), _objective_sig(net.get("weights")))
+                sc["stale"] = bool(sc["stale_reasons"])
+            net["score"] = sc
     finally:
         conn.close()
     return {"networks": nets}
@@ -271,6 +282,70 @@ def _membership_hash(concat: str | None) -> str:
     return hashlib.sha1(",".join(str(i) for i in ids).encode()).hexdigest()[:12]
 
 
+def _objective_sig(weights: dict | None) -> dict:
+    """The objective a stored score was computed under, in comparable form
+    (same derivation _score_network uses)."""
+    nw = dict(weights or {})
+    return {"objective": {k: float(v) for k, v in sorted(nw.items())
+                          if k not in ("distance", "access", "columns")},
+            "access_weight": float(nw.get("access") or nw.get("distance") or 0.0)}
+
+
+def _objective_same(a: dict | None, b: dict | None) -> bool:
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return False
+    try:
+        oa, ob = a["objective"], b["objective"]
+        if oa.keys() != ob.keys():
+            return False
+        if any(abs(oa[k] - ob[k]) > 1e-9 for k in oa):
+            return False
+        return abs(a["access_weight"] - b["access_weight"]) <= 1e-9
+    except (KeyError, AttributeError, TypeError):
+        return False
+
+
+def _stored_objective(detail: dict | None) -> dict | None:
+    """Read the objective out of a stored score's detail JSON.
+
+    _score_network writes the objective under the key "adequacy" (a legacy name:
+    adequacy is the weight the network never sets directly). Normalise it here so
+    the staleness check compares like with like instead of failing on a key name.
+    """
+    if not isinstance(detail, dict):
+        return None
+    w = detail.get("weights")
+    if not isinstance(w, dict):
+        return None
+    inner = w.get("objective", w.get("adequacy"))
+    if not isinstance(inner, dict):
+        inner = {}
+    try:
+        return {"objective": {str(k): float(v) for k, v in inner.items()},
+                "access_weight": float(w.get("access_weight") or 0.0)}
+    except (TypeError, ValueError):
+        return None
+
+
+def _score_staleness(stored_hash: str, current_hash: str, stored_radius: str | None,
+                     current_radius: str, stored_objective: dict | None,
+                     current_objective: dict | None) -> list[str]:
+    """Why a STORED network score no longer describes the network.
+
+    Membership was the only trigger checked originally, but an edited radius or
+    objective invalidates the stored numbers just as completely — the score is a
+    function of all three.
+    """
+    reasons = []
+    if stored_hash != current_hash:
+        reasons.append("entities in this network changed")
+    if stored_radius and stored_radius != current_radius:
+        reasons.append("the radius rule changed")
+    if stored_objective is not None and not _objective_same(stored_objective, current_objective):
+        reasons.append("the objective changed")
+    return reasons
+
+
 def _load_network(conn, network_id: int) -> dict | None:
     row = conn.execute(f"SELECT {_NET_COLS} FROM networks WHERE id = ?",
                        (int(network_id),)).fetchone()
@@ -357,17 +432,26 @@ def _network_detail(db_path, network_id: int, payer_roster: pd.DataFrame) -> dic
             geo_params + spec_params).fetchone()[0]
         members = conn.execute(
             f"SELECT COUNT(*) FROM members p WHERE {geo_where}", geo_params).fetchone()[0]
+        radius_now = _radius_in_force(net)
         stored = conn.execute(
             "SELECT scored_at, membership_hash, entities, provider_rows, members, cells, "
             "adequacy, access, weighted, radius_mode, radius_text, detail "
             "FROM network_scores WHERE network_id = ?", (int(network_id),)).fetchone()
-        score = None
+        score: dict | None = None
         if stored:
             keys = ("scored_at", "membership_hash", "entities", "provider_rows", "members", "cells",
                     "adequacy", "access", "weighted", "radius_mode", "radius_text", "detail")
-            score = {**dict(zip(keys, stored)), "stale": (
-                stored[1] != _membership_hash(",".join(str(i) for i in mine_ids)))}
-        return {"network": net, "radius": _radius_in_force(net), "entities": entities,
+            score = dict(zip(keys, stored))   # widened: staleness keys added below
+            try:
+                stored_objective = _stored_objective(json.loads(stored[11] or "{}"))
+            except (ValueError, TypeError):
+                stored_objective = None
+            score["stale_reasons"] = _score_staleness(
+                stored[1], _membership_hash(",".join(str(i) for i in mine_ids)),
+                stored[10], radius_now["text"], stored_objective,
+                _objective_sig(net.get("weights")))
+            score["stale"] = bool(score["stale_reasons"])
+        return {"network": net, "radius": radius_now, "entities": entities,
                 "candidates": candidates, "score": score,
                 "scope_counts": {"cells": int(cells), "members": int(members)}}
     finally:
@@ -628,11 +712,21 @@ def _save_network(db_path, body: dict) -> tuple[int, str | None]:
         return 0, "name and state are required"
     primary = states[0]
 
+    # D2: counties are stored BARE lowercase — the same spelling as cells.county
+    # and members.county. A 'mi:wayne' input is accepted, but the state part folds
+    # into `states` (authoritative) and the prefix is never stored.
     def _county(c: str) -> str:
-        c = str(c).strip().lower()
-        return c if ":" in c else f"{primary}:{c}"
+        text = str(c).strip().lower()
+        if ":" in text:
+            st, name = text.split(":", 1)
+            if st and st not in states:
+                states.append(st)
+            return name
+        return text
 
     counties = sorted({_county(c) for c in (body.get("counties") or []) if str(c).strip()})
+    states = sorted(set(states))
+    primary = states[0]
     specialties = sorted({str(s).strip() for s in (body.get("specialties") or []) if str(s).strip()})
     lobs = sorted({str(lob).strip() for lob in (body.get("lobs") or []) if str(lob).strip()})
     try:
@@ -922,6 +1016,13 @@ HTML = """<!DOCTYPE html>
   .status { margin-left: auto; font-size: 11.5px; color: #8a939c; display: flex; gap: 8px;
             align-items: center; white-space: nowrap; }
   .status .dot { width: 7px; height: 7px; border-radius: 99px; background: #16a34a; display: inline-block; }
+  .status b { font-size: 12px; font-weight: 700; letter-spacing: 0.2px; color: #0e7a6f; }
+  .status .logline { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+  .status.busy .dot { background: #d97706; animation: statusPulse 1.1s ease-in-out infinite; }
+  .status.busy b { color: #b45309; }
+  .status.err .dot { background: #dc2626; }
+  .status.err b { color: #b91c1c; }
+  @keyframes statusPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
   .infobtn { border: 1px solid #e5e5e0; background: #fff; color: #8a939c; border-radius: 99px;
              width: 19px; height: 19px; padding: 0; font-size: 11px; line-height: 1; cursor: pointer; }
   .infobtn:hover { background: #fff; color: #0e7a6f; }
@@ -1064,7 +1165,7 @@ HTML = """<!DOCTYPE html>
         <div id="roster-empty" class="muted">— empty · run Optimize, or add entities from Candidates —</div>
         <table class="roster-table compact" id="roster-table">
           <thead>
-            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th class="num">Δ vs current</th><th></th></tr>
+            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th></th></tr>
           </thead>
           <tbody id="roster-rows"></tbody>
         </table>
@@ -1074,7 +1175,7 @@ HTML = """<!DOCTYPE html>
         <div id="aside-empty" class="muted">— nothing set aside —</div>
         <table class="roster-table compact" id="aside-table">
           <thead>
-            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th class="num">Δ vs current</th><th></th></tr>
+            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th></th></tr>
           </thead>
           <tbody id="aside-rows"></tbody>
         </table>
@@ -1083,7 +1184,7 @@ HTML = """<!DOCTYPE html>
       <div id="tab-pool" style="display:none">
         <table class="pool-table compact">
           <thead>
-            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th class="num">Δ vs current</th><th></th></tr>
+            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th></th></tr>
           </thead>
           <tbody id="pool-rows"></tbody>
         </table>
@@ -1092,7 +1193,7 @@ HTML = """<!DOCTYPE html>
       <div id="tab-plan">
         <div id="plan-section">
           <div class="sec-h">Optimized plan <span class="muted" id="plan-count"></span><span class="muted" id="plan-updating" style="display:none">— re-optimizing…</span></div>
-          <div class="muted" id="plan-hint">— run Optimize (or any add / remove / set-aside) to see the recommended roster in order —</div>
+          <div class="muted" id="plan-hint">— optimization is not enabled yet; build the roster with Add / Remove / Set aside, and score a network from its own page —</div>
           <table class="plan-table compact" id="plan-table" style="display:none">
             <thead>
               <tr><th class="num">#</th><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th class="num">Δ added</th><th class="num">Running</th><th></th></tr>
@@ -1107,9 +1208,9 @@ HTML = """<!DOCTYPE html>
     <div class="rail">
       <div class="panel" id="objective-panel">
       <h2 class="panel-title">Objectives — live roster
-        <button class="infobtn" title="These weights drive the live roster in the current scope. Adequacy takes the remainder, so it is never set directly. Changing a weight re-scores the current roster instantly; the roster itself only changes when you press Optimize. Each network keeps its own objective, set on that network's Edit form.">i</button></h2>
+        <button class="infobtn" title="These weights drive the live roster in the current scope. Adequacy takes the remainder, so it is never set directly. Changing a weight re-scores the current roster instantly; the roster itself only changes when you add or remove entities (optimization is not enabled yet). Each network keeps its own objective, set on that network's Edit form.">i</button></h2>
       <div class="panel-head">
-        <button id="optimize-btn">Optimize (Phase 1)</button>
+        <button id="optimize-btn" disabled title="Not enabled yet — optimization returns with the all-networks objective">Optimize — not enabled yet</button>
         <button id="clear-btn" class="ghost">Clear roster</button>
         <button id="unaside-btn" class="ghost">Undo all set-asides</button>
         <span class="muted" id="optimizing"></span>
@@ -1154,7 +1255,6 @@ HTML = """<!DOCTYPE html>
       </div>
       <table class="payer-table compact" id="universe-table">
         <thead><tr><th>Entity</th><th class="num">Providers</th>
-          <th class="num" title="change to the current live score if this entity joined the roster">Δ vs current</th>
           <th>Specialties</th><th>Counties</th><th>States</th><th></th></tr></thead>
         <tbody id="universe-rows"></tbody>
       </table>
@@ -1170,9 +1270,9 @@ HTML = """<!DOCTYPE html>
   </main><!-- /main -->
 
 <script>
-const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, urban_radii: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null, universe_sort: 'providers', universe_in_scope: false, networks: [] };
+const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, urban_radii: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null, universe_sort: 'providers', universe_in_scope: false, networks: [], engine: null };
 let lobEdit = null;  // { entity, lobs } — inline LOB editor on the Roster page
-function pct(x) { return Number(x).toFixed(2) + '%'; }
+function pct(x) { return (x === null || x === undefined) ? '—' : Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
 const VIEW_TITLES = { roster: 'Roster', networks: 'Networks', optimization: 'Optimization', universe: 'Healthcare Universe', docs: 'Documentation' };
@@ -1325,7 +1425,7 @@ function renderDocScoring() {
     ['', "inside the geography + specialties: " + specRows, 'g'],
     ['stored score', sc.adequacy + ' adequacy · ' + sc.access + ' access', 'k'],
     ['', 'weighted ' + sc.weighted + ' at ' + w.adequacy + ' / ' + w.distance +
-     ' · rescored on membership change', 'g'],
+     ' · scored on demand from the network page', 'g'],
     ['', 'scored ' + sc.scored_at.slice(0, 16) + ' · hash ' + sc.hash, 'g'],
   ];
   defRows.forEach(([k, v, kind], i) => {
@@ -1765,9 +1865,37 @@ function renderDocDataLayer() {
 }
 renderDocs();
 
+// Topbar status: what the app is doing right now (was a scope badge).
+const ACTION_LABELS = {
+  '/api/add': 'adding to roster',
+  '/api/remove': 'removing from roster',
+  '/api/set_aside': 'setting aside',
+  '/api/clear': 'clearing roster',
+  '/api/reset_aside': 'restoring set-asides',
+  '/api/set_weights': 'updating weights',
+  '/api/optimize': 'running optimization',
+  '/api/save_network': 'saving network',
+  '/api/delete_network': 'deleting network',
+  '/api/network_membership': 'updating network membership',
+  '/api/network_rescore': 'scoring network',
+  '/api/add_roster': 'contracting entity',
+  '/api/remove_roster': 'un-contracting entity',
+  '/api/set_lobs': 'saving LOBs',
+  '/api/set_geography': 'switching geography',
+  '/api/set_selection': 'applying selection',
+};
+let pendingAction = null;
+
 async function api(path, body) {
-  const res = await fetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : '{}' });
-  return res.json();
+  pendingAction = ACTION_LABELS[path] || null;
+  if (pendingAction) paintStatus('');
+  try {
+    const res = await fetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : '{}' });
+    return res.json();
+  } finally {
+    pendingAction = null;
+    paintStatus(state.log || '');
+  }
 }
 
 function rowMap() {
@@ -1776,15 +1904,26 @@ function rowMap() {
   return m;
 }
 
+function statusText() {
+  const e = state.engine || {};
+  const secs = Math.max(0, Math.round(e.seconds || 0));
+  if (e.state === 'error') return ['err', 'scoring error', String(e.error || '').slice(0, 90)];
+  if (pendingAction && e.state === 'building') return ['busy', pendingAction, `building scoring engine · ${secs}s`];
+  if (pendingAction) return ['busy', pendingAction, ''];
+  if (e.state === 'building') return ['busy', 'building scoring engine', `${secs}s · scores show — until ready`];
+  if (e.state === 'ready') return ['ok', 'ready', `${e.cells || 0} cells scored`];
+  if (e.state === 'waiting') return ['ok', 'ready', e.reason || 'no scoring scope yet'];
+  return ['ok', 'ready', ''];
+}
+
 function paintStatus(log) {
   const el = document.getElementById('app-status');
   if (!el) return;
-  const parts = [];
-  for (const net of (state.networks || [])) {
-    if (net.score) parts.push(`${net.name} ${net.score.weighted} · scored ${net.score.scored_at}`);
-  }
-  const line = log || parts[0] || `scope: ${(state.scope && state.scope.label) || 'none'}`;
-  el.innerHTML = `<span class="dot"></span><span>${esc(line)}</span>`;
+  const [cls, head, sub] = statusText();
+  el.className = 'status ' + cls;
+  el.innerHTML = `<span class="dot"></span><b>${esc(head)}</b>`
+    + (sub ? `<span class="muted">${esc(sub)}</span>` : '')
+    + (log ? `<span class="muted logline" title="${esc(log)}">${esc(log)}</span>` : '');
 }
 
 function loadNetworkSummary() {
@@ -1803,6 +1942,7 @@ function paintScopeRail() {
     ['counties', (sel.counties || []).length ? sel.counties.join(', ') : 'all in scope'],
     ['specialties', (sel.specialties || []).length ? sel.specialties.join(', ') : 'all'],
     ['cells · members', `${state.cells || 0} · ${(state.members || 0).toLocaleString()}`],
+    ['scoring engine', engineLabel()],
   ];
   host.innerHTML = lines.map(([k, v]) =>
     `<div class="line"><span class="muted">${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
@@ -2069,13 +2209,9 @@ function renderUniverse() {
     const shortName = String(r.entity).split(' (Organization-')[0];
     const coList = (r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1));
     const more = (r.county_total || 0) > coList.length ? ` (+${r.county_total - coList.length} more)` : '';
-    const d = r.delta;
-    const deltaHtml = (d == null) ? '<span class="muted">—</span>'
-      : (d > 0 ? `<span class="delta pos">+${d.toFixed(1)}</span>` : '<span class="delta zero">0.0</span>');
     tr.innerHTML = `
       <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong>${r.out_of_scope ? ' <span class="muted">· outside scored geography</span>' : ''}</td>
       <td class="num">${r.providers.toLocaleString()}</td>
-      <td class="num">${deltaHtml}</td>
       <td><span class="cnt" title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length}</span></td>
       <td><span class="cnt" title="${esc(coList.join(' · '))}${more}">${(r.county_total || coList.length)}</span></td>
       <td><span class="cnt" title="${esc((r.states || []).join(' · '))}">${(r.states || []).length}</span></td>
@@ -2146,7 +2282,6 @@ function renderRoster() {
       <td><span class="badge">in roster</span><strong>${esc(e)}</strong></td>
       <td>${r.providers}</td>
       <td>${esc(r.specialties.join(' · '))}</td>
-      <td><span class="muted">—</span></td>
       <td class="row-actions">
         <button class="small ghost" data-act="remove" data-e="${esc(e)}">Remove</button>
         <button class="small aside-btn" data-act="aside" data-e="${esc(e)}">Set aside</button>
@@ -2184,7 +2319,6 @@ function renderAside() {
       <td><span class="aside-tag">set aside</span><strong>${esc(e)}</strong></td>
       <td>${r.providers}</td>
       <td>${esc(r.specialties.join(' · '))}</td>
-      <td><span class="muted">—</span></td>
       <td class="row-actions">
         <button class="small" data-e="${esc(e)}">Add back</button>
       </td>`;
@@ -2268,22 +2402,17 @@ function renderPool() {
   const rows = (state.rows || []).filter(r => !roster.includes(r.entity));
   const totalEnt = (state.universe_rollup && state.universe_rollup.entities) || 0;
   count.textContent = rows.length < totalEnt
-    ? `(top ${rows.length} by impact · ${totalEnt.toLocaleString()} entities total — search on the Healthcare Universe page)`
+    ? `(top ${rows.length} by provider count · ${totalEnt.toLocaleString()} entities total — search on the Healthcare Universe page)`
     : `(${rows.length})`;
   tbody.innerHTML = '';
   for (const row of rows) {
     const isAside = aside.includes(row.entity);
     const badge = isAside ? '<span class="aside-tag">set aside</span>' : '';
-    const d = row.delta;
-    const deltaHtml = isAside ? '<span class="muted">—</span>' :
-      (d == null ? '<span class="muted">—</span>' :
-        (d > 0 ? `<span class="delta pos">+${d.toFixed(1)}</span>` : `<span class="delta zero">0.0</span>`));
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${badge}<strong>${esc(row.entity)}</strong></td>
       <td>${row.providers}</td>
       <td>${esc(row.specialties.join(' · '))}</td>
-      <td>${deltaHtml}</td>
       <td class="row-actions">
         <button class="small" data-act="add" data-e="${esc(row.entity)}">Add</button>
         <button class="small aside-btn" data-act="aside" data-e="${esc(row.entity)}">${isAside ? 'Restore' : 'Set aside'}</button>
@@ -2298,12 +2427,60 @@ async function refresh() {
   applyState(await res.json());
 }
 
+// ── scoring engine readiness ──
+// The engine is built in a server-side worker thread, so the page renders from
+// the database immediately and score-dependent fields show "—" until it reports
+// ready. This poller re-fetches state exactly once when that happens.
+let engineTimer = null;
+function engineLabel() {
+  const e = state.engine;
+  if (!e) return 'unknown';
+  if (e.state === 'ready') return `ready · ${e.seconds}s build · ${e.cells || 0} cells`;
+  if (e.state === 'error') return `FAILED: ${e.error || 'see server log'}`;
+  if (e.state === 'waiting') return `waiting — ${e.reason || 'no scope yet'}`;
+  if (e.state === 'idle') return 'idle — starts on the first score/optimize action';
+  return `building… ${Math.round(e.seconds || 0)}s`;
+}
+async function replayPending() {
+  // Re-run the scoring action that the 503 deferred, exactly once.
+  const r = state.pendingRetry;
+  if (!r) return;
+  state.pendingRetry = null;
+  const data = await api(r.path, r.body);
+  if (data && data.error) { applyState(data); return; }
+  applyState(data);
+  schedulePlan();
+}
+function watchEngine() {
+  const e = state.engine;
+  if (!e || e.state === 'error' || e.state === 'idle' || e.state === 'waiting') {
+    if (engineTimer) { clearTimeout(engineTimer); engineTimer = null; }
+    return;
+  }
+  if (e.state === 'ready') {
+    if (engineTimer) { clearTimeout(engineTimer); engineTimer = null; }
+    replayPending();
+    return;
+  }
+  if (engineTimer) return;
+  engineTimer = setTimeout(() => { engineTimer = null; refresh(); }, 3000);
+}
+
 function applyState(data) {
+  // Error payloads (notably 503 engine_not_ready from scoring actions) carry no
+  // state fields — merging them would blank every column, so surface the
+  // message and keep the current view.
+  if (data && data.error) {
+    state.log = data.message || data.error;
+    state.engine = data.engine || state.engine || null;
+    if (data.retry) state.pendingRetry = data.retry;
+    watchEngine();
+    render();
+    return;
+  }
   state.scope = data.scope || null;
   state.scopes = data.scopes || state.scopes || [];
   state.selection = data.selection || null;
-  state.selection_counties = data.selection_counties || [];
-  state.selection_specialties = data.selection_specialties || [];
   state.score = data.score;
   state.access = data.access;
   state.distance = data.distance;
@@ -2317,6 +2494,8 @@ function applyState(data) {
   state.members = data.members;
   state.cells = data.cells;
   state.rows = data.rows;
+  state.engine = data.engine || state.engine || null;
+  watchEngine();
   state.payer_roster = data.payer_roster || [];
   state.payer_rollup = data.payer_rollup || null;
   state.universe_rollup = data.universe_rollup || state.universe_rollup;
@@ -2441,10 +2620,13 @@ let planInFlight = false;
 let planQueued = false;
 let planTimer = null;
 
-// Debounced auto-preview: rapid add/remove bursts coalesce into ONE optimizer run.
+// Auto-preview hook: kept as a no-op while optimization is disabled.
 function schedulePlan(delay = 700) {
-  if (planTimer) clearTimeout(planTimer);
-  planTimer = setTimeout(() => { planTimer = null; refreshPlan(); }, delay);
+  // Optimization is not enabled yet, so no add / remove / set-aside may start an
+  // optimizer run behind the scenes (the server also answers 409
+  // optimization_disabled for /api/optimize). To bring the live preview back:
+  //   if (planTimer) clearTimeout(planTimer);
+  //   planTimer = setTimeout(() => { planTimer = null; refreshPlan(); }, delay);
 }
 
 async function refreshPlan() {
@@ -2642,7 +2824,7 @@ function renderNetworks() {
           `<span>access <b>${n.score.access}</b></span>` +
           `<span>weighted <b>${n.score.weighted}</b></span>` +
           `<span class="muted">scored ${esc(n.score.scored_at)} · ${esc(n.radius_text || '')}</span>` +
-          (n.score.stale ? '<span class="lob-badge" style="background:#b45309;color:#fff">entities in this network changed since scoring</span>' : '') +
+          (n.score && n.score.stale ? '<span class="lob-badge" style="background:#b45309;color:#fff">stored score is out of date — ' + esc((n.score.stale_reasons || ['something scored has since changed']).join(' · ')) + '</span>' : '') +
           `</div>`
         : '<div class="scoreline"><span class="muted">not scored — add entities, then score this network</span></div>'}
       <div class="net-detail" id="net-detail-${n.id}" style="display:none"></div>`;
@@ -2685,7 +2867,7 @@ function paintNetDetail(id, box, data) {
           <th title="people living in the cells this network covers — the population adequacy and access are computed over">Members (people)</th>
           <th title="provider records inside the geography and specialties this network covers">Providers within scope</th>
           <th title="entities contracted into this network">Entities in network</th></tr></thead>
-        <tbody><tr><td>${esc(score.scored_at)}${score.stale ? ' · entities changed since scoring' : ''}</td>
+        <tbody><tr><td>${esc(score.scored_at)}${score.stale ? ' · ' + esc((score.stale_reasons || ['changed since scoring']).join(' · ')) : ''}</td>
           <td><strong>${score.adequacy}</strong></td><td><strong>${score.access}</strong></td>
           <td><strong>${score.weighted}</strong></td><td>${score.cells}</td>
           <td>${Number(score.members).toLocaleString()}</td><td>${Number(score.provider_rows).toLocaleString()}</td>
@@ -2985,13 +3167,28 @@ fetchNetworks();
 """
 
 
+# Actions that mutate or read the scoring engine. The engine is built in a
+# worker thread, so these answer 503/engine_not_ready until it exists; the UI
+# shows "engine building" and retries. Read-only views and SQL-backed actions
+# (networks, roster CRUD, universe search, /api/network_rescore) never wait.
+# Scoring actions that must wait for a built engine. /api/optimize is NOT here:
+# optimization is disabled for now (guarded in the handler), so it never starts
+# an engine build.
+ENGINE_ACTIONS = frozenset({
+    "/api/add", "/api/remove", "/api/set_aside", "/api/clear",
+    "/api/reset_aside", "/api/set_weights",
+})
+
+
 class _State:
     """In-process app state (single-threaded via a lock)."""
 
-    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None, selection=None, options=None, payer_roster=None, db_path=None):
+    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None, selection=None, options=None, payer_roster=None, db_path=None,
+                 initial_entities=None, initial_asides=None):
         self.scope = scope
         self.db_path = db_path
         self._nat_rollup = None
+        self._waiting_reason: str | None = None
         self._member_census: dict[tuple[str, str], int] | None = None
         self.payer_roster = payer_roster if payer_roster is not None else pd.DataFrame()
         self.scope_info = None
@@ -3000,23 +3197,147 @@ class _State:
         self.selection = selection
         if options is not None:
             self._county_options, self._specialty_options = options
-        else:
+        elif pool is not None:
             self._county_options, self._specialty_options = selection_options(thresholds, pool, members)
-        self.pool = pool.copy()
-        self.pool["entity"] = self.pool["entity"].astype(str).str.lower()
+        else:
+            # No frames at boot: the dropdowns fall back to the SQL roll-up
+            # (see state_json's selection_* fields).
+            self._county_options, self._specialty_options = [], []
+        # The engine's data window (pool/members/thresholds) is NOT loaded at
+        # startup — it is built for a scope when scoring is first triggered.
+        # Nothing the UI lists depends on it, so it stays None until then.
+        self.pool = pool.copy() if pool is not None else None
+        if self.pool is not None:
+            self.pool["entity"] = self.pool["entity"].astype(str).str.lower()
         self.members = members
-        self.thresholds = thresholds
+        self.thresholds = thresholds or {}
         self.weights = dict(weights or {})
         self.distance_weight = float(distance_weight)
-        self.engine = NativeEngine(members, self.pool, thresholds)
-        self.engine.set_objective(self.weights, self.distance_weight)
-        # Seed the live roster (from the database) into the engine
-        if initial_roster is not None and len(initial_roster) > 0:
-            for entity in initial_roster["entity"].astype(str).str.lower().unique():
-                self.engine.add(entity)
+
+        # The engine is a scoring accelerator, not a data store: booting the app
+        # must not wait for it (its build is 7-50 s and it used to block
+        # serve_forever, so the UI was unreachable while it ran). It is not built
+        # at all until a scoring action asks for it (see ensure_engine()); every
+        # score-dependent field reports null until it is ready.
+        self.engine = None
+        self.engine_error: str | None = None
+        self._engine_lock = threading.Lock()
+        self._engine_started: float | None = None      # set when a build is asked for
+        self._engine_ready_at: float | None = None
+        self._engine_thread: threading.Thread | None = None
+        self._initial_entities = (list(dict.fromkeys(initial_entities)) if initial_entities is not None
+                                  else (list(dict.fromkeys(initial_roster["entity"].astype(str).str.lower()))
+                                        if initial_roster is not None and len(initial_roster) > 0 else []))
+        self._initial_asides = list(dict.fromkeys(initial_asides)) if initial_asides is not None else []
+        if not self._initial_entities and pool is None and db_path is not None:
+            # Contracted roster rows are durable data. With no frames loaded at boot
+            # the working roster is seeded straight from the roster table, so what
+            # you contracted in an earlier session is still on the roster now.
+            conn = sqlite3.connect(str(db_path))
+            try:
+                self._initial_entities = [str(r[0]) for r in conn.execute(
+                    "SELECT lower(e.name) FROM roster r JOIN entities e ON e.id = r.entity_id "
+                    "WHERE r.session = 'default' AND r.role = 'member' ORDER BY 1")]
+            except sqlite3.Error:
+                pass
+            finally:
+                conn.close()
+
+    def ensure_engine(self) -> None:
+        """Start the engine build only when a scoring action asks for it.
+
+        Every listing the page shows comes from SQLite, so a session that only
+        browses networks never pays for a build. One build at a time per scope.
+        """
+        with self._engine_lock:
+            if self.engine is not None or self._engine_thread is not None or self.engine_error:
+                return
+            if not self.scope or self.scope.get("empty"):
+                # Nothing to score yet. A fresh app with no saved networks is a
+                # normal state, not a failure: no build starts and no error is
+                # remembered, so saving a network is all that is needed.
+                self._waiting_reason = ("no networks saved — save a network to define "
+                                        "the scoring scope")
+                return
+            self._engine_started = time.time()
+            self._engine_thread = threading.Thread(target=self._build_engine,
+                                                   name="engine-build", daemon=True)
+            self._engine_thread.start()
+
+    def _build_engine(self) -> None:
+        """Worker thread: build the scoring window for the current scope, then
+        the engine, then re-apply the stored roster.
+
+        The window (providers/members/cells for the geography the saved networks
+        define) is the expensive part — it is only paid when something actually
+        asks for a score.
+        """
+        try:
+            if self.pool is None:
+                if self.db_path is None:
+                    raise RuntimeError("no database to build the scoring window from")
+                if not self.scope or self.scope.get("empty"):
+                    raise RuntimeError("no networks saved — the scoring scope comes from your networks")
+                t0 = time.time()
+                self.pool, self.members, self.thresholds, _ = _load_all(self.db_path, scope=self.scope)
+                print(f"  Scoring window: {self.scope['label']} · {len(self.pool)} providers · "
+                      f"{len(self.members)} members ({time.time() - t0:.1f}s)")
+            eng = NativeEngine(self.members, self.pool, self.thresholds)
+            eng.set_objective(self.weights, self.distance_weight)
+            for entity in self._initial_entities:
+                eng.add(entity)
+            for entity in self._initial_asides:
+                eng.set_aside(entity, True)
+            with self._engine_lock:
+                self.engine = eng
+                self._engine_ready_at = time.time()
+                started = self._engine_started or self._engine_ready_at
+            print(f"  Engine ready in {self._engine_ready_at - started:.1f}s")
+        except Exception as exc:                       # surfaced via engine_status()
+            self.engine_error = f"{type(exc).__name__}: {exc}"
+            print(f"  Engine build FAILED: {self.engine_error}")
+
+    def engine_status(self) -> dict:
+        """UI-facing readiness for scoring. Also the gate for scoring endpoints."""
+        with self._engine_lock:
+            eng = self.engine
+            started = self._engine_started
+        if eng is not None:
+            secs = round((self._engine_ready_at or time.time()) - (started or time.time()), 1)
+            return {"state": "ready", "seconds": secs, "error": None,
+                    "cells": eng.cell_count, "scope": self.scope_info}
+        if started is None:
+            # No scoring action yet: the engine does not exist and nothing is
+            # running on its behalf. `waiting` means an action asked but the
+            # app has no scope yet (no saved networks) — retryable, not an error.
+            if self._waiting_reason:
+                return {"state": "waiting", "seconds": 0.0, "error": None,
+                        "reason": self._waiting_reason,
+                        "cells": None, "scope": self.scope_info}
+            return {"state": "idle", "seconds": 0.0, "error": None,
+                    "cells": None, "scope": self.scope_info}
+        return {"state": "error" if self.engine_error else "building",
+                "seconds": round(time.time() - started, 1),
+                "error": self.engine_error, "cells": None, "scope": self.scope_info}
+
+    def engine_ready(self) -> bool:
+        with self._engine_lock:
+            return self.engine is not None
+
+    def live_roster_entities(self) -> list[str]:
+        """Roster entities whether or not the engine exists yet (boot / rebuild)."""
+        eng = self.engine
+        return list(eng.roster_entities()) if eng is not None else list(self._initial_entities)
+
+    def live_aside_entities(self) -> list[str]:
+        eng = self.engine
+        return list(eng.aside_entities()) if eng is not None else list(self._initial_asides)
 
     def rebuild_optimizer(self, max_rounds=60, patience=5, enable_swaps=False):
         """Create a fresh optimizer over the current engine roster + set-asides."""
+        if self.pool is None or self.engine is None:
+            raise RuntimeError("the optimizer needs the scoring window, which is built "
+                               "by the first scoring action")
         roster_entities = self.engine.roster_entities()
         roster_df = self.pool[self.pool["entity"].isin(roster_entities)].copy()
         aside = self.engine.aside_entities()
@@ -3115,7 +3436,7 @@ class _State:
                                     "counties": [c for st in sorted(counties_by_state) for c in counties_by_state[st]],
                                     "states": sorted(counties_by_state),
                                     "counties_by_state": counties_by_state}
-        return {**self._nat_rollup, "members": int(len(self.members))}
+        return {**self._nat_rollup, "members": self._member_count()}
 
     UNIVERSE_SORTS = {
         "providers": "n DESC, e.name",
@@ -3138,8 +3459,11 @@ class _State:
         limit = max(1, min(int(limit or 50), 200))
         roster_lower = {str(n).lower() for n in self.payer_roster["name"]} \
             if len(self.payer_roster) else set()
-        pool_names = set(self.engine.entity_stats())  # engine keys are lowercased
-        current_weighted = self.engine.weighted_score()
+        eng = self.engine
+        # No engine and no scoring window means nothing is being scored yet, so
+        # no entity is in scope rather than every entity being out of one.
+        pool_names = (set(eng.entity_stats()) if eng is not None
+                      else (set(self.pool["entity"]) if self.pool is not None else set()))
 
         if self.db_path is None:  # synthetic/no-db fallback: query the scoped pool
             pool = self.pool
@@ -3168,12 +3492,10 @@ class _State:
             for entity in ordered[offset:offset + limit]:
                 r = agg.loc[entity]
                 in_roster = str(entity).lower() in roster_lower
-                delta = None if in_roster else self.engine.weighted_score_candidate(entity) - current_weighted
                 page.append({"entity": entity, "providers": int(r["providers"]),
                              "specialties": list(r["specialties"]), "counties": list(r["counties"]),
                              "county_total": len(set(r["counties"])), "states": list(r["states"]),
-                             "in_roster": in_roster, "out_of_scope": False,
-                             "delta": round(delta, 2) if delta is not None else None})
+                             "in_roster": in_roster, "out_of_scope": False})
             return {"rows": page, "total": total, "offset": offset, "limit": limit,
                     "rollup": self._universe_rollup()}
 
@@ -3196,9 +3518,10 @@ class _State:
         # engine is scoring. County names alone are not enough — Wayne counties
         # exist in 18 states, and matching on county alone pulls in 407 entities
         # (NC, OH, NY, IN, MS...) that the engine will never see.
-        scope_pairs = sorted({(str(st).lower(), str(co).lower())
-                              for st, co in zip(self.pool["state"], self.pool["county"])
-                              if st and co}) if in_scope else []
+        scope_pairs = (sorted({(str(st).lower(), str(co).lower())
+                               for st, co in zip(self.pool["state"], self.pool["county"])
+                               if st and co})
+                       if (in_scope and self.pool is not None) else [])
         if in_scope:
             if scope_pairs:
                 where.append("EXISTS (SELECT 1 FROM providers q JOIN _scope_pairs sp "
@@ -3262,9 +3585,6 @@ class _State:
             name_l = str(name).lower()
             in_roster = name_l in roster_lower
             out_of_scope = name_l not in pool_names
-            delta = None
-            if not in_roster and not out_of_scope:
-                delta = self.engine.weighted_score_candidate(name) - current_weighted
             page.append({
                 "entity": str(name),
                 "providers": int(n),
@@ -3274,41 +3594,110 @@ class _State:
                 "states": sorted(d["st"]),
                 "in_roster": in_roster,
                 "out_of_scope": out_of_scope,
-                "delta": round(delta, 2) if delta is not None else None,
             })
         return {"rows": page, "total": total, "offset": offset, "limit": limit,
                 "rollup": self._universe_rollup()}
 
+    def _scope_where(self):
+        """(where, params) for the current scope's geography, over a `state`/
+        `county` column pair. The SQL listing fallbacks use it so the candidate
+        list never offers entities the engine could not score."""
+        return _scope_where(self.scope)
+
+    def _pool_stats(self) -> dict[str, dict]:
+        """entity -> {providers, specialties}.
+
+        From the loaded scoring window when one exists; otherwise straight from
+        SQL, filtered by the scope the networks define — the point of deferring
+        the window is to skip the memory, not to list the whole country as a
+        candidate. With no networks there is no scope, so there are no candidates
+        yet (the UI says so); the Healthcare Universe page stays national.
+        """
+        if self.pool is not None:
+            agg = self.pool.groupby("entity").agg(
+                providers=("id", "count"),
+                specialties=("specialty", lambda s: sorted(set(str(x) for x in s))))
+            return {str(e): {"providers": int(r["providers"]), "specialties": list(r["specialties"])}
+                    for e, r in agg.iterrows()}
+        if self.db_path is None:
+            return {}
+        if self.scope and self.scope.get("empty"):
+            return {}
+        where, params = self._scope_where()
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            rows = conn.execute(
+                "SELECT lower(e.name), COUNT(*), GROUP_CONCAT(DISTINCT p.specialty) "
+                "FROM entities e JOIN providers p ON p.entity_id = e.id "
+                f"{where} GROUP BY 1 ORDER BY 2 DESC LIMIT 2001", params).fetchall()
+        finally:
+            conn.close()
+        return {str(r[0]): {"providers": int(r[1]),
+                            "specialties": sorted(x for x in (r[2] or "").split(",") if x)}
+                for r in rows if r[0]}
+
+    def _provider_count(self) -> int:
+        """Providers in the scoring window, or in the scope's geography if no
+        window is built yet (never the whole database: this number is labelled
+        'within scope' in the UI)."""
+        if self.pool is not None:
+            return int(len(self.pool))
+        if self.db_path is None:
+            return 0
+        if self.scope and self.scope.get("empty"):
+            return 0
+        where, params = self._scope_where()
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            return int(conn.execute(f"SELECT COUNT(*) FROM providers {where}", params).fetchone()[0])
+        finally:
+            conn.close()
+
+    def _member_count(self) -> int:
+        if self.members is not None:
+            return int(len(self.members))
+        if self.db_path is None:
+            return 0
+        if self.scope and self.scope.get("empty"):
+            return 0
+        where, params = self._scope_where()
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            return int(conn.execute(f"SELECT COUNT(*) FROM members {where}", params).fetchone()[0])
+        finally:
+            conn.close()
+
     def state_json(self, log=""):
-        stats = self.engine.entity_stats()
-        current = self.engine.score()
-        cur_distance = self.engine.distance_score()
-        current_weighted = self.engine.weighted_score()
+        eng = self.engine
+        ready = eng is not None
+        stats = eng.entity_stats() if ready else self._pool_stats()
+        current = eng.score() if ready else None
+        cur_distance = eng.distance_score() if ready else None
+        current_weighted = eng.weighted_score() if ready else None
         rows = []
-        roster_set = set(self.engine.roster_entities())
-        aside_set = set(self.engine.aside_entities())
+        roster_set = set(eng.roster_entities()) if ready else set(self._initial_entities)
+        aside_set = set(eng.aside_entities()) if ready else set(self._initial_asides)
         # Rows for the recommendation UI: top 2000 entities by provider count + everything
-        # in the live roster / set-asides. Delta evaluation is per-entity, so it stays capped
-        # even when the scoped pool holds millions of providers (real-data conformance, Phase 1.3).
+        # in the live roster / set-asides. No per-row scoring here — the candidate Δ column
+        # was removed because it cost one full engine evaluation per row (2,000 x 8.2 ms at
+        # mi+in ≈ 16 s inside /api/state). Scores come from the roster header and Optimize.
         top = sorted(stats, key=lambda e: -stats[e]["providers"])[:2000]
         wanted = list(dict.fromkeys([*top, *roster_set, *aside_set]))
         for entity in wanted:
             st = stats.get(entity, {"providers": 0, "specialties": []})
-            delta = None
-            if entity not in roster_set and entity not in aside_set:
-                delta = self.engine.weighted_score_candidate(entity) - current_weighted
             rows.append({
                 "entity": entity,
                 "providers": st["providers"],
                 "specialties": st["specialties"],
-                "delta": round(delta, 2) if delta is not None else None,
             })
-        rows.sort(key=lambda r: (-(r["delta"] or 0)))
+        rows.sort(key=lambda r: (-r["providers"], str(r["entity"]).lower()))
         non_access_w = self.distance_weight + sum(self.weights.values())
         payer_roster = []
         in_scope = 0
         _lob_counts: dict[str, int] = {}
-        scope_pool_counts = self.pool["entity"].astype(str).str.lower().value_counts().to_dict()
+        scope_pool_counts = ({str(e).lower(): int(n) for e, n in
+                              self.pool["entity"].astype(str).str.lower().value_counts().items()}
+                             if self.pool is not None else {})
         roster_ids = [int(float(r["entity_id"])) for _, r in self.payer_roster.iterrows()
                       if r.get("entity_id") is not None]
         net_counts = _roster_network_counts(self.db_path, roster_ids)
@@ -3360,23 +3749,32 @@ class _State:
                 "radius_miles": (self.selection.radius_miles if self.selection else None),
                 "describe": (self.selection.describe() if self.selection else "all counties · all specialties"),
             },
-            "selection_counties": self._county_options,
-            "selection_specialties": self._specialty_options,
-            "score": round(current_weighted, 2),
-            "access": round(current, 2),
-            "distance": round(cur_distance, 2),
+            "score": round(current_weighted, 2) if current_weighted is not None else None,
+            "access": round(current, 2) if current is not None else None,
+            "distance": round(cur_distance, 2) if cur_distance is not None else None,
             "access_weight": round(max(0.0, 1.0 - non_access_w), 3),
             "distance_weight": self.distance_weight,
             "weights": dict(self.weights),
             "urban_radii": URBAN_RADII,
-            "roster": self.engine.roster_entities(),
-            "aside": self.engine.aside_entities(),
-            "providers": int(len(self.pool)),
-            "members": int(len(self.members)),
-            "cells": self.engine.cell_count,
+            "roster": eng.roster_entities() if ready else list(self._initial_entities),
+            "aside": eng.aside_entities() if ready else list(self._initial_asides),
+            "providers": self._provider_count(),
+            "members": self._member_count(),
+            "cells": eng.cell_count if ready else None,
+            "engine": self.engine_status(),
             "rows": rows,
             "log": log,
         }
+
+
+def _scope_signature(scope: dict | None) -> tuple:
+    """(states, counties) as stored: two scopes mean the same data load iff
+    these match. `None` counties means every county in those states."""
+    if not scope:
+        return ((), ())
+    counties = scope.get("counties")
+    return (tuple(sorted(scope.get("states") or [])),
+            None if not counties else tuple(sorted(counties)))
 
 
 class OptimizerHandler(BaseHTTPRequestHandler):
@@ -3424,6 +3822,38 @@ class OptimizerHandler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             return {}
 
+    def _rescope_to_networks(self, reason: str) -> str:
+        """Re-derive the scope from the networks table and swap in a new state.
+
+        The app takes no geography at startup, so saving or deleting a network
+        is the event that gives the running process a scoring universe — without
+        it, a clean slate would stay empty until the next restart. The live
+        roster and set-asides carry over where they still exist in the new
+        scope; the engine stays lazy and rebuilds on the next scoring action.
+        Returns a log line, or "" when the scope did not change.
+        """
+        db_path = self.server.app_db_path  # type: ignore[attr-defined]
+        with contextlib.closing(sqlite3.connect(str(db_path))) as con:
+            con.row_factory = sqlite3.Row
+            new_scope = derive_scope_from_networks(con) or empty_scope()
+        old = self.app_state
+        if _scope_signature(old.scope) == _scope_signature(new_scope):
+            return ""
+        # No data load here. The new scope takes effect when the next scoring
+        # action builds its window; the previous window and engine are dropped
+        # with the old state and rebuilt lazily.
+        self.server.app_state = _State(  # type: ignore[attr-defined]
+            None, None, {},
+            weights=old.weights,
+            initial_roster=None,
+            distance_weight=old.distance_weight,
+            scope=new_scope,
+            payer_roster=_load_payer_roster(db_path),
+            db_path=db_path,
+            initial_entities=old.live_roster_entities(),
+            initial_asides=old.live_aside_entities())
+        return f"{reason}: {new_scope['label']}"
+
     def do_GET(self):
         path = urlparse(self.path).path.rstrip("/")
         if path == "" or path == "/":
@@ -3436,6 +3866,9 @@ class OptimizerHandler(BaseHTTPRequestHandler):
             self.send_header("Location", "/#docs")
             self.send_header("Content-Length", "0")
             self.end_headers()
+            return
+        if path == "/api/engine_status":
+            self._send_json(200, self.app_state.engine_status())
             return
         if path == "/api/state":
             with self.lock:
@@ -3483,6 +3916,38 @@ class OptimizerHandler(BaseHTTPRequestHandler):
 
         with self.lock:
             state = self.app_state
+
+            # Scoring actions wait for the engine rather than crashing on it: the
+            # UI shows "engine building" and retries (see /api/engine_status).
+            if path in ENGINE_ACTIONS:
+                # Scoring actions are the only reason the engine exists. The
+                # first one starts the build; the payload carries the request
+                # back so the browser replays it once the engine is ready.
+                state.ensure_engine()
+                if state.engine is None:
+                    status = state.engine_status()
+                    if status["state"] == "waiting":
+                        # No scope yet: this is not something a retry can fix, so
+                        # no retry is echoed — the UI says why instead of looping.
+                        self._send_json(409, {
+                            "error": "no_scope",
+                            "message": status.get("reason") or "no scope defined yet",
+                            "engine": status})
+                        return
+                    if status["state"] == "error":
+                        self._send_json(503, {
+                            "error": "engine_failed",
+                            "message": status.get("error") or "scoring engine failed",
+                            "engine": status})
+                        return
+                    self._send_json(503, {
+                        "error": "engine_not_ready",
+                        "message": (f"scoring engine is starting "
+                                    f"(building, {status['seconds']:.0f}s so far) — "
+                                    "this action replays automatically when it is ready"),
+                        "engine": status,
+                        "retry": {"path": path, "body": body}})
+                    return
 
             if path == "/api/network_membership":
                 nid, ent = body.get("id"), body.get("entity")
@@ -3604,8 +4069,15 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 if err:
                     self._send_json(400, {"error": err})
                     return
+                # A saved network is what defines the app's scope, so the load
+                # follows the save rather than waiting for a restart.
+                changed = self._rescope_to_networks("Scope now")
+                state = self.app_state
                 payload = _networks_list(db_path, state.payer_roster)
-                payload["log"] = f"Saved network '{str(body.get('name')).strip()}'"
+                payload["scope"] = state.scope_info
+                payload["engine"] = state.engine_status()
+                payload["log"] = (f"Saved network '{str(body.get('name')).strip()}'"
+                                  + (f" · {changed}" if changed else ""))
                 self._send_json(200, payload)
                 return
             if path == "/api/delete_network":
@@ -3618,11 +4090,22 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 try:
                     conn.execute("DELETE FROM networks WHERE id = ? AND session = 'default'",
                                  (int(net_id),))
+                    # membership, the stored score and the per-entity service rows all
+                    # describe this network: leave them behind and they accumulate
+                    # against an id that no longer exists (nothing ever reads them).
+                    for tbl in ("network_entities", "network_scores",
+                                "network_entity_service"):
+                        conn.execute(f"DELETE FROM {tbl} WHERE network_id = ?", (int(net_id),))
                     conn.commit()
                 finally:
                     conn.close()
+                changed = self._rescope_to_networks("Scope now")
+                state = self.app_state
                 payload = _networks_list(db_path, state.payer_roster)
-                payload["log"] = "Network deleted"
+                payload["scope"] = state.scope_info
+                payload["engine"] = state.engine_status()
+                payload["log"] = ("Network deleted"
+                                  + (f" · {changed}" if changed else ""))
                 self._send_json(200, payload)
                 return
             if path == "/api/set_lobs":
@@ -3718,31 +4201,30 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 if not new_scope["enabled"]:
                     self._send_json(400, {"error": f"Geography '{new_scope['label']}' is not runnable yet: {new_scope['description']}"})
                     return
-                # Carry over the current roster + set-asides that exist in the new scope
-                old_roster = list(self.app_state.engine.roster_entities())
-                old_aside = list(self.app_state.engine.aside_entities())
+                # Carry over the current roster + set-asides that exist in the new scope.
+                # Seeded through the constructor so the worker thread applies them —
+                # touching new_state.engine here would race with its build.
+                old_roster = self.app_state.live_roster_entities()
+                old_aside = self.app_state.live_aside_entities()
                 db_path = self.server.app_db_path  # type: ignore[attr-defined]
                 try:
                     new_pool, new_members, new_thresholds, _ = _load_all(db_path, scope=new_scope)
                 except Exception as e:
                     self._send_json(500, {"error": f"Failed to load geography: {e}"})
                     return
+                new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
+                carried_roster = [e for e in old_roster if e.lower() in new_entities]
+                carried_aside = [e for e in old_aside if e.lower() in new_entities]
                 new_state = _State(new_pool, new_members, new_thresholds,
                                    weights=self.app_state.weights,
                                    initial_roster=None,
                                    distance_weight=self.app_state.distance_weight,
                                    scope=new_scope,
                                    payer_roster=self.app_state.payer_roster,
-                                   db_path=db_path)
-                new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
-                added = 0
-                for e in old_roster:
-                    if e.lower() in new_entities:
-                        new_state.engine.add(e)
-                        added += 1
-                for e in old_aside:
-                    if e.lower() in new_entities:
-                        new_state.engine.set_aside(e, True)
+                                   db_path=db_path,
+                                   initial_entities=carried_roster,
+                                   initial_asides=carried_aside)
+                added = len(carried_roster)
                 self.server.app_state = new_state  # type: ignore[attr-defined]
                 scope_label = new_scope["label"]
                 carried = f" · roster carried over ({added} entities)" if added else ""
@@ -3765,8 +4247,8 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": str(e)})
                     return
                 state = self.app_state
-                old_roster = list(state.engine.roster_entities())
-                old_aside = list(state.engine.aside_entities())
+                old_roster = state.live_roster_entities()
+                old_aside = state.live_aside_entities()
                 db_path = self.server.app_db_path  # type: ignore[attr-defined]
                 try:
                     scoped_pool, scoped_members, scoped_thresholds, _ = _load_all(db_path, scope=state.scope)
@@ -3780,6 +4262,9 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 except ValueError as e:
                     self._send_json(400, {"error": str(e)})
                     return
+                new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
+                carried_roster = [e for e in old_roster if e.lower() in new_entities]
+                carried_aside = [e for e in old_aside if e.lower() in new_entities]
                 new_state = _State(new_pool, new_members, new_thresholds,
                                    weights=state.weights,
                                    initial_roster=None,
@@ -3788,21 +4273,27 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                                    selection=sel,
                                    options=options,
                                    payer_roster=state.payer_roster,
-                                   db_path=db_path)
-                new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
-                carried = 0
-                for e in old_roster:
-                    if e.lower() in new_entities:
-                        new_state.engine.add(e)
-                        carried += 1
-                for e in old_aside:
-                    if e.lower() in new_entities:
-                        new_state.engine.set_aside(e, True)
+                                   db_path=db_path,
+                                   initial_entities=carried_roster,
+                                   initial_asides=carried_aside)
+                carried = len(carried_roster)
                 self.server.app_state = new_state  # type: ignore[attr-defined]
                 carried_note = f" · roster carried over ({carried})" if carried else ""
-                self._send_json(200, new_state.state_json(log=f"Selection applied → {sel.describe()} ({len(new_pool)} providers, {new_pool['entity'].nunique()} entities, {len(new_members)} members, {new_state.engine.cell_count} cells){carried_note}"))
+                self._send_json(200, new_state.state_json(log=f"Selection applied → {sel.describe()} ({len(new_pool)} providers, {new_pool['entity'].nunique()} entities, {len(new_members)} members; scoring engine rebuilding){carried_note}"))
                 return
             if path == "/api/optimize":
+                # Not enabled yet. A plan is a greedy preview over one scope, and
+                # what makes it meaningful is the collective all-networks
+                # objective — a later phase. Guarded here (and not in
+                # ENGINE_ACTIONS) so nothing can start an optimizer run, or an
+                # engine build for one, behind the UI's back.
+                self._send_json(409, {
+                    "error": "optimization_disabled",
+                    "message": "optimization is not enabled yet — the roster changes only "
+                               "through add / remove / set-aside",
+                    "engine": state.engine_status()})
+                return
+                # --- optimizer run, kept intact for when optimization is enabled ---
                 start = time.time()
                 optimizer = state.rebuild_optimizer(
                     max_rounds=int(body.get("max_rounds", 60)),
@@ -3878,8 +4369,15 @@ def run_web_app(
     print(f"Roster Optimizer UI → http://{host}:{port}/")
     if scope:
         print(f"  Geography: {scope['label']} ({scope['description']})")
-    print(f"  {len(pool)} providers · {pool['entity'].nunique()} entities · "
-          f"{len(members)} members · {state.engine.cell_count} cells")
+    if pool is None:
+        print("  Nothing loaded at startup — listings are read from SQLite on demand; "
+              "the scoring window (providers/members/cells for the networks' geography) "
+              "is built with the first score/optimize action")
+    else:
+        print(f"  {len(pool)} providers · {pool['entity'].nunique()} entities · "
+              f"{len(members)} members")
+    print("  Scoring engine: idle — the UI is live from the database; the first "
+          "score/optimize action starts the build (scores show as — until ready)")
     if len(state.payer_roster) > 0:
         print(f"  Payer roster: {len(state.payer_roster)} entities · "
               f"{state.payer_roster['providers'].sum()} providers · "
@@ -3890,7 +4388,8 @@ def run_web_app(
         print("\nShutting down…")
     finally:
         server.server_close()
-        state.engine.__del__()
+        if state.engine is not None:
+            state.engine.__del__()
 
 
 def serve_from_files(pool: pd.DataFrame, members: pd.DataFrame, thresholds: dict, weights: dict[str, float] | None = None, host: str = "127.0.0.1", port: int = 8765):

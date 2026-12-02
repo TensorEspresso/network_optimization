@@ -1,16 +1,46 @@
-// Native scoring engine — implementation.
+// Native scoring engine — implementation (S2: county-local + lazily materialized).
+//
+// What changed vs the dense build (git: main, engine.cpp):
+//   - Coverage bitsets were [entity][cell][ceil(member_count/64)] — a *global*
+//     member index space, dense over every entity × every cell: 46.7 GiB at
+//     Michigan. Every read was county-scoped, so 98%+ of the words were dead.
+//     Now: masks are county-local (words = ceil(county_members/64)) and are
+//     materialized on demand for the entities actually being scored (roster +
+//     the current candidate), held in a byte-capped cache.
+//   - The per-entity × member min-distance matrix (E × M × 8) is gone: same
+//     county-local shape, on demand, byte-capped cache.
+//   - max_distance no longer scans all providers × all members; it is bounded
+//     per county by the farthest bbox corner (inflated, so the bound is safe)
+//     and verified exactly against the members of any pair that could still win.
+//   - Member/specialty loops are restricted to counties that actually carry a
+//     cell of that specialty (counties_with_specialty), not all members.
+// Scoring semantics are unchanged; the C ABI is unchanged (engine_stats() is an
+// additive diagnostic export).
 #include "engine.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <set>
+#include <unordered_map>
 #include <vector>
 
 namespace {
 
 constexpr double EARTH_RADIUS_MI = 3958.8;
+
+// Hard caps on the materialization caches. Eviction is a whole-cache flush:
+// crude, but the cost of a miss is a recompute of work already bounded by the
+// county-local layout, and correctness never depends on cache residency.
+constexpr size_t MASK_CACHE_CAP_BYTES = 192ull << 20;   // 192 MiB
+constexpr size_t DIST_CACHE_CAP_BYTES = 320ull << 20;   // 320 MiB
+
+// Safety inflation for the county-bbox distance upper bound. Great-circle
+// distance is not convex in (lat, lon) over large rectangles, so the corner
+// bound is inflated; a larger bound only costs extra exact verification.
+constexpr double BBOX_INFLATE = 1.02;
 
 struct EngineImpl {
     int member_count = 0;
@@ -30,128 +60,85 @@ struct EngineImpl {
     std::vector<double> cell_radius_rad;
 
     int entity_count = 0;
-    std::vector<int> entity_provider_count;  // providers per entity
+    std::vector<int> entity_provider_count;
+    int specialty_count = 0;
+    int county_count = 0;
 
-    // Per-entity, per-cell coverage bitsets.
-    // words_per_cell = (member_count + 63) / 64
-    int words_per_cell = 0;
-    std::vector<std::vector<std::vector<uint64_t>>> entity_cell_mask;  // [entity][cell] = words
+    // ── county-local member layout ──
+    // members_of_county[county_start[k] .. county_start[k+1]) are the global
+    // member indices of county k; a mask for a cell in county k is indexed by
+    // the *local* position i in that range.
+    std::vector<int> members_of_county;
+    std::vector<int> county_start;      // county_count + 1
+    std::vector<int> words_of_county;   // ceil(n_k / 64)
 
-    std::vector<int> members_of_county;  // flat concatenated member indices
-    std::vector<int> county_start;       // members_of_county[county_start[c] .. county_start[c+1])
+    // ── provider buckets ──
+    std::vector<std::vector<int>> providers_of_entity;             // [entity]
+    // [entity * specialty_count + specialty] flat ranges into prov_spec_arena
+    std::vector<int> prov_spec_arena;
+    std::vector<size_t> prov_spec_off;                             // E*S + 1
+    std::vector<uint8_t> entity_has_spec;                          // E*S
+    // For each cell: the entities that could possibly cover one of its members
+    // (entity has >= 1 provider with the cell's specialty). Replaces the old
+    // per-entity eligibility matrix and the "scan every entity" score loop.
+    std::vector<std::vector<int>> eligible_of_cell;
+    size_t eligible_pairs = 0;
+    // specialty -> counties that carry a cell of that specialty
+    std::vector<std::vector<int>> counties_with_specialty;
+    // county bounding boxes (for the max_distance bound)
+    std::vector<double> county_min_lat, county_max_lat, county_min_lon, county_max_lon;
+
+    // ── lazily materialized state (mutable; caches, never authority) ──
+    mutable std::unordered_map<uint64_t, std::vector<uint64_t>> mask_cache;
+    mutable size_t mask_cache_bytes = 0;
+    mutable uint64_t mask_cache_hits = 0, mask_cache_misses = 0;
+    mutable std::unordered_map<uint64_t, std::vector<float>> dist_cache;
+    mutable size_t dist_cache_bytes = 0;
+    mutable uint64_t dist_cache_hits = 0, dist_cache_misses = 0;
+    mutable std::vector<uint64_t> or_mask_scratch;
+    static const std::vector<uint64_t> kZeroMask;   // cells with specialty < 0
 
     std::vector<bool> in_roster;
     std::vector<bool> aside;
 
     // ── distance objective state ──
-    // specialty_count = max provider specialty index + 1 (unknown-specialty
-    // cells have specialty -1 and no providers).
-    int specialty_count = 0;
-    // Per-entity × member: min haversine distance (miles) to any provider of
-    // this entity. Flat [entity][member].
-    std::vector<double> entity_member_dist;
-    // Eligibility: [entity][cell] = 1 if the entity has >= 1 provider with
-    // the cell's specialty.
-    std::vector<std::vector<uint8_t>> eligible;
-    // Running per-member min distance per specialty: m1n[member][specialty].
-    // Reset to INF when the roster is empty or entities are removed.
-    std::vector<double> m1n;  // [member][specialty], INF-padded
-    // Running per-cell mean distance (miles) for cells with members.
-    std::vector<double> cell_distance;  // [cell]
-    // Singleton-roster raw distance min/max (normalization, computed at build).
+    std::vector<double> m1n;             // [member][specialty]
+    std::vector<double> cell_distance;   // [cell]
+    // Max m1n over a cell's members: the improvement threshold for that cell.
+    std::vector<double> cell_distance_max;   // [cell]
+    // Per-county max of cell_distance_max over the cells it carries. Cached
+    // distance arrays are per-(entity, county) and shared by every cell of the
+    // county, so pruning must be valid for all of them at once.
+    std::vector<double> county_threshold;    // [county]
+    // Metric ball per county: centroid + radius to the farthest member.
+    std::vector<double> county_centroid_lat, county_centroid_lon, county_radius;
     double min_norm = 0.0;
     double max_norm = 1.0;
-    // Dataset-wide worst-case distance (max over all member×provider pairs).
     double max_distance = 0.0;
-    // Count of cells with >= 1 member (the denominator for the raw mean).
     int scored_cell_count = 0;
 
-    // ── weighted objective state ──
-    // Per-entity metric sums (flat [entity][metric]), pool min/max, and the
-    // running roster totals. Weights + distance_weight are session state.
+    // ── weighted objective state (unchanged by S2) ──
     int metric_count = 0;
-    std::vector<double> entity_metric_sums;   // flat [entity][metric]
-    std::vector<double> metric_min;           // [metric]
-    std::vector<double> metric_max;           // [metric]
-    std::vector<double> roster_metric_sums;   // [metric] running
-    std::vector<double> objective_weights;    // [metric] session
-    int roster_provider_count = 0;            // total providers in roster
+    std::vector<double> entity_metric_sums;
+    std::vector<double> metric_min;
+    std::vector<double> metric_max;
+    std::vector<double> roster_metric_sums;
+    std::vector<double> objective_weights;
+    int roster_provider_count = 0;
     double distance_weight = 0.0;
 
     static int num_words(int n) { return (n + 63) / 64; }
-
-    double normalize_metric(double v, int c) const {
-        if (metric_max[c] == metric_min[c]) return 50.0;
-        return (v - metric_min[c]) / (metric_max[c] - metric_min[c]) * 100.0;
+    static uint64_t key2(int a, int b) {
+        return (uint64_t(uint32_t(a)) << 32) | uint32_t(b);
     }
 
-    double metric_weight_sum() const {
-        double s = 0.0;
-        for (int c = 0; c < metric_count; ++c) s += objective_weights[c];
-        return s;
-    }
-
-    // Add entity to the running roster metric totals (O(metric_count)).
-    void roster_add_metric(int entity_idx) {
-        int pc = entity_provider_count[entity_idx];
-        roster_provider_count += pc;
-        if (metric_count == 0) return;
-        const double* sums = &entity_metric_sums[entity_idx * metric_count];
-        for (int c = 0; c < metric_count; ++c) roster_metric_sums[c] += sums[c];
-    }
-
-    void roster_remove_metric(int entity_idx) {
-        int pc = entity_provider_count[entity_idx];
-        roster_provider_count -= pc;
-        if (metric_count == 0) return;
-        const double* sums = &entity_metric_sums[entity_idx * metric_count];
-        for (int c = 0; c < metric_count; ++c) roster_metric_sums[c] -= sums[c];
-    }
-
-    void roster_reset_metric() {
-        std::fill(roster_metric_sums.begin(), roster_metric_sums.end(), 0.0);
-        roster_provider_count = 0;
-    }
-
-    // Full weighted score for the roster (or roster+candidate). Mirrors the
-    // numpy reference: empty roster → 0.0; if non-access weight is 0 → access.
-    double score_weighted_impl(int candidate_idx) const {
-        const bool is_candidate =
-            candidate_idx >= 0 && candidate_idx < entity_count &&
-            !aside[candidate_idx] && !in_roster[candidate_idx];
-        const int total_provider_count =
-            roster_provider_count + (is_candidate ? entity_provider_count[candidate_idx] : 0);
-        if (total_provider_count == 0) return 0.0;
-
-        std::vector<int> extra;
-        double access, distance;
-        if (is_candidate) {
-            extra = {candidate_idx};
-            access = score_with_extra(extra);
-            distance = normalize_distance(raw_distance_with(candidate_idx));
-        } else {
-            access = score_with_extra(extra);  // empty extra
-            distance = score_distance();
-        }
-
-        const double non_access_w = distance_weight + metric_weight_sum();
-        if (non_access_w <= 0.0) return access;
-        const double access_w = std::max(0.0, 1.0 - non_access_w);
-
-        double score = access_w * access;
-        if (distance_weight > 0.0) score += distance_weight * distance;
-
-        const double* cand_sums = (is_candidate && metric_count > 0)
-                                 ? &entity_metric_sums[candidate_idx * metric_count] : nullptr;
-        for (int c = 0; c < metric_count; ++c) {
-            const double w = objective_weights[c];
-            if (w == 0.0) continue;
-            double v = roster_metric_sums[c];
-            if (cand_sums) v += cand_sums[c];
-            const double mean = v / double(total_provider_count);
-            score += w * normalize_metric(mean, c);
-        }
-        return score;
+    int county_members(int k) const { return county_start[k + 1] - county_start[k]; }
+    int members_in_county(int c) const { return county_members(cell_county[c]); }
+    bool cell_has_members(int c) const { return members_in_county(c) > 0; }
+    int m1n_index(int m, int specialty) const { return m * specialty_count + specialty; }
+    bool entity_can_serve(int ent, int specialty) const {
+        return specialty >= 0 && specialty < specialty_count
+            && entity_has_spec[size_t(ent) * specialty_count + specialty] != 0;
     }
 
     double haversine_rad(double lat1, double lon1, double lat2, double lon2) const {
@@ -161,109 +148,198 @@ struct EngineImpl {
         const double dl = (lon2 - lon1) * M_PI / 180.0;
         const double s2 = std::sin(dphi / 2.0) * std::sin(dphi / 2.0)
                         + std::cos(phi1) * std::cos(phi2) * std::sin(dl / 2.0) * std::sin(dl / 2.0);
-        // Clamp tiny negative due to floating point
         const double a = s2 < 0.0 ? 0.0 : s2;
         return 2.0 * std::asin(std::sqrt(a));
     }
 
-    // Count members covered in cell c (bitset OR over given entities).
-    int cell_covered_count(int c, const std::vector<int>* extra_entity) const {
-        const int words = words_per_cell;
-        std::vector<uint64_t> or_mask(words, 0ULL);
+    // ── coverage mask materialization (county-local) ──
+    const uint64_t* mask_for(int ent, int c) const {
+        const int spec = cell_specialty[c];
+        if (spec < 0 || spec >= specialty_count) return kZeroMask.data();
+        const uint64_t k = key2(ent, c);
+        auto it = mask_cache.find(k);
+        if (it != mask_cache.end()) { ++mask_cache_hits; return it->second.data(); }
+        ++mask_cache_misses;
 
-        for (int e = 0; e < entity_count; ++e) {
-            if (!in_roster[e]) continue;
-            const std::vector<uint64_t>& m = entity_cell_mask[e][c];
-            for (int w = 0; w < words; ++w) or_mask[w] |= m[w];
-        }
-        if (extra_entity && !extra_entity->empty()) {
-            const int extra = (*extra_entity)[0];
-            if (!in_roster[extra] && !aside[extra]) {
-                const std::vector<uint64_t>& m = entity_cell_mask[extra][c];
-                for (int w = 0; w < words; ++w) or_mask[w] |= m[w];
+        const int county = cell_county[c];
+        const int words = words_of_county[county];
+        std::vector<uint64_t> mask(size_t(words), 0ULL);
+        const int from = county_start[county];
+        const int to = county_start[county + 1];
+        const double radius = cell_radius_rad[c];
+        const size_t ps = size_t(ent) * specialty_count + spec;
+        for (size_t pi = prov_spec_off[ps]; pi < prov_spec_off[ps + 1]; ++pi) {
+            const int p = prov_spec_arena[pi];
+            const double plat = provider_lat[p];
+            const double plon = provider_lon[p];
+            for (int i = 0; i < to - from; ++i) {
+                const int m = members_of_county[from + i];
+                if (haversine_rad(member_lat[m], member_lon[m], plat, plon) <= radius) {
+                    mask[size_t(i) >> 6] |= (1ULL << (i & 63));
+                }
             }
         }
+        const size_t add = size_t(words) * sizeof(uint64_t);
+        if (mask_cache_bytes + add > MASK_CACHE_CAP_BYTES) {
+            mask_cache.clear();
+            mask_cache_bytes = 0;
+        }
+        mask_cache_bytes += add;
+        return mask_cache.emplace(k, std::move(mask)).first->second.data();
+    }
 
+    // Members covered in cell c by (roster ∪ {extra}). extra is honoured only
+    // when it is neither in the roster nor set aside (same as before).
+    int cell_covered_count(int c, int extra) const {
+        const int words = words_of_county[cell_county[c]];
+        or_mask_scratch.assign(size_t(words), 0ULL);
+        for (int e : eligible_of_cell[c]) {
+            const bool use = in_roster[e] || (e == extra && !in_roster[e] && !aside[e]);
+            if (!use) continue;
+            const uint64_t* m = mask_for(e, c);
+            for (int w = 0; w < words; ++w) or_mask_scratch[w] |= m[w];
+        }
         int count = 0;
-        for (int w = 0; w < words; ++w) count += __builtin_popcountll(or_mask[w]);
+        for (int w = 0; w < words; ++w) count += __builtin_popcountll(or_mask_scratch[w]);
         return count;
     }
 
-    int members_in_county(int c) const {
-        const int from = county_start[cell_county[c]];
-        const int to = county_start[cell_county[c] + 1];
-        return to - from;
-    }
-
-    double score_with_extra(const std::vector<int>& extra) const {
+    double score_with_extra(std::vector<int> extra) const {
         if (cell_count == 0) return 0.0;
+        const int extra_idx = extra.empty() ? -1 : extra[0];
         double sum = 0.0;
         for (int c = 0; c < cell_count; ++c) {
-            int total = members_in_county(c);
-            int covered = cell_covered_count(c, extra.empty() ? nullptr : &extra);
+            const int total = members_in_county(c);
+            const int covered = cell_covered_count(c, extra_idx);
             sum += total > 0 ? (double(covered) / double(total)) : 0.0;
         }
         return sum / double(cell_count) * 100.0;
     }
 
-    // ── distance objective ──
-
-    bool cell_has_members(int c) const {
-        return members_in_county(c) > 0;
+    // ── metric-space pruning ──
+    // Great-circle distance is a metric, so for every member m of the county
+    //     d(p, m) >= d(p, centroid) - county_radius
+    // A provider whose bound already exceeds the county's threshold cannot
+    // lower the objective for ANY member there, so skipping it cannot change
+    // any stored value. One haversine per (provider, county) replaces one per
+    // (provider, member); exact, never approximate.
+    bool provider_can_improve(int p, int county) const {
+        const double t = county_threshold[county];
+        if (t >= max_distance) return true;      // no threshold established yet
+        const double d = haversine_rad(
+            provider_lat[p], provider_lon[p],
+            county_centroid_lat[county], county_centroid_lon[county]) * EARTH_RADIUS_MI;
+        return d - county_radius[county] < t;
     }
 
-    int m1n_index(int m, int specialty) const {
-        return m * specialty_count + specialty;
+    // The distance cache is per-evaluation working set: candidates are distinct
+    // entities, so keeping entries across evaluations only accumulates memory
+    // and triggers the whole-cache flush. Clearing it also protects pruning
+    // correctness, since a cached array is only valid for thresholds no larger
+    // than the one it was built under, and a roster removal raises thresholds.
+    void reset_dist_cache() const {
+        dist_cache.clear();
+        dist_cache_bytes = 0;
     }
 
-    // Recompute per-member min distance per specialty from the in-roster set.
-    void recompute_m1n() {
-        const double INF = max_distance;
-        std::fill(m1n.begin(), m1n.end(), INF);
-        for (int e = 0; e < entity_count; ++e) {
-            if (!in_roster[e]) continue;
-            // Specialties of this entity
-            std::set<int> specs;
-            for (int p = 0; p < provider_count; ++p) {
-                if (provider_entity[p] != e) continue;
-                specs.insert(provider_specialty[p]);
+    // ── per-(entity, county) min distance, materialized on demand ──
+    const std::vector<float>& dist_for(int ent, int county) const {
+        const uint64_t k = key2(ent, county);
+        auto it = dist_cache.find(k);
+        if (it != dist_cache.end()) { ++dist_cache_hits; return it->second; }
+        ++dist_cache_misses;
+        const int from = county_start[county];
+        const int to = county_start[county + 1];
+        std::vector<float> d(size_t(to - from), float(max_distance));
+        for (int p : providers_of_entity[ent]) {
+            if (!provider_can_improve(p, county)) continue;
+            const double plat = provider_lat[p];
+            const double plon = provider_lon[p];
+            for (int i = 0; i < to - from; ++i) {
+                const int m = members_of_county[from + i];
+                const double v = haversine_rad(member_lat[m], member_lon[m], plat, plon) * EARTH_RADIUS_MI;
+                if (v < d[size_t(i)]) d[size_t(i)] = float(v);
             }
-            for (int s : specs) {
-                const double* dist = &entity_member_dist[e * member_count];
-                for (int m = 0; m < member_count; ++m) {
-                    int idx = m1n_index(m, s);
-                    if (dist[m] < m1n[idx]) m1n[idx] = dist[m];
+        }
+        const size_t add = d.size() * sizeof(float);
+        if (dist_cache_bytes + add > DIST_CACHE_CAP_BYTES) {
+            dist_cache.clear();
+            dist_cache_bytes = 0;
+        }
+        dist_cache_bytes += add;
+        return dist_cache.emplace(k, std::move(d)).first->second;
+    }
+
+    // ── distance objective ──
+    void recompute_cell_distance(int c) {
+        if (!cell_has_members(c)) return;
+        const int county = cell_county[c];
+        const int specialty = cell_specialty[c];
+        if (specialty < 0) {
+            cell_distance[c] = max_distance;
+            cell_distance_max[c] = max_distance;
+            return;
+        }
+        const int from = county_start[county];
+        const int to = county_start[county + 1];
+        double sum = 0.0;
+        double best = 0.0;
+        for (int i = from; i < to; ++i) {
+            const double v = m1n[m1n_index(members_of_county[i], specialty)];
+            sum += v;
+            if (v > best) best = v;
+        }
+        cell_distance[c] = sum / double(to - from);
+        cell_distance_max[c] = best;
+    }
+
+    // Recompute the per-county pruning threshold from its cells. cell_count is
+    // small (hundreds), so a full pass is cheaper than bookkeeping.
+    void refresh_county_threshold() {
+        std::fill(county_threshold.begin(), county_threshold.end(), 0.0);
+        for (int c = 0; c < cell_count; ++c) {
+            if (!cell_has_members(c)) continue;
+            const int county = cell_county[c];
+            if (cell_distance_max[c] > county_threshold[county]) {
+                county_threshold[county] = cell_distance_max[c];
+            }
+        }
+    }
+
+    void recompute_all_cell_distances() {
+        for (int c = 0; c < cell_count; ++c) recompute_cell_distance(c);
+    }
+
+    // m1n[member][specialty] = min distance to any roster provider of that
+    // specialty. Only counties carrying a cell of that specialty are touched —
+    // other m1n slots are never read.
+    void recompute_m1n() {
+        std::fill(m1n.begin(), m1n.end(), max_distance);
+        for (int ent = 0; ent < entity_count; ++ent) {
+            if (!in_roster[ent]) continue;
+            for (int s = 0; s < specialty_count; ++s) {
+                if (!entity_can_serve(ent, s)) continue;
+                for (int county : counties_with_specialty[s]) {
+                    const int from = county_start[county];
+                    const int to = county_start[county + 1];
+                    const std::vector<float>& d = dist_for(ent, county);
+                    for (int i = 0; i < to - from; ++i) {
+                        const int m = members_of_county[from + i];
+                        const int idx = m1n_index(m, s);
+                        if (d[size_t(i)] < m1n[idx]) m1n[idx] = d[size_t(i)];
+                    }
                 }
             }
         }
     }
 
-    // Recompute cell_distance for one cell (mean over members of m1n[m][S]).
-    void recompute_cell_distance(int c) {
-        if (!cell_has_members(c)) return;
-        const int from = county_start[cell_county[c]];
-        const int to = county_start[cell_county[c] + 1];
-        const int specialty = cell_specialty[c];
-        if (specialty < 0) {
-            cell_distance[c] = max_distance;  // no provider of this specialty can exist
-            return;
-        }
-        double sum = 0.0;
-        for (int i = from; i < to; ++i) {
-            const int m = members_of_county[i];
-            sum += m1n[m1n_index(m, specialty)];
-        }
-        cell_distance[c] = sum / double(to - from);
-    }
-
-    // Recompute cell_distance for every scored cell.
-    void recompute_all_cell_distances() {
-        for (int c = 0; c < cell_count; ++c) recompute_cell_distance(c);
-    }
-
     void recompute_distance_state() {
+        // Removals raise thresholds, which invalidates arrays cached under
+        // tighter ones; the per-evaluation reset keeps that safe.
+        reset_dist_cache();
         recompute_m1n();
         recompute_all_cell_distances();
+        refresh_county_threshold();
     }
 
     double raw_distance() const {
@@ -283,30 +359,26 @@ struct EngineImpl {
         return v;
     }
 
-    double score_distance() const {
-        return normalize_distance(raw_distance());
-    }
+    double score_distance() const { return normalize_distance(raw_distance()); }
 
-    // Total raw distance if `extra` were added to the roster (no state change).
     double raw_distance_with(int extra) const {
         if (scored_cell_count == 0) return max_distance;
+        reset_dist_cache();
         double sum = 0.0;
         for (int c = 0; c < cell_count; ++c) {
             if (!cell_has_members(c)) continue;
             const int specialty = cell_specialty[c];
-            if (specialty < 0) {
-                sum += max_distance;  // no providers possible — candidate cannot help
-                continue;
-            }
-            if (eligible[extra][c]) {
-                const double* dist = &entity_member_dist[extra * member_count];
-                const int from = county_start[cell_county[c]];
-                const int to = county_start[cell_county[c] + 1];
+            if (specialty < 0) { sum += max_distance; continue; }
+            if (entity_can_serve(extra, specialty)) {
+                const int county = cell_county[c];
+                const int from = county_start[county];
+                const int to = county_start[county + 1];
+                const std::vector<float>& d = dist_for(extra, county);
                 double cell_sum = 0.0;
-                for (int i = from; i < to; ++i) {
-                    const int m = members_of_county[i];
+                for (int i = 0; i < to - from; ++i) {
+                    const int m = members_of_county[from + i];
                     double current = m1n[m1n_index(m, specialty)];
-                    if (dist[m] < current) current = dist[m];
+                    if (d[size_t(i)] < current) current = d[size_t(i)];
                     cell_sum += current;
                 }
                 sum += cell_sum / double(to - from);
@@ -316,7 +388,72 @@ struct EngineImpl {
         }
         return sum / double(scored_cell_count);
     }
+
+    // ── weighted objective (unchanged) ──
+    double normalize_metric(double v, int c) const {
+        if (metric_max[c] == metric_min[c]) return 50.0;
+        return (v - metric_min[c]) / (metric_max[c] - metric_min[c]) * 100.0;
+    }
+
+    double metric_weight_sum() const {
+        double s = 0.0;
+        for (int c = 0; c < metric_count; ++c) s += objective_weights[c];
+        return s;
+    }
+
+    void roster_add_metric(int entity_idx) {
+        roster_provider_count += entity_provider_count[entity_idx];
+        if (metric_count == 0) return;
+        const double* sums = &entity_metric_sums[entity_idx * metric_count];
+        for (int c = 0; c < metric_count; ++c) roster_metric_sums[c] += sums[c];
+    }
+
+    void roster_remove_metric(int entity_idx) {
+        roster_provider_count -= entity_provider_count[entity_idx];
+        if (metric_count == 0) return;
+        const double* sums = &entity_metric_sums[entity_idx * metric_count];
+        for (int c = 0; c < metric_count; ++c) roster_metric_sums[c] -= sums[c];
+    }
+
+    void roster_reset_metric() {
+        std::fill(roster_metric_sums.begin(), roster_metric_sums.end(), 0.0);
+        roster_provider_count = 0;
+    }
+
+    double score_weighted_impl(int candidate_idx) const {
+        const bool is_candidate =
+            candidate_idx >= 0 && candidate_idx < entity_count &&
+            !aside[candidate_idx] && !in_roster[candidate_idx];
+        const int total_provider_count =
+            roster_provider_count + (is_candidate ? entity_provider_count[candidate_idx] : 0);
+        if (total_provider_count == 0) return 0.0;
+
+        const double access = score_with_extra(is_candidate ? std::vector<int>{candidate_idx} : std::vector<int>{});
+        const double distance = is_candidate
+            ? normalize_distance(raw_distance_with(candidate_idx))
+            : score_distance();
+
+        const double non_access_w = distance_weight + metric_weight_sum();
+        if (non_access_w <= 0.0) return access;
+        const double access_w = std::max(0.0, 1.0 - non_access_w);
+
+        double score = access_w * access;
+        if (distance_weight > 0.0) score += distance_weight * distance;
+
+        const double* cand_sums = (is_candidate && metric_count > 0)
+                                ? &entity_metric_sums[candidate_idx * metric_count] : nullptr;
+        for (int c = 0; c < metric_count; ++c) {
+            const double w = objective_weights[c];
+            if (w == 0.0) continue;
+            double v = roster_metric_sums[c];
+            if (cand_sums) v += cand_sums[c];
+            score += w * normalize_metric(v / double(total_provider_count), c);
+        }
+        return score;
+    }
 };
+
+const std::vector<uint64_t> EngineImpl::kZeroMask;
 
 }  // namespace
 
@@ -353,10 +490,7 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
     e->cell_specialty.assign(cell_specialty, cell_specialty + cell_count);
     e->cell_radius_rad.assign(cell_radius_rad, cell_radius_rad + cell_count);
 
-    // Find max specialty and county indices to allocate vectors
-    int max_entity = -1;
-    int max_county = -1;
-    int max_specialty = -1;
+    int max_entity = -1, max_county = -1, max_specialty = -1;
     for (int i = 0; i < member_count; ++i) max_county = std::max(max_county, member_county[i]);
     for (int i = 0; i < provider_count; ++i) {
         max_entity = std::max(max_entity, provider_entity[i]);
@@ -371,121 +505,186 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
     if (max_specialty < 0) max_specialty = 0;
 
     e->entity_count = max_entity + 1;
-    e->entity_provider_count.assign(e->entity_count, 0);
+    e->county_count = max_county + 1;
     e->specialty_count = max_specialty + 1;
+    e->entity_provider_count.assign(e->entity_count, 0);
 
-    // Members per county (members_of_county is laid out sorted by county)
-    e->county_start.assign(max_county + 2, 0);
-    for (int c = 0; c <= max_county; ++c) {
-        e->county_start[c + 1] = e->county_start[c] +
-                                 int(std::count(e->member_county.begin(), e->member_county.end(), c));
-    }
+    // County-local member layout + per-county word counts + bounding boxes.
+    e->county_start.assign(e->county_count + 1, 0);
+    for (int m = 0; m < member_count; ++m) ++e->county_start[e->member_county[m] + 1];
+    for (int k = 0; k < e->county_count; ++k) e->county_start[k + 1] += e->county_start[k];
     e->members_of_county.assign(member_count, 0);
-    std::vector<int> cursor(e->county_start.begin(), e->county_start.end());
-    for (int m = 0; m < member_count; ++m) {
-        const int c = e->member_county[m];
-        e->members_of_county[cursor[c]++] = m;
+    {
+        std::vector<int> cursor(e->county_start.begin(), e->county_start.end());
+        for (int m = 0; m < member_count; ++m) {
+            const int k = e->member_county[m];
+            e->members_of_county[cursor[k]++] = m;
+        }
+    }
+    e->words_of_county.assign(e->county_count, 0);
+    e->county_min_lat.assign(e->county_count, std::numeric_limits<double>::max());
+    e->county_max_lat.assign(e->county_count, -std::numeric_limits<double>::max());
+    e->county_min_lon.assign(e->county_count, std::numeric_limits<double>::max());
+    e->county_max_lon.assign(e->county_count, -std::numeric_limits<double>::max());
+    for (int k = 0; k < e->county_count; ++k) {
+        e->words_of_county[k] = EngineImpl::num_words(e->county_start[k + 1] - e->county_start[k]);
+        for (int i = e->county_start[k]; i < e->county_start[k + 1]; ++i) {
+            const int m = e->members_of_county[i];
+            e->county_min_lat[k] = std::min(e->county_min_lat[k], e->member_lat[m]);
+            e->county_max_lat[k] = std::max(e->county_max_lat[k], e->member_lat[m]);
+            e->county_min_lon[k] = std::min(e->county_min_lon[k], e->member_lon[m]);
+            e->county_max_lon[k] = std::max(e->county_max_lon[k], e->member_lon[m]);
+        }
+    }
+    // Metric ball per county (bbox centre + farthest-member radius) for the
+    // provable provider pruning in provider_can_improve.
+    e->county_centroid_lat.assign(e->county_count, 0.0);
+    e->county_centroid_lon.assign(e->county_count, 0.0);
+    e->county_radius.assign(e->county_count, 0.0);
+    for (int k = 0; k < e->county_count; ++k) {
+        const int from = e->county_start[k];
+        const int to = e->county_start[k + 1];
+        if (to == from) continue;
+        const double clat = 0.5 * (e->county_min_lat[k] + e->county_max_lat[k]);
+        const double clon = 0.5 * (e->county_min_lon[k] + e->county_max_lon[k]);
+        e->county_centroid_lat[k] = clat;
+        e->county_centroid_lon[k] = clon;
+        double r = 0.0;
+        for (int i = from; i < to; ++i) {
+            const int m = e->members_of_county[i];
+            const double d = e->haversine_rad(e->member_lat[m], e->member_lon[m], clat, clon)
+                             * EARTH_RADIUS_MI;
+            if (d > r) r = d;
+        }
+        e->county_radius[k] = r;
+    }
+    // Counties with no members: collapse the empty bbox to a point so the
+    // corner bound stays finite (their masks are empty anyway).
+    for (int k = 0; k < e->county_count; ++k) {
+        if (e->county_start[k] == e->county_start[k + 1]) {
+            e->county_min_lat[k] = e->county_max_lat[k] = 0.0;
+            e->county_min_lon[k] = e->county_max_lon[k] = 0.0;
+        }
     }
 
-    // Coverage bitsets
-    e->words_per_cell = EngineImpl::num_words(member_count);
-    e->entity_cell_mask.assign(e->entity_count,
-                               std::vector<std::vector<uint64_t>>(cell_count));
-    std::vector<std::vector<int>> providers_of_entity(e->entity_count);
-    // Providers bucketed by (entity, specialty). A cell is a (county, specialty)
-    // pair, so its coverage mask may be built ONLY from providers of that cell's
-    // specialty. Gating on "the entity has at least one provider of this
-    // specialty" and then testing every provider of the entity inflates
-    // adequacy: the entity's other-specialty rows get counted as access for
-    // this specialty. Bucketing fixes that and skips their haversine work.
-    std::vector<std::vector<int>> providers_of_entity_spec(
-        size_t(e->entity_count) * e->specialty_count);
+    // Provider buckets: per entity, and per (entity, specialty).
+    e->providers_of_entity.assign(e->entity_count, {});
+    const size_t es = size_t(e->entity_count) * e->specialty_count;
+    e->prov_spec_off.assign(es + 1, 0);
+    e->entity_has_spec.assign(es, 0);
     for (int p = 0; p < provider_count; ++p) {
         const int ent = e->provider_entity[p];
         const int spec = e->provider_specialty[p];
-        providers_of_entity[ent].push_back(p);
+        e->providers_of_entity[ent].push_back(p);
         if (spec >= 0 && spec < e->specialty_count) {
-            providers_of_entity_spec[size_t(ent) * e->specialty_count + spec].push_back(p);
+            ++e->prov_spec_off[size_t(ent) * e->specialty_count + spec + 1];
         }
     }
-
+    for (size_t i = 0; i < es; ++i) e->prov_spec_off[i + 1] += e->prov_spec_off[i];
+    e->prov_spec_arena.assign(provider_count, 0);
+    {
+        // cursor starts at each slot's arena offset (counting sort) — a
+        // zero-initialised cursor would make every slot write from arena 0.
+        std::vector<size_t> cursor(e->prov_spec_off.begin(), e->prov_spec_off.end());
+        for (int p = 0; p < provider_count; ++p) {
+            const int ent = e->provider_entity[p];
+            const int spec = e->provider_specialty[p];
+            if (spec < 0 || spec >= e->specialty_count) continue;
+            const size_t slot = size_t(ent) * e->specialty_count + spec;
+            e->prov_spec_arena[cursor[slot]++] = p;
+            e->entity_has_spec[slot] = 1;
+        }
+    }
     for (int ent = 0; ent < e->entity_count; ++ent) {
-        e->entity_provider_count[ent] = int(providers_of_entity[ent].size());
+        e->entity_provider_count[ent] = int(e->providers_of_entity[ent].size());
+    }
+
+    // counties_with_specialty + eligible_of_cell (the reach-pruned-by-specialty
+    // contributor index that replaces scanning every entity per cell).
+    e->counties_with_specialty.assign(e->specialty_count, {});
+    {
+        std::vector<std::vector<char>> seen(e->specialty_count, std::vector<char>(e->county_count, 0));
         for (int c = 0; c < cell_count; ++c) {
             const int spec = e->cell_specialty[c];
-            const std::vector<int>* prov = nullptr;
-            if (spec >= 0 && spec < e->specialty_count) {
-                prov = &providers_of_entity_spec[size_t(ent) * e->specialty_count + spec];
+            if (spec < 0 || spec >= e->specialty_count) continue;
+            if (!seen[spec][e->cell_county[c]]) {
+                seen[spec][e->cell_county[c]] = 1;
+                e->counties_with_specialty[spec].push_back(e->cell_county[c]);
             }
-            if (prov == nullptr || prov->empty()) {
-                e->entity_cell_mask[ent][c].assign(e->words_per_cell, 0ULL);
-                continue;
-            }
-            std::vector<uint64_t> mask(e->words_per_cell, 0ULL);
-            const int from = e->county_start[e->cell_county[c]];
-            const int to = e->county_start[e->cell_county[c] + 1];
-            for (int p : *prov) {
-                const double plat = e->provider_lat[p];
-                const double plon = e->provider_lon[p];
-                const double radius = e->cell_radius_rad[c];
-                for (int i = from; i < to; ++i) {
-                    const int m = e->members_of_county[i];
-                    const double d = e->haversine_rad(e->member_lat[m], e->member_lon[m], plat, plon);
-                    if (d <= radius) {
-                        mask[m / 64] |= (1ULL << (m % 64));
-                    }
+        }
+    }
+    e->eligible_of_cell.assign(cell_count, {});
+    {
+        std::vector<std::vector<int>> entities_by_spec(e->specialty_count);
+        for (int ent = 0; ent < e->entity_count; ++ent) {
+            for (int s = 0; s < e->specialty_count; ++s) {
+                if (e->entity_has_spec[size_t(ent) * e->specialty_count + s]) {
+                    entities_by_spec[s].push_back(ent);
                 }
             }
-            e->entity_cell_mask[ent][c] = mask;
+        }
+        for (int c = 0; c < cell_count; ++c) {
+            const int spec = e->cell_specialty[c];
+            if (spec < 0 || spec >= e->specialty_count) continue;
+            e->eligible_of_cell[c] = entities_by_spec[spec];
+            e->eligible_pairs += e->eligible_of_cell[c].size();
         }
     }
 
-    // ── distance objective precompute ──
-    // Per-entity × member min-distance (miles): min over providers of entity.
-    e->entity_member_dist.assign(e->entity_count * e->member_count, 0.0);
-    e->max_distance = 0.0;
-    for (int p = 0; p < provider_count; ++p) {
-        // dataset-wide worst-case distance (max over member×provider pairs)
-        for (int m = 0; m < member_count; ++m) {
-            const double d = e->haversine_rad(e->member_lat[m], e->member_lon[m],
-                                              e->provider_lat[p], e->provider_lon[p]) * EARTH_RADIUS_MI;
-            if (d > e->max_distance) e->max_distance = d;
-        }
-    }
-    for (int ent = 0; ent < e->entity_count; ++ent) {
-        double* dist = &e->entity_member_dist[ent * e->member_count];
-        // start from the worst case
-        for (int m = 0; m < e->member_count; ++m) dist[m] = e->max_distance;
-        for (int p : providers_of_entity[ent]) {
-            const double plat = e->provider_lat[p];
-            const double plon = e->provider_lon[p];
-            for (int m = 0; m < e->member_count; ++m) {
-                const double d = e->haversine_rad(e->member_lat[m], e->member_lon[m], plat, plon) * EARTH_RADIUS_MI;
-                if (d < dist[m]) dist[m] = d;
-            }
-        }
-    }
-    // Eligibility: entity has >= 1 provider with cell's specialty
-    e->eligible.assign(e->entity_count, std::vector<uint8_t>(e->cell_count, 0));
-    for (int ent = 0; ent < e->entity_count; ++ent) {
-        std::set<int> ent_specs;
-        for (int p : providers_of_entity[ent]) ent_specs.insert(e->provider_specialty[p]);
-        for (int c = 0; c < cell_count; ++c) {
-            const int specialty = e->cell_specialty[c];
-            if (specialty < 0) continue;
-            if (ent_specs.find(specialty) != ent_specs.end()) e->eligible[ent][c] = 1;
-        }
-    }
-    // Scored cells (>= 1 member)
     e->scored_cell_count = 0;
     for (int c = 0; c < cell_count; ++c) {
         if (e->members_in_county(c) > 0) e->scored_cell_count++;
     }
-    // max_distance floor: if the dataset has no providers at all, use a sane
-    // placeholder so zero-roster scores are well-defined.
+
+    // max_distance: dataset-wide worst member×provider distance. Bounded per
+    // (provider, county) by the farthest bbox corner (inflated), then verified
+    // exactly for the pairs that could still hold the maximum.
+    e->max_distance = 0.0;
+    if (provider_count > 0) {
+        std::vector<std::pair<double, int>> bounds;  // ub, provider
+        bounds.reserve(size_t(provider_count) * 2);
+        for (int k = 0; k < e->county_count; ++k) {
+            if (e->county_start[k] == e->county_start[k + 1]) continue;
+            bounds.clear();
+            for (int p = 0; p < provider_count; ++p) {
+                const double plat = e->provider_lat[p];
+                const double plon = e->provider_lon[p];
+                double corner = 0.0;
+                corner = std::max(corner, e->haversine_rad(plat, plon, e->county_min_lat[k], e->county_min_lon[k]));
+                corner = std::max(corner, e->haversine_rad(plat, plon, e->county_min_lat[k], e->county_max_lon[k]));
+                corner = std::max(corner, e->haversine_rad(plat, plon, e->county_max_lat[k], e->county_min_lon[k]));
+                corner = std::max(corner, e->haversine_rad(plat, plon, e->county_max_lat[k], e->county_max_lon[k]));
+                bounds.emplace_back(corner * EARTH_RADIUS_MI * BBOX_INFLATE, p);
+            }
+            // Any pair whose upper bound is below the best exact value found so
+            // far cannot hold the maximum, so exact work is confined to the rest.
+            std::sort(bounds.begin(), bounds.end(),
+                      [](const std::pair<double, int>& a, const std::pair<double, int>& b) {
+                          return a.first > b.first;
+                      });
+            for (const auto& bnd : bounds) {
+                if (bnd.first < e->max_distance) break;
+                const int p = bnd.second;
+                for (int i = e->county_start[k]; i < e->county_start[k + 1]; ++i) {
+                    const int m = e->members_of_county[i];
+                    const double d = e->haversine_rad(e->member_lat[m], e->member_lon[m],
+                                                     e->provider_lat[p], e->provider_lon[p]) * EARTH_RADIUS_MI;
+                    if (d > e->max_distance) e->max_distance = d;
+                }
+            }
+        }
+    }
     if (e->max_distance <= 0.0) e->max_distance = 1.0;
 
-    // Singleton-roster raw distance per entity → normalize
+    // Sized here rather than at the end of build(): the singleton-roster pass
+    // below already goes through dist_for, so the pruning arrays must exist.
+    // The sentinel threshold keeps pruning disabled until real cell distances
+    // are computed by recompute_distance_state().
+    e->cell_distance_max.assign(cell_count, e->max_distance);
+    e->county_threshold.assign(e->county_count, e->max_distance);
+
+    // Singleton-roster raw distance per entity -> normalization range. Computed
+    // through the same on-demand distance cache; nothing is stored per entity.
     double singleton_min = std::numeric_limits<double>::max();
     double singleton_max = 0.0;
     for (int ent = 0; ent < e->entity_count; ++ent) {
@@ -495,14 +694,13 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
             if (!e->cell_has_members(c)) continue;
             const int specialty = e->cell_specialty[c];
             double d;
-            if (specialty >= 0 && e->eligible[ent][c]) {
-                const int from = e->county_start[e->cell_county[c]];
-                const int to = e->county_start[e->cell_county[c] + 1];
+            if (specialty >= 0 && e->entity_can_serve(ent, specialty)) {
+                const int county = e->cell_county[c];
+                const int from = e->county_start[county];
+                const int to = e->county_start[county + 1];
+                const std::vector<float>& dist = e->dist_for(ent, county);
                 double cell_sum = 0.0;
-                for (int i = from; i < to; ++i) {
-                    const int m = e->members_of_county[i];
-                    cell_sum += e->entity_member_dist[ent * e->member_count + m];
-                }
+                for (int i = 0; i < to - from; ++i) cell_sum += dist[size_t(i)];
                 d = cell_sum / double(to - from);
             } else {
                 d = e->max_distance;
@@ -510,7 +708,7 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
             sum += d;
             n++;
         }
-        double raw = (n > 0) ? (sum / double(n)) : e->max_distance;
+        const double raw = (n > 0) ? (sum / double(n)) : e->max_distance;
         singleton_min = std::min(singleton_min, raw);
         singleton_max = std::max(singleton_max, raw);
     }
@@ -524,7 +722,6 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
     e->in_roster.assign(e->entity_count, false);
     e->aside.assign(e->entity_count, false);
 
-    // Weighted-objective state
     e->metric_count = (metric_count > 0 && entity_metric_sums && metric_min && metric_max)
                       ? metric_count : 0;
     if (e->metric_count > 0) {
@@ -538,9 +735,8 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
     e->roster_provider_count = 0;
     e->distance_weight = 0.0;
 
-    // Distance state init (empty roster → all INF)
-    e->m1n.assign(e->member_count * e->specialty_count, e->max_distance);
-    e->cell_distance.assign(e->cell_count, e->max_distance);
+    e->m1n.assign(size_t(e->member_count) * e->specialty_count, e->max_distance);
+    e->cell_distance.assign(cell_count, e->max_distance);
     e->recompute_distance_state();
 
     return (Engine*)e;
@@ -550,13 +746,8 @@ void engine_free(Engine* e) {
     delete (EngineImpl*)e;
 }
 
-int engine_entity_count(Engine* e) {
-    return ((EngineImpl*)e)->entity_count;
-}
-
-int engine_cell_count(Engine* e) {
-    return ((EngineImpl*)e)->cell_count;
-}
+int engine_entity_count(Engine* e) { return ((EngineImpl*)e)->entity_count; }
+int engine_cell_count(Engine* e) { return ((EngineImpl*)e)->cell_count; }
 
 int engine_is_in_roster(Engine* e, int entity_idx) {
     auto* p = (EngineImpl*)e;
@@ -571,56 +762,59 @@ int engine_is_aside(Engine* e, int entity_idx) {
 }
 
 double engine_score(Engine* e) {
-    auto* p = (EngineImpl*)e;
-    std::vector<int> extra;
-    return p->score_with_extra(extra);
+    return ((EngineImpl*)e)->score_with_extra(std::vector<int>{});
 }
 
 double engine_score_candidate(Engine* e, int entity_idx) {
     auto* p = (EngineImpl*)e;
     if (entity_idx < 0 || entity_idx >= p->entity_count) return engine_score(e);
-    std::vector<int> extra{entity_idx};
-    return p->score_with_extra(extra);
+    return p->score_with_extra(std::vector<int>{entity_idx});
 }
 
 double engine_score_distance(Engine* e) {
-    auto* p = (EngineImpl*)e;
-    return p->score_distance();
+    return ((EngineImpl*)e)->score_distance();
 }
 
 double engine_score_distance_candidate(Engine* e, int entity_idx) {
     auto* p = (EngineImpl*)e;
     if (entity_idx < 0 || entity_idx >= p->entity_count) return engine_score_distance(e);
     if (p->aside[entity_idx]) return engine_score_distance(e);
-    if (p->in_roster[entity_idx]) return engine_score_distance(e);  // same as current
-    const double raw = p->raw_distance_with(entity_idx);
-    return p->normalize_distance(raw);
+    if (p->in_roster[entity_idx]) return engine_score_distance(e);
+    return p->normalize_distance(p->raw_distance_with(entity_idx));
 }
 
 void engine_add(Engine* e, int entity_idx) {
     auto* p = (EngineImpl*)e;
     if (entity_idx < 0 || entity_idx >= p->entity_count) return;
     if (p->aside[entity_idx]) return;
-    if (p->in_roster[entity_idx]) return;  // already in roster — no-op
+    if (p->in_roster[entity_idx]) return;
     p->in_roster[entity_idx] = true;
     p->roster_add_metric(entity_idx);
 
-    // Incremental distance update
-    std::set<int> specs;
-    for (int i = 0; i < p->provider_count; ++i) {
-        if (p->provider_entity[i] == entity_idx) specs.insert(p->provider_specialty[i]);
-    }
-    const double* dist = &p->entity_member_dist[entity_idx * p->member_count];
-    for (int s : specs) {
-        for (int m = 0; m < p->member_count; ++m) {
-            int idx = p->m1n_index(m, s);
-            if (dist[m] < p->m1n[idx]) p->m1n[idx] = dist[m];
+    // Thresholds carried over from the previous roster are >= the ones about to
+    // hold, so pruning during this update stays conservative; they are refreshed
+    // afterwards for the next evaluation.
+    p->reset_dist_cache();
+
+    // Incremental m1n update, restricted to counties carrying a cell of each
+    // of this entity's specialties.
+    for (int s = 0; s < p->specialty_count; ++s) {
+        if (!p->entity_can_serve(entity_idx, s)) continue;
+        for (int county : p->counties_with_specialty[s]) {
+            const int from = p->county_start[county];
+            const int to = p->county_start[county + 1];
+            const std::vector<float>& d = p->dist_for(entity_idx, county);
+            for (int i = 0; i < to - from; ++i) {
+                const int m = p->members_of_county[from + i];
+                const int idx = p->m1n_index(m, s);
+                if (d[size_t(i)] < p->m1n[idx]) p->m1n[idx] = d[size_t(i)];
+            }
         }
     }
-    // Recompute cell distance for eligible cells
     for (int c = 0; c < p->cell_count; ++c) {
-        if (p->eligible[entity_idx][c]) p->recompute_cell_distance(c);
+        if (p->entity_can_serve(entity_idx, p->cell_specialty[c])) p->recompute_cell_distance(c);
     }
+    p->refresh_county_threshold();
 }
 
 void engine_remove(Engine* e, int entity_idx) {
@@ -647,10 +841,7 @@ void engine_set_objective(Engine* e, const double* weights, double distance_weig
     p->distance_weight = distance_weight;
 }
 
-double engine_score_weighted(Engine* e) {
-    auto* p = (EngineImpl*)e;
-    return p->score_weighted_impl(-1);
-}
+double engine_score_weighted(Engine* e) { return ((EngineImpl*)e)->score_weighted_impl(-1); }
 
 double engine_score_weighted_candidate(Engine* e, int entity_idx) {
     auto* p = (EngineImpl*)e;
@@ -668,10 +859,37 @@ void engine_set_aside(Engine* e, int entity_idx, int aside) {
         p->roster_remove_metric(entity_idx);
         p->recompute_distance_state();
     } else if (!p->aside[entity_idx] && was_aside) {
-        // Restored — the entity is back in the candidate pool but NOT in the
-        // roster (caller adds it explicitly); nothing to recompute for
-        // distance state since the roster set is unchanged.
+        // Back in the candidate pool, not in the roster: no distance state to
+        // recompute (the roster set is unchanged).
     }
+}
+
+// Additive diagnostic: cache residency and index sizes (no ABI change to the
+// functions above). out = [mask_bytes, mask_entries, mask_hits, mask_misses,
+// dist_bytes, dist_entries, dist_hits, dist_misses, eligible_pairs,
+// entity_count, mask_cache_cap, dist_cache_cap]
+void engine_stats(Engine* e, long long* out, int n) {
+    if (!e || !out || n <= 0) return;
+    auto* p = (EngineImpl*)e;
+    long long v[12] = {
+        static_cast<long long>(p->mask_cache_bytes), static_cast<long long>(p->mask_cache.size()),
+        static_cast<long long>(p->mask_cache_hits), static_cast<long long>(p->mask_cache_misses),
+        static_cast<long long>(p->dist_cache_bytes), static_cast<long long>(p->dist_cache.size()),
+        static_cast<long long>(p->dist_cache_hits), static_cast<long long>(p->dist_cache_misses),
+        static_cast<long long>(p->eligible_pairs), static_cast<long long>(p->entity_count),
+        static_cast<long long>(MASK_CACHE_CAP_BYTES), static_cast<long long>(DIST_CACHE_CAP_BYTES),
+    };
+    for (int i = 0; i < n && i < 12; ++i) out[i] = v[i];
+}
+
+// Additive diagnostic: distance-objective internals, so the normalization range
+// can be checked against the numpy reference without re-deriving it.
+// out = [max_distance, min_norm, max_norm, raw_distance(current roster)]
+void engine_distance_stats(Engine* e, double* out, int n) {
+    if (!e || !out || n <= 0) return;
+    auto* p = (EngineImpl*)e;
+    double v[4] = {p->max_distance, p->min_norm, p->max_norm, p->raw_distance()};
+    for (int i = 0; i < n && i < 4; ++i) out[i] = v[i];
 }
 
 }  // extern "C"

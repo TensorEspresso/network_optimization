@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from .config import OptimizerConfig
-from .database import load_all, load_weights_from, load_payer_roster
-from .geography import get_scope, SCOPES
-from .search import RosterOptimizer
+from .database import load_all, load_payer_roster, load_weights_from
 from .fast_engine import NativeEngine
+from .scope import derive_scope_from_networks, empty_scope, estimate_build_work, load_ui_scope
+from .search import RosterOptimizer
+
+# Build-work ceiling for an auto-derived scope, in coverage haversine tests.
+# Measured: 1.40e9 tests -> 47 s build (Michigan), so ~3e7 tests/s; 6e9 keeps the
+# worst expected start under ~4 minutes on this machine.
+SCOPE_WORK_BUDGET = 6_000_000_000
 
 
 def main() -> None:
@@ -34,9 +41,8 @@ def main() -> None:
     parser.add_argument("--distance-weight", type=float, default=0.0,
                         help="Weight for the county-scoped mean-distance objective (0 = off; access gets remainder)")
     parser.add_argument("--quick", action="store_true", help="Quick test mode (10 rounds, no swaps)")
-    parser.add_argument("--geography", type=str, default="michigan",
-                        choices=[sc["id"] for sc in SCOPES],
-                        help="Geography scope to load (default: michigan; the nationwide demo is expanded via the UI)")
+    parser.add_argument("--force-scope", action="store_true",
+                        help="Start even if the derived scope's estimated build work exceeds the budget")
     parser.add_argument("--web", action="store_true", help="Launch the local web UI instead of a CLI run")
     parser.add_argument("--web-host", type=str, default="127.0.0.1",
                         help="Web UI bind host (default 127.0.0.1; use 0.0.0.0 to serve over LAN/Tailscale)")
@@ -56,9 +62,42 @@ def main() -> None:
         args.patience = 3
         args.enable_swaps = False
 
-    scope = get_scope(args.geography)
-    if not scope["enabled"]:
-        parser.exit(1, f"Geography scope '{scope['id']}' is not runnable yet: {scope['description']}\n")
+    # The app takes no geography as a startup input: the networks table defines
+    # the universe the optimizer must see. A launch scope was a silent data
+    # truncation (SE Michigan dropped network 7's Washtenaw providers and
+    # network 8's entire Indiana geography). With no networks saved the app
+    # boots into an empty scope rather than guessing a geography.
+    with closing(sqlite3.connect(args.db)) as con:
+        con.row_factory = sqlite3.Row
+        scope = load_ui_scope(con)
+        scope_source = "chosen in the UI"
+        if scope is None:
+            scope = derive_scope_from_networks(con)
+            scope_source = "saved networks"
+        if scope is None:
+            scope, scope_source = empty_scope(), "no networks saved yet"
+        if not scope["enabled"]:
+            parser.exit(1, f"Scope '{scope['id']}' is not runnable yet: {scope['description']}\n")
+        work = estimate_build_work(con, scope)
+        if work["coverage_haversine_pairs"] > SCOPE_WORK_BUDGET and not args.force_scope:
+            parser.exit(1, (
+                f"Scope '{scope['label']}' estimates {work['coverage_haversine_pairs']:,} haversine tests "
+                f"to build (budget {SCOPE_WORK_BUDGET:,}): {work['providers']:,} providers, "
+                f"{work['members']:,} members, {work['cells']:,} cells.\n"
+                "Narrow a network's geography, or pass --force-scope to start anyway.\n"))
+    print(f"Scope: {scope['label']} (from {scope_source})")
+
+    if args.web:
+        # Nothing is loaded for the web UI: every listing is a SQLite read served
+        # on demand, and the engine's scoring window (the scope's providers,
+        # members and cells) is built only when scoring is first triggered.
+        from .web_app import run_web_app
+        weights = load_weights_from(args.db)
+        run_web_app(None, None, {}, weights, args.web_host, args.web_port,
+                    None, distance_weight=args.distance_weight,
+                    db_path=args.db, scope=scope,
+                    payer_roster=load_payer_roster(args.db))
+        return
 
     print("Loading data...")
     pool, members, thresholds, initial_roster = load_all(args.db, scope=scope)
@@ -105,16 +144,6 @@ def main() -> None:
         metric_weights=weights,
         distance_weight=args.distance_weight,
     )
-
-    if args.web:
-        # Web UI requires the native engine (live set-aside/add/remove)
-        from .web_app import run_web_app
-        payer_roster = load_payer_roster(args.db)
-        run_web_app(pool, members, thresholds, weights, args.web_host, args.web_port,
-                    initial_roster, distance_weight=args.distance_weight,
-                    db_path=args.db, scope=scope,
-                    payer_roster=payer_roster)
-        return
 
     try:
         native = NativeEngine(members, pool, thresholds)

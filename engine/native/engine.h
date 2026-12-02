@@ -93,6 +93,16 @@ double engine_score_weighted(Engine* e);
 // engine_score_candidate).
 double engine_score_weighted_candidate(Engine* e, int entity_idx);
 
+// Additive diagnostics (do not change the functions above).
+//   engine_stats: cache residency + index sizes.
+//     out = [mask_bytes, mask_entries, mask_hits, mask_misses,
+//            dist_bytes, dist_entries, dist_hits, dist_misses,
+//            eligible_pairs, entity_count, mask_cache_cap, dist_cache_cap]
+//   engine_distance_stats: distance-objective internals.
+//     out = [max_distance, min_norm, max_norm, raw_distance(current roster)]
+void engine_stats(Engine* e, long long* out, int n);
+void engine_distance_stats(Engine* e, double* out, int n);
+
 #ifdef __cplusplus
 }
 #endif

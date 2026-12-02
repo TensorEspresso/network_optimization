@@ -1,0 +1,12 @@
+  Pool: 11344 providers, 4891 entities, 8 specialties, 3 counties
+  Members: 18282 across 3 counties
+  Initial roster: 741 providers, 2 entities
+  Cells: 24 across 1 states
+
+=== se-michigan ===
+  loaded          11344 providers · 4891 entities · 18282 members · 24 cells (0.3s)
+  engine build     19.8s   peak RSS   1.03 GiB
+  analytic      entity_cell_mask      0.3 GiB · entity_member_dist    0.7 GiB
+  add 2              0.4 ms  score=23.47%
+  add 5              0.6 ms  score=36.33%
+  candidate        0.336 ms/eval

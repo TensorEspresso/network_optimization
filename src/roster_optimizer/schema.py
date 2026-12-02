@@ -9,7 +9,9 @@ The app reads from it via :mod:`roster_optimizer.database`;
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 8
+import json
+
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities (
@@ -74,8 +76,8 @@ CREATE TABLE IF NOT EXISTS networks (
     session      TEXT NOT NULL DEFAULT 'default',
     name         TEXT NOT NULL,
     state        TEXT NOT NULL,                          -- primary state ('mi')
-    states       TEXT NOT NULL DEFAULT '[]',             -- JSON list of states (schema v5); [] = just state
-    counties     TEXT NOT NULL DEFAULT '[]',             -- JSON list of 'state:county'; [] = all in state(s)
+    states       TEXT NOT NULL DEFAULT '[]',             -- AUTHORITATIVE: JSON list of states (v5); [] = just state
+    counties     TEXT NOT NULL DEFAULT '[]',             -- AUTHORITATIVE: JSON list of BARE lowercase county names (v9); [] = all in state(s)
     specialties  TEXT NOT NULL DEFAULT '[]',             -- JSON list; [] = all in dataset
     lobs         TEXT NOT NULL DEFAULT '[]',             -- JSON list of target LOBs
     suite_weight REAL NOT NULL DEFAULT 1.0,
@@ -161,6 +163,69 @@ TABLES = (
 )
 
 
+def normalize_network_scopes(conn) -> int:
+    """v9 (D2): one authoritative spelling per network scope field.
+
+    `counties` moves from 'state:county' to the BARE lowercase county name, which
+    is how cells.county and members.county are spelled — so the reach SQL and any
+    scope hash compare like-for-like instead of depending on a prefix convention.
+    The state part of a prefixed value is folded into `states` (authoritative).
+    `state` is kept only as a derived convenience (first sorted state) so older
+    readers keep working; it must never be the source of truth.
+
+    Idempotent: rows already canonical are not rewritten. Returns rows changed.
+    """
+    try:
+        rows = conn.execute("SELECT id, state, states, counties FROM networks").fetchall()
+    except Exception:                        # table absent on a partial database
+        return 0
+    changed = 0
+    for rid, legacy_state, states_json, counties_json in rows:
+        try:
+            states = [str(s).strip().lower() for s in json.loads(states_json or "[]") if str(s).strip()]
+        except ValueError:
+            states = []
+        if legacy_state:
+            states.append(str(legacy_state).strip().lower())
+        if not states:
+            continue
+        try:
+            raw_counties = json.loads(counties_json or "[]")
+        except ValueError:
+            raw_counties = []
+        counties: list[str] = []
+        for c in raw_counties:
+            text = str(c).strip().lower()
+            if not text:
+                continue
+            if ":" in text:                  # fold the prefix into states
+                st, name = text.split(":", 1)
+                if st and st not in states:
+                    states.append(st)
+                text = name
+            counties.append(text)
+        states_sorted = sorted(set(states))
+        counties_sorted = sorted(set(counties))
+        # Idempotence test on parsed values, not raw strings: a row already in
+        # canonical form (bare counties, states populated, state == first state)
+        # must not be rewritten on every startup.
+        try:
+            raw_states = sorted({str(s).strip().lower() for s in json.loads(states_json or "[]") if str(s).strip()})
+        except ValueError:
+            raw_states = []
+        try:
+            raw_counties = sorted({str(c).strip().lower() for c in json.loads(counties_json or "[]") if str(c).strip()})
+        except ValueError:
+            raw_counties = []
+        if (raw_states != states_sorted or raw_counties != counties_sorted
+                or (states_sorted[0] != (legacy_state or ""))):
+            conn.execute("UPDATE networks SET state = ?, states = ?, counties = ? WHERE id = ?",
+                         (states_sorted[0], json.dumps(states_sorted), json.dumps(counties_sorted), rid))
+            changed += 1
+    conn.commit()
+    return changed
+
+
 def create_schema(conn) -> None:
     """Create every table and index (idempotent)."""
     conn.executescript(SCHEMA)
@@ -171,6 +236,8 @@ def create_schema(conn) -> None:
     # v6 additive migration: per-specialty network radii on pre-v6 databases.
     if "radii" not in cols:
         conn.execute("ALTER TABLE networks ADD COLUMN radii TEXT NOT NULL DEFAULT '{}'")
+    # v9: normalize network scope fields to one authoritative spelling (D2).
+    normalize_network_scopes(conn)
 
 
 def drop_schema(conn) -> None:

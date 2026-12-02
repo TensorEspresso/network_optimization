@@ -83,6 +83,12 @@ def _load_lib():
         lib.engine_score_weighted.argtypes = [ctypes.c_void_p]
         lib.engine_score_weighted_candidate.restype = ctypes.c_double
         lib.engine_score_weighted_candidate.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        # Additive diagnostics (S2). Without argtypes ctypes truncates the
+        # engine pointer to int and the call segfaults.
+        lib.engine_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_longlong), ctypes.c_int]
+        lib.engine_stats.restype = None
+        lib.engine_distance_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_double), ctypes.c_int]
+        lib.engine_distance_stats.restype = None
         _LIB_CACHE[lib_path] = lib
     return _LIB_CACHE[lib_path]
 
@@ -362,6 +368,21 @@ class NativeEngine:
 
     def aside_entities(self) -> list[str]:
         return [self._entity_list[i] for i in sorted(self._aside)]
+
+    # -- S2 diagnostics: materialization caches + distance internals --
+    def cache_stats(self) -> dict:
+        keys = ["mask_bytes", "mask_entries", "mask_hits", "mask_misses",
+                "dist_bytes", "dist_entries", "dist_hits", "dist_misses",
+                "eligible_pairs", "entity_count", "mask_cache_cap", "dist_cache_cap"]
+        out = (ctypes.c_longlong * len(keys))()
+        _load_lib().engine_stats(self._handle, out, len(keys))
+        return dict(zip(keys, (int(v) for v in out)))
+
+    def distance_internals(self) -> dict:
+        keys = ["max_distance", "min_norm", "max_norm", "raw_distance"]
+        out = (ctypes.c_double * len(keys))()
+        _load_lib().engine_distance_stats(self._handle, out, len(keys))
+        return dict(zip(keys, (float(v) for v in out)))
 
     # -- per-entity provider count / specialties --
     def entity_stats(self) -> dict[str, dict]:
