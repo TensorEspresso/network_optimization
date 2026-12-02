@@ -24,9 +24,7 @@ from urllib.parse import parse_qs, urlparse
 import pandas as pd
 
 from .fast_engine import NativeEngine
-from .search import RosterOptimizer
-from .config import OptimizerConfig
-from .database import (load_all as _load_all, load_members, load_payer_roster as _load_payer_roster,
+from .database import (load_members, load_payer_roster as _load_payer_roster,
                        load_pool, load_thresholds, _scope_where)
 from .schema import SCHEMA_VERSION, create_schema
 from .scope import derive_scope_from_networks, empty_scope
@@ -1208,7 +1206,7 @@ HTML = """<!DOCTYPE html>
   </main><!-- /main -->
 
 <script>
-const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, urban_radii: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null, universe_sort: 'providers', universe_in_scope: false, networks: [], engine: null };
+const state = { distance_weight: 0, weights: {}, urban_radii: {}, providers: 0, members: 0, log: '', scope: null, payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null, universe_sort: 'providers', networks: [] };
 let lobEdit = null;  // { entity, lobs } — inline LOB editor on the Roster page
 function pct(x) { return (x === null || x === undefined) ? '—' : Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -1805,13 +1803,6 @@ renderDocs();
 
 // Topbar status: what the app is doing right now (was a scope badge).
 const ACTION_LABELS = {
-  '/api/add': 'adding to roster',
-  '/api/remove': 'removing from roster',
-  '/api/set_aside': 'setting aside',
-  '/api/clear': 'clearing roster',
-  '/api/reset_aside': 'restoring set-asides',
-  '/api/set_weights': 'updating weights',
-  '/api/optimize': 'running optimization',
   '/api/save_network': 'saving network',
   '/api/delete_network': 'deleting network',
   '/api/network_membership': 'updating network membership',
@@ -1834,21 +1825,8 @@ async function api(path, body) {
   }
 }
 
-function rowMap() {
-  const m = {};
-  for (const r of state.rows || []) m[r.entity] = r;
-  return m;
-}
-
 function statusText() {
-  const e = state.engine || {};
-  const secs = Math.max(0, Math.round(e.seconds || 0));
-  if (e.state === 'error') return ['err', 'scoring error', String(e.error || '').slice(0, 90)];
-  if (pendingAction && e.state === 'building') return ['busy', pendingAction, `building scoring engine · ${secs}s`];
   if (pendingAction) return ['busy', pendingAction, ''];
-  if (e.state === 'building') return ['busy', 'building scoring engine', `${secs}s · scores show — until ready`];
-  if (e.state === 'ready') return ['ok', 'ready', `${e.cells || 0} cells scored`];
-  if (e.state === 'waiting') return ['ok', 'ready', e.reason || 'no scoring scope yet'];
   return ['ok', 'ready', ''];
 }
 
@@ -1870,27 +1848,9 @@ function loadNetworkSummary() {
 }
 
 function render() {
-  const strip = document.getElementById('opt-strip');
-  if (strip) {
-    const cells = [
-      [pct(state.score), 'weighted score — live scope'],
-      [pct(state.access), 'adequacy — members within threshold distance'],
-      [pct(state.distance), 'access — travel-distance score'],
-      [(state.roster || []).length, `entities on roster · ${(state.aside || []).length} set aside`],
-      [(state.providers || 0).toLocaleString(), `provider rows · ${(state.members || 0).toLocaleString()} members`],
-    ];
-    strip.innerHTML = cells.map(([v, k]) =>
-      `<div class="s"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`).join('');
-  }
-  renderObjectivePanel();
   renderPayerRoster();
   renderUniverse();
-
   paintStatus(state.log);
-  renderRoster();
-  renderAside();
-  renderPlan();
-  if (poolRendered) renderPool();
   fetchUniverse(false);
 }
 
@@ -1960,8 +1920,6 @@ function renderPayerRoster() {
   for (const r of rows) {
     const editing = lobEdit && lobEdit.entity === r.entity;
     const lobCell = editing ? lobEditorHtml(r) : lobBadgesHtml(r);
-    const rosterLower = (state.roster || []).map(x => String(x).toLowerCase());
-    const inView = rosterLower.includes(String(r.entity).toLowerCase());
     const tr = document.createElement('tr');
     const shortName = String(r.entity).split(' (Organization-')[0];
     const netsHere = r.networks_here || [];
@@ -1986,7 +1944,7 @@ function renderPayerRoster() {
       .map(([k, v]) => `${k.replace('|', ' ')} ${v[0]}/${v[1]}`).join(' · ') || 'no cells scored')).join(' | ')
       : 'not a member of any network');
     tr.innerHTML = `
-      <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong>${inView ? ' <span class="muted">· in live roster</span>' : ''}</td>
+      <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong></td>
       <td>${lobCell}</td>
       <td class="num" title="${esc(servTip)}">${servCell}</td>
       <td class="num" title="${esc(memTip)}">${memCell}</td>
@@ -2009,7 +1967,6 @@ function renderPayerRoster() {
       const data = await api('/api/remove_roster', { entity: rm.dataset.e });
       state.log = data.log || '';
       applyState(data);
-      schedulePlan();
     });
     tbody.appendChild(tr);
   }
@@ -2130,7 +2087,7 @@ function renderUniverse() {
     const coList = (r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1));
     const more = (r.county_total || 0) > coList.length ? ` (+${r.county_total - coList.length} more)` : '';
     tr.innerHTML = `
-      <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong>${r.out_of_scope ? ' <span class="muted">· outside scored geography</span>' : ''}</td>
+      <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong></td>
       <td class="num">${r.providers.toLocaleString()}</td>
       <td><span class="cnt" title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length}</span></td>
       <td><span class="cnt" title="${esc(coList.join(' · '))}${more}">${(r.county_total || coList.length)}</span></td>
@@ -2142,7 +2099,6 @@ function renderUniverse() {
       state.log = data.log || '';
       applyState(data);
       fetchUniverse(false);  // flip the Add/Remove badge on this page
-      schedulePlan();
     });
     const rbtn = tr.querySelector('.rm-btn');
     if (rbtn) rbtn.addEventListener('click', async () => {
@@ -2151,7 +2107,6 @@ function renderUniverse() {
       state.log = data.log || '';
       applyState(data);
       fetchUniverse(false);
-      schedulePlan();
     });
     tbody.appendChild(tr);
   }
@@ -2175,7 +2130,6 @@ function fetchUniverse(resetOffset) {
   p.set('offset', String(state.universe_offset || 0));
   p.set('limit', String(state.universe_limit || 50));
   p.set('sort', state.universe_sort || 'providers');
-  if (state.universe_in_scope) p.set('in_scope', '1');
   return fetch('/api/universe?' + p.toString()).then(r => r.json()).then(data => {
     state.universe_rows = data.rows || [];
     state.universe_total = data.total || 0;
@@ -2184,430 +2138,36 @@ function fetchUniverse(resetOffset) {
   }).catch(() => {});
 }
 
-function renderRoster() {
-  const tbody = document.getElementById('roster-rows');
-  if (!tbody) return;                       // Optimization section is under construction
-  const empty = document.getElementById('roster-empty');
-  const table = document.getElementById('roster-table');
-  const count = document.getElementById('roster-count');
-  const roster = state.roster || [];
-  const m = rowMap();
-  count.textContent = `(${roster.length})`;
-  empty.style.display = roster.length ? 'none' : 'block';
-  table.style.display = roster.length ? 'table' : 'none';
-  tbody.innerHTML = '';
-  for (const e of roster) {
-    const r = m[e] || { providers: 0, specialties: [] };
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><span class="badge">in roster</span><strong>${esc(e)}</strong></td>
-      <td>${r.providers}</td>
-      <td>${esc(r.specialties.join(' · '))}</td>
-      <td class="row-actions">
-        <button class="small ghost" data-act="remove" data-e="${esc(e)}">Remove</button>
-        <button class="small aside-btn" data-act="aside" data-e="${esc(e)}">Set aside</button>
-      </td>`;
-    tr.querySelectorAll('button').forEach(b => b.addEventListener('click', () => act(b.dataset.act, b.dataset.e)));
-    tbody.appendChild(tr);
-  }
-}
-
-function addBack(entity) {
-  (async () => {
-    await api('/api/set_aside', { entity, aside: false });
-    const data = await api('/api/add', { entity });
-    state.log = data.log || '';
-    applyState(data);
-    schedulePlan();
-  })();
-}
-
-function renderAside() {
-  const tbody = document.getElementById('aside-rows');
-  if (!tbody) return;                       // Optimization section is under construction
-  const empty = document.getElementById('aside-empty');
-  const table = document.getElementById('aside-table');
-  const count = document.getElementById('aside-count');
-  const aside = state.aside || [];
-  const m = rowMap();
-  count.textContent = `(${aside.length})`;
-  empty.style.display = aside.length ? 'none' : 'block';
-  table.style.display = aside.length ? 'table' : 'none';
-  tbody.innerHTML = '';
-  for (const e of aside) {
-    const r = m[e] || { providers: 0, specialties: [] };
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><span class="aside-tag">set aside</span><strong>${esc(e)}</strong></td>
-      <td>${r.providers}</td>
-      <td>${esc(r.specialties.join(' · '))}</td>
-      <td class="row-actions">
-        <button class="small" data-e="${esc(e)}">Add back</button>
-      </td>`;
-    tr.querySelectorAll('button').forEach(b => b.addEventListener('click', () => addBack(b.dataset.e)));
-    tbody.appendChild(tr);
-  }
-}
-
-function renderPlan() {
-  const hint = document.getElementById('plan-hint');
-  if (!hint) return;                        // Optimization section is under construction
-  const table = document.getElementById('plan-table');
-  const finalLine = document.getElementById('plan-final');
-  const tbody = document.getElementById('plan-rows');
-  const planCount = document.getElementById('plan-count');
-  const plan = state.plan;
-  const added = plan ? plan.added || [] : [];
-  const swapped = plan ? plan.swapped || [] : [];
-  const total = added.length + swapped.length;
-  if (!plan) {
-    hint.style.display = 'block';
-    table.style.display = 'none';
-    finalLine.style.display = 'none';
-    planCount.textContent = '';
-    tbody.innerHTML = '';
-    hint.textContent = "— click Optimize (or any add / remove / set-aside) to see the recommended roster in order —";
-    return;
-  }
-  if (total === 0) {
-    hint.style.display = 'block';
-    table.style.display = 'none';
-    finalLine.style.display = 'none';
-    planCount.textContent = '(0)';
-    tbody.innerHTML = '';
-    hint.textContent = '— nothing recommended — the roster is at its optimum —';
-    return;
-  }
-  hint.style.display = 'none';
-  table.style.display = 'table';
-  finalLine.style.display = 'block';
-  planCount.textContent = `(${total})`;
-  const m = rowMap();
-  const aside = state.aside || [];
-  tbody.innerHTML = '';
-  let running = plan.started_score || 0;
-  const mkRow = (n, entity, html, delta) => {
-    running += delta;
-    const r = m[entity] || { providers: 0, specialties: [] };
-    const isAside = aside.includes(entity);
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td class="num">${n}</td>
-      <td>${html}</td>
-      <td>${r.providers}</td>
-      <td>${esc(r.specialties.join(' · '))}</td>
-      <td><span class="delta pos">+${delta.toFixed(2)}%</span></td>
-      <td class="run">→ ${running.toFixed(2)}%</td>
-      <td class="row-actions">
-        <button class="small" data-act="add" data-e="${esc(entity)}">Add</button>
-        <button class="small aside-btn" data-act="aside" data-e="${esc(entity)}">${isAside ? 'Restore' : 'Set aside'}</button>
-      </td>`;
-    tr.querySelectorAll('button').forEach(b => b.addEventListener('click', () => act(b.dataset.act, b.dataset.e)));
-    tbody.appendChild(tr);
-  };
-  added.forEach((a, i) => mkRow(i + 1, a.entity, `<strong>${esc(a.entity)}</strong>`, a.delta));
-  swapped.forEach((sp, i) => mkRow(added.length + i + 1, sp.added,
-    `<span class="swap-out">${esc(sp.removed)}</span><span class="swap-arrow">→</span><span class="swap-in">${esc(sp.added)}</span>`,
-    sp.delta));
-  const startedScore = (plan.started_score != null) ? plan.started_score.toFixed(2) : '—';
-  finalLine.innerHTML = `Projected <span class="muted">(${plan.final.length} entities)</span> · <strong>${plan.final_score.toFixed(2)}%</strong> <span class="muted">(started ${startedScore}%)</span>`;
-}
-
-
-let poolRendered = false;
-
-function renderPool() {
-  poolRendered = true;
-  const tbody = document.getElementById('pool-rows');
-  if (!tbody) return;                       // Optimization section is under construction
-  const count = document.getElementById('pool-count');
-  const roster = state.roster || [];
-  const aside = state.aside || [];
-  const rows = (state.rows || []).filter(r => !roster.includes(r.entity));
-  const totalEnt = (state.universe_rollup && state.universe_rollup.entities) || 0;
-  count.textContent = rows.length < totalEnt
-    ? `(top ${rows.length} by provider count · ${totalEnt.toLocaleString()} entities total — search on the Healthcare Universe page)`
-    : `(${rows.length})`;
-  tbody.innerHTML = '';
-  for (const row of rows) {
-    const isAside = aside.includes(row.entity);
-    const badge = isAside ? '<span class="aside-tag">set aside</span>' : '';
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td>${badge}<strong>${esc(row.entity)}</strong></td>
-      <td>${row.providers}</td>
-      <td>${esc(row.specialties.join(' · '))}</td>
-      <td class="row-actions">
-        <button class="small" data-act="add" data-e="${esc(row.entity)}">Add</button>
-        <button class="small aside-btn" data-act="aside" data-e="${esc(row.entity)}">${isAside ? 'Restore' : 'Set aside'}</button>
-      </td>`;
-    tr.querySelectorAll('button').forEach(b => b.addEventListener('click', () => act(b.dataset.act, b.dataset.e)));
-    tbody.appendChild(tr);
-  }
-}
-
 async function refresh() {
   const res = await fetch('/api/state');
   applyState(await res.json());
 }
 
-// ── scoring engine readiness ──
-// The engine is built in a server-side worker thread, so the page renders from
-// the database immediately and score-dependent fields show "—" until it reports
-// ready. This poller re-fetches state exactly once when that happens.
-let engineTimer = null;
-function engineLabel() {
-  const e = state.engine;
-  if (!e) return 'unknown';
-  if (e.state === 'ready') return `ready · ${e.seconds}s build · ${e.cells || 0} cells`;
-  if (e.state === 'error') return `FAILED: ${e.error || 'see server log'}`;
-  if (e.state === 'waiting') return `waiting — ${e.reason || 'no scope yet'}`;
-  if (e.state === 'idle') return 'idle — starts on the first score/optimize action';
-  return `building… ${Math.round(e.seconds || 0)}s`;
-}
-async function replayPending() {
-  // Re-run the scoring action that the 503 deferred, exactly once.
-  const r = state.pendingRetry;
-  if (!r) return;
-  state.pendingRetry = null;
-  const data = await api(r.path, r.body);
-  if (data && data.error) { applyState(data); return; }
-  applyState(data);
-  schedulePlan();
-}
-function watchEngine() {
-  const e = state.engine;
-  if (!e || e.state === 'error' || e.state === 'idle' || e.state === 'waiting') {
-    if (engineTimer) { clearTimeout(engineTimer); engineTimer = null; }
-    return;
-  }
-  if (e.state === 'ready') {
-    if (engineTimer) { clearTimeout(engineTimer); engineTimer = null; }
-    replayPending();
-    return;
-  }
-  if (engineTimer) return;
-  engineTimer = setTimeout(() => { engineTimer = null; refresh(); }, 3000);
-}
-
 function applyState(data) {
-  // Error payloads (notably 503 engine_not_ready from scoring actions) carry no
-  // state fields — merging them would blank every column, so surface the
-  // message and keep the current view.
+  // Error payloads carry no state fields — merging them would blank every
+  // column, so surface the message and keep the current view.
   if (data && data.error) {
     state.log = data.message || data.error;
-    state.engine = data.engine || state.engine || null;
-    if (data.retry) state.pendingRetry = data.retry;
-    watchEngine();
     render();
     return;
   }
   state.scope = data.scope || null;
-  state.score = data.score;
-  state.access = data.access;
-  state.distance = data.distance;
-  state.access_weight = data.access_weight;
   state.distance_weight = data.distance_weight;
   state.weights = data.weights || {};
   state.urban_radii = data.urban_radii || state.urban_radii;
-  state.roster = data.roster;
-  state.aside = data.aside;
   state.providers = data.providers;
   state.members = data.members;
-  state.cells = data.cells;
-  state.rows = data.rows;
-  state.engine = data.engine || state.engine || null;
-  watchEngine();
   state.payer_roster = data.payer_roster || [];
   state.payer_rollup = data.payer_rollup || null;
   state.universe_rollup = data.universe_rollup || state.universe_rollup;
   render();
 }
 
-// ── objective control ──
-function objTotal() {
-  return (state.distance_weight || 0) + Object.values(state.weights || {}).reduce((a, b) => a + b, 0);
-}
-
-function objRemainder() {
-  return Math.max(0, 1 - objTotal());
-}
-
-function othersSum(key) {
-  let sum = 0;
-  if (key === 'distance') {
-    for (const w of Object.values(state.weights || {})) sum += w;
-  } else {
-    sum = state.distance_weight || 0;
-    for (const [k, w] of Object.entries(state.weights || {})) if (k !== key) sum += w;
-  }
-  return sum;
-}
-
-function renderObjectivePanel() {
-  const host = document.getElementById('objective-rows');
-  if (!host) return;                        // Optimization section is under construction
-  const columns = Object.keys(state.weights || {});
-  const maxFor = key => Math.max(0, Math.min(0.95, 0.95 - othersSum(key)));
-
-  let html = '';
-  // distance row
-  const d = state.distance_weight || 0;
-  const dOn = d > 0;
-  html += `<div class="obj-row ${dOn ? '' : 'off'}" data-key="distance">
-    <span class="obj-label" title="Nearest-provider travel distance — graded, not a pass/fail radius test"><input type="checkbox" id="obj-dist-toggle" ${dOn ? 'checked' : ''}> Access</span>
-    <input type="range" id="obj-dist-slider" min="0" max="${maxFor('distance').toFixed(2)}" step="0.05" value="${d}">
-    <span class="obj-val" id="obj-dist-val">${Math.round(d * 100)}%</span>
-  </div>`;
-  const active = columns.filter(c => (state.weights[c] || 0) > 0);
-  const inactive = columns.filter(c => (state.weights[c] || 0) <= 0);
-  for (const col of active) {
-    const w = state.weights[col];
-    const label = col.charAt(0).toUpperCase() + col.slice(1);
-    html += `<div class="obj-row" data-key="${esc(col)}">
-      <span class="obj-label"><input type="checkbox" id="obj-col-${esc(col)}-toggle" checked> ${esc(label)}</span>
-      <input type="range" id="obj-col-${esc(col)}-slider" min="0" max="${maxFor(col).toFixed(2)}" step="0.05" value="${w}">
-      <span class="obj-val" id="obj-col-${esc(col)}-val">${Math.round(w * 100)}%</span>
-    </div>`;
-  }
-  if (inactive.length) {
-    html += `<div class="obj-off-line">not weighted: ` + inactive.map(c =>
-      `<button class="small ghost" data-enable="${esc(c)}" title="Add this to the objective at 10%">${esc(c)}</button>`).join('') + `</div>`;
-  }
-  html += `<div class="obj-row readonly" data-key="adequacy-remainder">
-    <span class="obj-label">Adequacy <span class="muted">— remainder</span></span>
-    <span class="obj-val" id="obj-access-val">${Math.round(objRemainder() * 100)}%</span>
-  </div>`;
-  host.innerHTML = html;
-
-  const distToggle = document.getElementById('obj-dist-toggle');
-  const distSlider = document.getElementById('obj-dist-slider');
-  distToggle.addEventListener('change', () => {
-    if (distToggle.checked) applyObjective('distance', Math.max(0.05, parseFloat(distSlider.value) || 0.3));
-    else applyObjective('distance', 0);
-  });
-  distSlider.addEventListener('change', () => { applyObjective('distance', parseFloat(distSlider.value) || 0); });
-
-  host.querySelectorAll('button[data-enable]').forEach(b =>
-    b.addEventListener('click', () => applyObjective(b.dataset.enable, 0.1)));
-
-  for (const col of active) {
-    const toggle = document.getElementById(`obj-col-${col}-toggle`);
-    const slider = document.getElementById(`obj-col-${col}-slider`);
-    toggle.addEventListener('change', () => {
-      if (toggle.checked) applyObjective(col, Math.max(0.05, parseFloat(slider.value) || 0.15));
-      else applyObjective(col, 0);
-    });
-    slider.addEventListener('change', () => applyObjective(col, parseFloat(slider.value) || 0));
-  }
-
-}
-
-async function applyObjective(key, newVal) {
-  const maxVal = Math.max(0, Math.min(0.95, 0.95 - othersSum(key)));
-  newVal = Math.min(Math.max(0, newVal), maxVal);
-  const newWeights = Object.assign({}, state.weights);
-  let newDistance = state.distance_weight || 0;
-  if (key === 'distance') newDistance = newVal;
-  else newWeights[key] = newVal;
-  const payload = { distance: newDistance, columns: newWeights };
-  const data = await api('/api/set_weights', payload);
-  if (data && data.error) {
-    state.log = data.error;
-  }
-  if (data && !data.error) {
-    state.distance_weight = data.distance_weight != null ? data.distance_weight : newDistance;
-    state.weights = data.weights || newWeights;
-    state.score = data.score != null ? data.score : state.score;
-    state.access = data.access != null ? data.access : state.access;
-    state.distance = data.distance != null ? data.distance : state.distance;
-    state.access_weight = data.access_weight != null ? data.access_weight : state.access_weight;
-    state.rows = data.rows || state.rows;
-  }
-  render();
-}
-
-async function act(action, entity) {
-  const body = { entity };
-  if (action === 'aside') body.aside = !state.aside.includes(entity);
-  const path = action === 'add' ? '/api/add' : action === 'remove' ? '/api/remove' : action === 'aside' ? '/api/set_aside' : null;
-  if (!path) return;
-  const data = await api(path, body);
-  state.log = data.log || '';
-  applyState(data);
-  schedulePlan();
-}
-
-let planRequestId = 0;
-let planInFlight = false;
-let planQueued = false;
-let planTimer = null;
-
-// Auto-preview hook: kept as a no-op while optimization is disabled.
-function schedulePlan(delay = 700) {
-  // Optimization is not enabled yet, so no add / remove / set-aside may start an
-  // optimizer run behind the scenes (the server also answers 409
-  // optimization_disabled for /api/optimize). To bring the live preview back:
-  //   if (planTimer) clearTimeout(planTimer);
-  //   planTimer = setTimeout(() => { planTimer = null; refreshPlan(); }, delay);
-}
-
-async function refreshPlan() {
-  if (planInFlight) { planQueued = true; return; }
-  planInFlight = true;
-  const updating = document.getElementById('plan-updating');
-  try {
-    do {
-      planQueued = false;
-      const myId = ++planRequestId;
-      if (updating) updating.style.display = 'inline';
-      let data = {};
-      try {
-        data = await api('/api/optimize', { max_rounds: 60, patience: 5 });
-      } finally {
-        if (myId === planRequestId && updating) updating.style.display = 'none';
-      }
-      if (myId !== planRequestId) continue;
-      state.plan = data.plan || null;
-      state.log = data.log || state.log;
-      applyState(data);  // the optimize payload already IS the full state
-    } while (planQueued);
-  } finally {
-    planInFlight = false;
-  }
-}
-
-async function optimize() {
-  if (!document.getElementById('optimize-btn')) return;   // section under construction
-  document.getElementById('optimizing').textContent = 'Running…';
-  document.getElementById('optimize-btn').disabled = true;
-  try {
-    if (planTimer) { clearTimeout(planTimer); planTimer = null; }
-    // If a debounced preview is mid-flight, wait for it to settle first.
-    while (planInFlight) await new Promise(r => setTimeout(r, 250));
-    await refreshPlan();
-  } finally {
-    document.getElementById('optimizing').textContent = '';
-    document.getElementById('optimize-btn').disabled = false;
-  }
-}
-
-document.getElementById('optimize-btn')?.addEventListener('click', optimize);
-// The Optimization section is under construction: its buttons are not in the page,
-// so their wiring is removed rather than left to throw on a missing element.
-// It lives at commit dab823e — git show dab823e:src/roster_optimizer/web_app.py
-// Clear roster / Undo all set-asides were here.
-
 document.getElementById('uni-apply').addEventListener('click', () => {
   state.universe_q = (document.getElementById('uni-q').value || '').trim();
   state.universe_state = document.getElementById('uni-state').value;
   state.universe_specialty = document.getElementById('uni-specialty').value;
   state.universe_sort = document.getElementById('uni-sort').value;
-  // The "in scored geography" toggle belongs to the Optimization section; it is
-  // absent while that section is under construction (guarded so it works again
-  // the moment the markup is restored).
-  const inscopeEl = document.getElementById('uni-inscope');
-  state.universe_in_scope = inscopeEl ? inscopeEl.checked : false;
   state.universe_county = document.getElementById('uni-county').value;
   fetchUniverse(true);
 });
@@ -2619,19 +2179,6 @@ document.getElementById('uni-state').addEventListener('change', () => {
   renderUniverse();
 });
 let uniDebounce = null;
-(function wireOptTabs() {
-  const tabs = document.getElementById('opt-tabs');
-  if (!tabs) return;
-  tabs.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
-    tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
-    for (const id of ['plan', 'roster', 'aside', 'pool']) {
-      const pane = document.getElementById('tab-' + id);
-      if (pane) pane.style.display = (id === btn.dataset.tab) ? '' : 'none';
-    }
-    if (btn.dataset.tab === 'pool' && !poolRendered) renderPool();
-  }));
-})();
-
 document.getElementById('uni-q').addEventListener('input', () => {
   clearTimeout(uniDebounce);
   uniDebounce = setTimeout(() => {
@@ -2642,11 +2189,6 @@ document.getElementById('uni-q').addEventListener('input', () => {
 document.getElementById('uni-q').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('uni-apply').click(); });
 document.getElementById('uni-sort').addEventListener('change', () => {
   state.universe_sort = document.getElementById('uni-sort').value;
-  fetchUniverse(true);
-});
-const inscopeToggle = document.getElementById('uni-inscope');
-if (inscopeToggle) inscopeToggle.addEventListener('change', () => {
-  state.universe_in_scope = inscopeToggle.checked;
   fetchUniverse(true);
 });
 document.getElementById('uni-county').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('uni-apply').click(); });
@@ -3089,54 +2631,19 @@ fetchNetworks();
 
 
 # The Optimization section — live-roster scoring, candidate lists, set-asides and
-# the plan — is under construction (owner decision). Its markup and wiring live at
-# commit dab823e (git show dab823e:src/roster_optimizer/web_app.py); restore that
-# view and flip this flag to bring the section back in one move.
-OPTIMIZATION_SECTION = False
-
-# Scoring actions that mutate the in-process engine: they wait for it (503 with the
-# request echoed back for one automatic replay). While the section is under
-# construction every one of these is refused, so the gate stays dormant.
-ENGINE_ACTIONS = frozenset({
-    "/api/add", "/api/remove", "/api/set_aside", "/api/clear",
-    "/api/reset_aside", "/api/set_weights",
-})
-
-# Endpoints refused while the section is under construction, so an old cached page
-# or a scripted client cannot drive it. Contracting (Roster page) and network
-# scoring (Networks page) are separate paths and stay open. /api/optimize has its
-# own guard inside its handler.
-CONSTRUCTION_PATHS = ENGINE_ACTIONS if not OPTIMIZATION_SECTION else frozenset()
-
-# Element ids that only exist when the Optimization section is in the page: its
-# score strip, tabs, objectives rail, working roster, set-asides, candidate pool
-# and plan table, plus the Universe "in scored geography" checkbox, which scores
-# nothing without the section. The client guards every lookup of these, so their
-# absence is safe; tests/test_markup_structure.py asserts this is *exactly* the set
-# the page lacks while the flag is False, so restoring markup has to update this
-# list (or flip the flag) instead of silently widening what JS may reach for.
-SHELVED_IDS = frozenset({
-    "opt-strip", "opt-tabs", "optimize-btn", "optimizing", "objective-rows",
-    "scope-rail-lines", "roster-table", "roster-rows", "roster-empty",
-    "roster-count", "aside-table", "aside-rows", "aside-empty", "aside-count",
-    "pool-count", "pool-rows", "plan-table", "plan-rows", "plan-count",
-    "plan-hint", "plan-final", "plan-updating", "uni-inscope",
-})
-
-# Id prefixes built at runtime (getElementById('tab-' + name)) that only resolve
-# inside the Optimization view: its Plan / On roster / Set asides / Candidates panes.
-SHELVED_PREFIXES = frozenset({"tab-"})
-
-
+# the plan — is tabled (owner decision: the roster/network/universe data layer comes
+# first). Its view, its wiring and the in-process scoring engine it drove live at
+# commit dab823e: git show dab823e:src/roster_optimizer/web_app.py
+# Networks scoring (_score_network) builds its own engine per network from SQLite and
+# is unaffected. What remains here is the data layer: SQLite answers every listing.
 class _State:
     """In-process app state (single-threaded via a lock)."""
 
-    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None, payer_roster=None, db_path=None,
-                 initial_entities=None, initial_asides=None):
+    def __init__(self, pool, members, thresholds, weights=None, distance_weight=0.0, scope=None,
+                 payer_roster=None, db_path=None):
         self.scope = scope
         self.db_path = db_path
         self._nat_rollup = None
-        self._waiting_reason: str | None = None
         self._member_census: dict[tuple[str, str], int] | None = None
         self._payer_roster = payer_roster if payer_roster is not None else pd.DataFrame()
         self.scope_info = None
@@ -3153,35 +2660,6 @@ class _State:
         self.weights = dict(weights or {})
         self.distance_weight = float(distance_weight)
 
-        # The engine is a scoring accelerator, not a data store: booting the app
-        # must not wait for it (its build is 7-50 s and it used to block
-        # serve_forever, so the UI was unreachable while it ran). It is not built
-        # at all until a scoring action asks for it (see ensure_engine()); every
-        # score-dependent field reports null until it is ready.
-        self.engine = None
-        self.engine_error: str | None = None
-        self._engine_lock = threading.Lock()
-        self._engine_started: float | None = None      # set when a build is asked for
-        self._engine_ready_at: float | None = None
-        self._engine_thread: threading.Thread | None = None
-        self._initial_entities = (list(dict.fromkeys(initial_entities)) if initial_entities is not None
-                                  else (list(dict.fromkeys(initial_roster["entity"].astype(str).str.lower()))
-                                        if initial_roster is not None and len(initial_roster) > 0 else []))
-        self._initial_asides = list(dict.fromkeys(initial_asides)) if initial_asides is not None else []
-        if not self._initial_entities and pool is None and db_path is not None:
-            # Contracted roster rows are durable data. With no frames loaded at boot
-            # the working roster is seeded straight from the roster table, so what
-            # you contracted in an earlier session is still on the roster now.
-            conn = sqlite3.connect(str(db_path))
-            try:
-                self._initial_entities = [str(r[0]) for r in conn.execute(
-                    "SELECT lower(e.name) FROM roster r JOIN entities e ON e.id = r.entity_id "
-                    "WHERE r.session = 'default' AND r.role = 'member' ORDER BY 1")]
-            except sqlite3.Error:
-                pass
-            finally:
-                conn.close()
-
     @property
     def payer_roster(self) -> pd.DataFrame:
         """The payer's contracted set, read from the roster table on every use.
@@ -3194,118 +2672,6 @@ class _State:
         if self.db_path is None:
             return self._payer_roster
         return _load_payer_roster(self.db_path)
-
-    def ensure_engine(self) -> None:
-        """Start the engine build only when a scoring action asks for it.
-
-        Every listing the page shows comes from SQLite, so a session that only
-        browses networks never pays for a build. One build at a time per scope.
-        """
-        with self._engine_lock:
-            if self.engine is not None or self._engine_thread is not None or self.engine_error:
-                return
-            if not self.scope or self.scope.get("empty"):
-                # Nothing to score yet. A fresh app with no saved networks is a
-                # normal state, not a failure: no build starts and no error is
-                # remembered, so saving a network is all that is needed.
-                self._waiting_reason = ("no networks saved — save a network to define "
-                                        "the scoring scope")
-                return
-            self._engine_started = time.time()
-            self._engine_thread = threading.Thread(target=self._build_engine,
-                                                   name="engine-build", daemon=True)
-            self._engine_thread.start()
-
-    def _build_engine(self) -> None:
-        """Worker thread: build the scoring window for the current scope, then
-        the engine, then re-apply the stored roster.
-
-        The window (providers/members/cells for the geography the saved networks
-        define) is the expensive part — it is only paid when something actually
-        asks for a score.
-        """
-        try:
-            if self.pool is None:
-                if self.db_path is None:
-                    raise RuntimeError("no database to build the scoring window from")
-                if not self.scope or self.scope.get("empty"):
-                    raise RuntimeError("no networks saved — the scoring scope comes from your networks")
-                t0 = time.time()
-                self.pool, self.members, self.thresholds, _ = _load_all(self.db_path, scope=self.scope)
-                print(f"  Scoring window: {self.scope['label']} · {len(self.pool)} providers · "
-                      f"{len(self.members)} members ({time.time() - t0:.1f}s)")
-            eng = NativeEngine(self.members, self.pool, self.thresholds)
-            eng.set_objective(self.weights, self.distance_weight)
-            for entity in self._initial_entities:
-                eng.add(entity)
-            for entity in self._initial_asides:
-                eng.set_aside(entity, True)
-            with self._engine_lock:
-                self.engine = eng
-                self._engine_ready_at = time.time()
-                started = self._engine_started or self._engine_ready_at
-            print(f"  Engine ready in {self._engine_ready_at - started:.1f}s")
-        except Exception as exc:                       # surfaced via engine_status()
-            self.engine_error = f"{type(exc).__name__}: {exc}"
-            print(f"  Engine build FAILED: {self.engine_error}")
-
-    def engine_status(self) -> dict:
-        """UI-facing readiness for scoring. Also the gate for scoring endpoints."""
-        with self._engine_lock:
-            eng = self.engine
-            started = self._engine_started
-        if eng is not None:
-            secs = round((self._engine_ready_at or time.time()) - (started or time.time()), 1)
-            return {"state": "ready", "seconds": secs, "error": None,
-                    "cells": eng.cell_count, "scope": self.scope_info}
-        if started is None:
-            # No scoring action yet: the engine does not exist and nothing is
-            # running on its behalf. `waiting` means an action asked but the
-            # app has no scope yet (no saved networks) — retryable, not an error.
-            if self._waiting_reason:
-                return {"state": "waiting", "seconds": 0.0, "error": None,
-                        "reason": self._waiting_reason,
-                        "cells": None, "scope": self.scope_info}
-            return {"state": "idle", "seconds": 0.0, "error": None,
-                    "cells": None, "scope": self.scope_info}
-        return {"state": "error" if self.engine_error else "building",
-                "seconds": round(time.time() - started, 1),
-                "error": self.engine_error, "cells": None, "scope": self.scope_info}
-
-    def engine_ready(self) -> bool:
-        with self._engine_lock:
-            return self.engine is not None
-
-    def live_roster_entities(self) -> list[str]:
-        """Roster entities whether or not the engine exists yet (boot / rebuild)."""
-        eng = self.engine
-        return list(eng.roster_entities()) if eng is not None else list(self._initial_entities)
-
-    def live_aside_entities(self) -> list[str]:
-        eng = self.engine
-        return list(eng.aside_entities()) if eng is not None else list(self._initial_asides)
-
-    def rebuild_optimizer(self, max_rounds=60, patience=5, enable_swaps=False):
-        """Create a fresh optimizer over the current engine roster + set-asides."""
-        if self.pool is None or self.engine is None:
-            raise RuntimeError("the optimizer needs the scoring window, which is built "
-                               "by the first scoring action")
-        roster_entities = self.engine.roster_entities()
-        roster_df = self.pool[self.pool["entity"].isin(roster_entities)].copy()
-        aside = self.engine.aside_entities()
-        config = OptimizerConfig(
-            max_rounds=max_rounds,
-            patience=patience,
-            enable_swaps=enable_swaps,
-            metric_weights=self.weights,
-            distance_weight=self.distance_weight,
-            verbosity=0,
-        )
-        optimizer = RosterOptimizer(
-            self.pool, self.members, self.thresholds, roster_df, config,
-            native=self.engine,
-        )
-        return optimizer
 
     def _ensure_member_census(self) -> dict[tuple[str, str], int]:
         """(state, county) -> member count over the full national census. One scan, cached."""
@@ -3398,31 +2764,19 @@ class _State:
 
     def universe_query(self, q: str = "", specialty: str = "", county: str = "",
                        state: str = "", offset: int = 0, limit: int = 50,
-                       sort: str = "providers", in_scope: bool = False) -> dict:
+                       sort: str = "providers") -> dict:
         """Server-side search/pagination over the full national universe.
 
         The universe is deliberately NOT geography-scoped: every entity in the
-        database is searchable/contractable from any scope. The current scope only
-        decides which entities the live engine covers — rows outside it carry
-        out_of_scope=True and no delta (they score once a geography covers them).
-        While the Optimization section is under construction there is no scoring
-        window at all, so that distinction has no referent: the tag is not emitted
-        and in_scope is ignored rather than matching nothing.
+        database is searchable/contractable from any scope. Nothing here is
+        filtered by what a geography happens to cover: a network's own membership
+        view is where that distinction is made (/api/network_membership).
         Sorted by national provider count, descending.
         """
-        if not OPTIMIZATION_SECTION:
-            in_scope = False
         offset = max(0, int(offset or 0))
         limit = max(1, min(int(limit or 50), 200))
         roster_lower = {str(n).lower() for n in self.payer_roster["name"]} \
             if len(self.payer_roster) else set()
-        eng = self.engine
-        # No engine and no scoring window means nothing is being scored yet, so
-        # no entity is in scope rather than every entity being out of one.
-        pool_names = (set() if not OPTIMIZATION_SECTION else
-                      (set(eng.entity_stats()) if eng is not None
-                       else (set(self.pool["entity"]) if self.pool is not None else set())))
-
         if self.db_path is None:  # synthetic/no-db fallback: query the scoped pool
             pool = self.pool
             names = pool["entity"].astype(str)
@@ -3453,7 +2807,7 @@ class _State:
                 page.append({"entity": entity, "providers": int(r["providers"]),
                              "specialties": list(r["specialties"]), "counties": list(r["counties"]),
                              "county_total": len(set(r["counties"])), "states": list(r["states"]),
-                             "in_roster": in_roster, "out_of_scope": False})
+                             "in_roster": in_roster})
             return {"rows": page, "total": total, "offset": offset, "limit": limit,
                     "rollup": self._universe_rollup()}
 
@@ -3471,22 +2825,6 @@ class _State:
         if county:
             where.append("lower(p.county) = ?")
             params.append(county.strip().lower())
-        # "in scored geography" means here exactly what it means on every other
-        # screen: the entity has a provider record in a (state, county) cell the
-        # engine is scoring. County names alone are not enough — Wayne counties
-        # exist in 18 states, and matching on county alone pulls in 407 entities
-        # (NC, OH, NY, IN, MS...) that the engine will never see.
-        scope_pairs = (sorted({(str(st).lower(), str(co).lower())
-                               for st, co in zip(self.pool["state"], self.pool["county"])
-                               if st and co})
-                       if (in_scope and self.pool is not None) else [])
-        if in_scope:
-            if scope_pairs:
-                where.append("EXISTS (SELECT 1 FROM providers q JOIN _scope_pairs sp "
-                             "ON lower(q.state) = sp.state AND lower(q.county) = sp.county "
-                             "WHERE q.entity_id = e.id)")
-            else:
-                where.append("1 = 0")
         w = " AND ".join(where)
         order = self.UNIVERSE_SORTS.get(str(sort), self.UNIVERSE_SORTS["providers"])
         # Provider-level conditions reused for the page detail query so that when the
@@ -3506,12 +2844,6 @@ class _State:
 
         conn = sqlite3.connect(str(self.db_path))
         try:
-            if in_scope:
-                # a temp table rather than a VALUES list: a wide geography has more
-                # county cells than SQLite allows in a compound select
-                conn.execute("CREATE TEMP TABLE _scope_pairs (state TEXT, county TEXT)")
-                conn.executemany("INSERT INTO _scope_pairs VALUES (?, ?)", scope_pairs)
-                conn.execute("CREATE INDEX _scope_pairs_idx ON _scope_pairs (state, county)")
             total = conn.execute(
                 f"SELECT COUNT(DISTINCT e.id) FROM entities e "
                 f"JOIN providers p ON p.entity_id = e.id WHERE {w}", params).fetchone()[0]
@@ -3542,7 +2874,6 @@ class _State:
             all_counties = sorted(d["co"])
             name_l = str(name).lower()
             in_roster = name_l in roster_lower
-            out_of_scope = OPTIMIZATION_SECTION and name_l not in pool_names
             page.append({
                 "entity": str(name),
                 "providers": int(n),
@@ -3551,7 +2882,6 @@ class _State:
                 "county_total": len(all_counties),
                 "states": sorted(d["st"]),
                 "in_roster": in_roster,
-                "out_of_scope": out_of_scope,
             })
         return {"rows": page, "total": total, "offset": offset, "limit": limit,
                 "rollup": self._universe_rollup()}
@@ -3561,38 +2891,6 @@ class _State:
         `county` column pair. The SQL listing fallbacks use it so the candidate
         list never offers entities the engine could not score."""
         return _scope_where(self.scope)
-
-    def _pool_stats(self) -> dict[str, dict]:
-        """entity -> {providers, specialties}.
-
-        From the loaded scoring window when one exists; otherwise straight from
-        SQL, filtered by the scope the networks define — the point of deferring
-        the window is to skip the memory, not to list the whole country as a
-        candidate. With no networks there is no scope, so there are no candidates
-        yet (the UI says so); the Healthcare Universe page stays national.
-        """
-        if self.pool is not None:
-            agg = self.pool.groupby("entity").agg(
-                providers=("id", "count"),
-                specialties=("specialty", lambda s: sorted(set(str(x) for x in s))))
-            return {str(e): {"providers": int(r["providers"]), "specialties": list(r["specialties"])}
-                    for e, r in agg.iterrows()}
-        if self.db_path is None:
-            return {}
-        if self.scope and self.scope.get("empty"):
-            return {}
-        where, params = self._scope_where()
-        conn = sqlite3.connect(str(self.db_path))
-        try:
-            rows = conn.execute(
-                "SELECT lower(e.name), COUNT(*), GROUP_CONCAT(DISTINCT p.specialty) "
-                "FROM entities e JOIN providers p ON p.entity_id = e.id "
-                f"{where} GROUP BY 1 ORDER BY 2 DESC LIMIT 2001", params).fetchall()
-        finally:
-            conn.close()
-        return {str(r[0]): {"providers": int(r[1]),
-                            "specialties": sorted(x for x in (r[2] or "").split(",") if x)}
-                for r in rows if r[0]}
 
     def _provider_count(self) -> int:
         """Providers in the scoring window, or in the scope's geography if no
@@ -3626,42 +2924,12 @@ class _State:
             conn.close()
 
     def state_json(self, log=""):
-        eng = self.engine
-        ready = eng is not None
-        current = eng.score() if ready else None
-        cur_distance = eng.distance_score() if ready else None
-        current_weighted = eng.weighted_score() if ready else None
-        rows: list[dict] = []
-        if OPTIMIZATION_SECTION:
-            # Rows for the candidate list: top 2000 entities by provider count plus
-            # everything in the live roster / set-asides. No per-row scoring — the
-            # candidate Δ column was removed because it cost one full engine
-            # evaluation per row (2,000 x 8.2 ms at mi+in ≈ 16 s inside /api/state).
-            stats = eng.entity_stats() if ready else self._pool_stats()
-            roster_set = set(eng.roster_entities()) if ready else set(self._initial_entities)
-            aside_set = set(eng.aside_entities()) if ready else set(self._initial_asides)
-            top = sorted(stats, key=lambda e: -stats[e]["providers"])[:2000]
-            wanted = list(dict.fromkeys([*top, *roster_set, *aside_set]))
-            for entity in wanted:
-                st = stats.get(entity, {"providers": 0, "specialties": []})
-                rows.append({
-                    "entity": entity,
-                    "providers": st["providers"],
-                    "specialties": st["specialties"],
-                })
-            rows.sort(key=lambda r: (-r["providers"], str(r["entity"]).lower()))
-        non_access_w = self.distance_weight + sum(self.weights.values())
         payer_roster = []
-        in_scope = 0
         _lob_counts: dict[str, int] = {}
-        scope_pool_counts = ({str(e).lower(): int(n) for e, n in
-                              self.pool["entity"].astype(str).str.lower().value_counts().items()}
-                             if self.pool is not None else {})
         roster_ids = [int(float(r["entity_id"])) for _, r in self.payer_roster.iterrows()
                       if r.get("entity_id") is not None]
         net_counts = _roster_network_counts(self.db_path, roster_ids)
         for _, r in self.payer_roster.iterrows():
-            providers_here = int(scope_pool_counts.get(str(r["name"]).lower(), 0))
             try:
                 rec = net_counts.get(int(float(r["entity_id"])), {})
             except (TypeError, ValueError, KeyError):
@@ -3679,7 +2947,6 @@ class _State:
                 "entity": r["name"],
                 "lobs": list(r["lobs"]),
                 "providers": int(r["providers"]),
-                "providers_in_scope": providers_here,
                 "specialties": list(r["specialties"]),
                 "counties": list(r["counties"]),
                 "state": r["state"],
@@ -3687,12 +2954,10 @@ class _State:
             for lob in (r["lobs"] or ["(no LOB tag)"]):
                 _lob_counts[lob] = _lob_counts.get(lob, 0) + 1
             # How much of this entity is visible in the current (scope/selection) view?
-            in_scope += 1 if providers_here else 0
         payer_rollup = {
             "entities": len(payer_roster),
             "providers": sum(r["providers"] for r in payer_roster),
             "lob_counts": dict(sorted(_lob_counts.items())),
-            "in_scope": in_scope,
             "networks": self._network_coverage(),
         }
         universe_rollup = self._universe_rollup()
@@ -3701,20 +2966,11 @@ class _State:
             "payer_roster": payer_roster,
             "payer_rollup": payer_rollup,
             "universe_rollup": universe_rollup,
-            "score": round(current_weighted, 2) if current_weighted is not None else None,
-            "access": round(current, 2) if current is not None else None,
-            "distance": round(cur_distance, 2) if cur_distance is not None else None,
-            "access_weight": round(max(0.0, 1.0 - non_access_w), 3),
             "distance_weight": self.distance_weight,
             "weights": dict(self.weights),
             "urban_radii": URBAN_RADII,
-            "roster": eng.roster_entities() if ready else list(self._initial_entities),
-            "aside": eng.aside_entities() if ready else list(self._initial_asides),
             "providers": self._provider_count(),
             "members": self._member_count(),
-            "cells": eng.cell_count if ready else None,
-            "engine": self.engine_status(),
-            "rows": rows,
             "log": log,
         }
 
@@ -3779,10 +3035,10 @@ class OptimizerHandler(BaseHTTPRequestHandler):
 
         The app takes no geography at startup, so saving or deleting a network
         is the event that gives the running process a scoring universe — without
-        it, a clean slate would stay empty until the next restart. The live
-        roster and set-asides carry over where they still exist in the new
-        scope; the engine stays lazy and rebuilds on the next scoring action.
-        Returns a log line, or "" when the scope did not change.
+        it, a clean slate would stay empty until the next restart. Nothing is
+        loaded here: the scope labels the listings, and each network scores
+        against its own data load. Returns a log line, or "" when the scope did
+        not change.
         """
         db_path = self.server.app_db_path  # type: ignore[attr-defined]
         with contextlib.closing(sqlite3.connect(str(db_path))) as con:
@@ -3791,19 +3047,15 @@ class OptimizerHandler(BaseHTTPRequestHandler):
         old = self.app_state
         if _scope_signature(old.scope) == _scope_signature(new_scope):
             return ""
-        # No data load here. The new scope takes effect when the next scoring
-        # action builds its window; the previous window and engine are dropped
-        # with the old state and rebuilt lazily.
+        # No data load here: the new scope only relabels what the listings count.
         self.server.app_state = _State(  # type: ignore[attr-defined]
             None, None, {},
             weights=old.weights,
-            initial_roster=None,
             distance_weight=old.distance_weight,
             scope=new_scope,
             payer_roster=_load_payer_roster(db_path),
             db_path=db_path,
-            initial_entities=old.live_roster_entities(),
-            initial_asides=old.live_aside_entities())
+)
         return f"{reason}: {new_scope['label']}"
 
     def do_GET(self):
@@ -3818,9 +3070,6 @@ class OptimizerHandler(BaseHTTPRequestHandler):
             self.send_header("Location", "/#docs")
             self.send_header("Content-Length", "0")
             self.end_headers()
-            return
-        if path == "/api/engine_status":
-            self._send_json(200, self.app_state.engine_status())
             return
         if path == "/api/state":
             with self.lock:
@@ -3837,7 +3086,6 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                     offset=int((qs.get("offset") or ["0"])[0] or 0),
                     limit=int((qs.get("limit") or ["50"])[0] or 50),
                     sort=(qs.get("sort") or ["providers"])[0],
-                    in_scope=(qs.get("in_scope") or [""])[0] in ("1", "true", "yes"),
                 ))
             return
         if path == "/api/networks":
@@ -3869,51 +3117,8 @@ class OptimizerHandler(BaseHTTPRequestHandler):
         with self.lock:
             state = self.app_state
 
-            # The Optimization section is under construction (owner decision), so its
-            # endpoints refuse here — before any of them can ask for an engine build.
-            # Contracting entities (Roster page) and scoring a network (Networks page)
-            # are separate paths and stay open.
-            if path in CONSTRUCTION_PATHS:
-                self._send_json(409, {
-                    "error": "section_under_construction",
-                    "message": "the optimization section is under construction — contract "
-                               "entities from the Roster page, score networks from the "
-                               "Networks page",
-                    "engine": state.engine_status()})
-                return
-
-            # Scoring actions wait for the engine rather than crashing on it: the
-            # UI shows "engine building" and retries (see /api/engine_status).
-            if path in ENGINE_ACTIONS:
-                # Scoring actions are the only reason the engine exists. The
-                # first one starts the build; the payload carries the request
-                # back so the browser replays it once the engine is ready.
-                state.ensure_engine()
-                if state.engine is None:
-                    status = state.engine_status()
-                    if status["state"] == "waiting":
-                        # No scope yet: this is not something a retry can fix, so
-                        # no retry is echoed — the UI says why instead of looping.
-                        self._send_json(409, {
-                            "error": "no_scope",
-                            "message": status.get("reason") or "no scope defined yet",
-                            "engine": status})
-                        return
-                    if status["state"] == "error":
-                        self._send_json(503, {
-                            "error": "engine_failed",
-                            "message": status.get("error") or "scoring engine failed",
-                            "engine": status})
-                        return
-                    self._send_json(503, {
-                        "error": "engine_not_ready",
-                        "message": (f"scoring engine is starting "
-                                    f"(building, {status['seconds']:.0f}s so far) — "
-                                    "this action replays automatically when it is ready"),
-                        "engine": status,
-                        "retry": {"path": path, "body": body}})
-                    return
-
+            # POST surface = the data layer. Every handler below writes SQLite and
+            # returns; none of them touches an in-process engine.
             if path == "/api/network_membership":
                 nid, ent = body.get("id"), body.get("entity")
                 if not nid or not ent:
@@ -4034,7 +3239,6 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 state = self.app_state
                 payload = _networks_list(db_path, state.payer_roster)
                 payload["scope"] = state.scope_info
-                payload["engine"] = state.engine_status()
                 payload["log"] = (f"Saved network '{str(body.get('name')).strip()}'"
                                   + (f" · {changed}" if changed else ""))
                 self._send_json(200, payload)
@@ -4062,7 +3266,6 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 state = self.app_state
                 payload = _networks_list(db_path, state.payer_roster)
                 payload["scope"] = state.scope_info
-                payload["engine"] = state.engine_status()
                 payload["log"] = ("Network deleted"
                                   + (f" · {changed}" if changed else ""))
                 self._send_json(200, payload)
@@ -4103,105 +3306,6 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                        else f"'{entity}' LOBs cleared")
                 self._send_json(200, state.state_json(log=log))
                 return
-            if path == "/api/add":
-                ok = entity and state.engine.add(entity)
-                self._send_json(200, state.state_json(log=f"Added '{entity}' to roster" if ok else f"Could not add '{entity}'"))
-                return
-            if path == "/api/remove":
-                ok = entity and state.engine.remove(entity)
-                self._send_json(200, state.state_json(log=f"Removed '{entity}'" if ok else f"Could not remove '{entity}'"))
-                return
-            if path == "/api/set_aside":
-                aside = bool(body.get("aside", True))
-                ok = entity and state.engine.set_aside(entity, aside)
-                self._send_json(200, state.state_json(
-                    log=f"Set aside '{entity}'" if (ok and aside) else f"Restored '{entity}'" if ok else f"Unknown entity '{entity}'"))
-                return
-            if path == "/api/clear":
-                state.engine.clear()
-                self._send_json(200, state.state_json(log="Roster cleared"))
-                return
-            if path == "/api/reset_aside":
-                for ent in state.engine.aside_entities():
-                    state.engine.set_aside(ent, False)
-                self._send_json(200, state.state_json(log="Set-asides cleared"))
-                return
-            if path == "/api/set_weights":
-                distance_w = float(body.get("distance", self.app_state.distance_weight))
-                raw_columns = body.get("columns") if isinstance(body.get("columns"), dict) else {}
-                columns = {}
-                for col, w in raw_columns.items():
-                    try:
-                        w = float(w)
-                    except (TypeError, ValueError):
-                        continue
-                    if 0.0 <= w < 1.0:
-                        columns[str(col)] = w
-                total = sum(columns.values()) + distance_w
-                if not 0.0 <= distance_w < 1.0:
-                    self._send_json(400, {"error": "distance weight must be in [0, 1)"})
-                    return
-                if total >= 1.0:
-                    self._send_json(400, {"error": f"weights sum to {total:.2f} (< 1.0 required; access gets remainder)"})
-                    return
-                state.weights = columns
-                state.distance_weight = distance_w
-                state.engine.set_objective(columns, distance_w)
-                self._send_json(200, state.state_json(log="Objectives updated"))
-                return
-            if path == "/api/optimize":
-                # Not enabled yet. A plan is a greedy preview over one scope, and
-                # what makes it meaningful is the collective all-networks
-                # objective — a later phase. Guarded here (and not in
-                # ENGINE_ACTIONS) so nothing can start an optimizer run, or an
-                # engine build for one, behind the UI's back.
-                self._send_json(409, {
-                    "error": "optimization_disabled",
-                    "message": "optimization is not enabled yet — the roster changes only "
-                               "through add / remove / set-aside",
-                    "engine": state.engine_status()})
-                return
-                # --- optimizer run, kept intact for when optimization is enabled ---
-                start = time.time()
-                optimizer = state.rebuild_optimizer(
-                    max_rounds=int(body.get("max_rounds", 60)),
-                    patience=int(body.get("patience", 5)),
-                    enable_swaps=bool(body.get("enable_swaps", False)),
-                )
-                started = sorted(optimizer.roster_entities)
-                started_score = optimizer.score()
-                result = optimizer.optimize()
-                elapsed = time.time() - start
-                # Revert the engine back to the pre-run roster — the plan is a
-                # preview; the user applies it via the per-row buttons.
-                state.engine.clear()
-                for e in started:
-                    state.engine.add(e)
-                summary = (
-                    f"Phase 1: +{len(result.entities_added)} entities (not applied)"
-                    + (f" | Phase 2: {len(result.entities_swapped)} swaps (not applied)" if result.entities_swapped else "")
-                    + f" | Projected score {result.score:.2f}% (access {result.access_score:.2f}%) | "
-                    + f"{elapsed:.1f}s"
-                )
-                payload = state.state_json(log=summary)
-                payload["result"] = {
-                    "score": round(result.score, 2),
-                    "access_score": round(result.access_score, 2),
-                    "entities_added": len(result.entities_added),
-                    "roster_entities": sorted(result.roster_entities),
-                    "elapsed": round(result.elapsed, 1),
-                }
-                payload["plan"] = {
-                    "started": started,
-                    "started_score": started_score,
-                    "added": [{"entity": e, "delta": d} for e, d in result.additions],
-                    "swapped": [{"removed": i, "added": o, "delta": d} for i, o, d in result.swaps],
-                    "final": sorted(result.roster_entities),
-                    "final_score": result.score,
-                }
-                self._send_json(200, payload)
-                return
-
         self._send_json(404, {"error": "not found", "path": path})
 
 
@@ -4212,13 +3316,13 @@ def run_web_app(
     weights: dict[str, float] | None = None,
     host: str = "127.0.0.1",
     port: int = 8765,
-    initial_roster: pd.DataFrame | None = None,
     distance_weight: float = 0.0,
     db_path=None,
     scope=None,
     payer_roster=None,
 ):
-    state = _State(pool, members, thresholds, weights, initial_roster, distance_weight, scope=scope, payer_roster=payer_roster, db_path=db_path)
+    state = _State(pool, members, thresholds, weights, distance_weight=distance_weight,
+                   scope=scope, payer_roster=payer_roster, db_path=db_path)
     if db_path is not None:
         # Additive migration: guarantees v4 tables (networks) exist on older DBs.
         conn = sqlite3.connect(str(db_path))
@@ -4238,14 +3342,11 @@ def run_web_app(
     if scope:
         print(f"  Geography: {scope['label']} ({scope['description']})")
     if pool is None:
-        print("  Nothing loaded at startup — listings are read from SQLite on demand; "
-              "the scoring window (providers/members/cells for the networks' geography) "
-              "is built with the first score/optimize action")
+        print("  Nothing loaded at startup — every listing is a SQLite read served on "
+              "demand; a network scores against its own data load when you ask for it")
     else:
         print(f"  {len(pool)} providers · {pool['entity'].nunique()} entities · "
               f"{len(members)} members")
-    print("  Scoring engine: idle — the UI is live from the database; the first "
-          "score/optimize action starts the build (scores show as — until ready)")
     if len(state.payer_roster) > 0:
         print(f"  Payer roster: {len(state.payer_roster)} entities · "
               f"{state.payer_roster['providers'].sum()} providers · "
@@ -4256,8 +3357,6 @@ def run_web_app(
         print("\nShutting down…")
     finally:
         server.server_close()
-        if state.engine is not None:
-            state.engine.__del__()
 
 
 def serve_from_files(pool: pd.DataFrame, members: pd.DataFrame, thresholds: dict, weights: dict[str, float] | None = None, host: str = "127.0.0.1", port: int = 8765):

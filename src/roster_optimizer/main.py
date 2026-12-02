@@ -89,12 +89,11 @@ def main() -> None:
 
     if args.web:
         # Nothing is loaded for the web UI: every listing is a SQLite read served
-        # on demand, and the engine's scoring window (the scope's providers,
-        # members and cells) is built only when scoring is first triggered.
+        # on demand, and a network scores against its own data load.
         from .web_app import run_web_app
         weights = load_weights_from(args.db)
         run_web_app(None, None, {}, weights, args.web_host, args.web_port,
-                    None, distance_weight=args.distance_weight,
+                    distance_weight=args.distance_weight,
                     db_path=args.db, scope=scope,
                     payer_roster=load_payer_roster(args.db))
         return

@@ -1,19 +1,20 @@
-"""The universe filter "in scored geography" must mean exactly what the engine
-scores: a provider record inside a (state, county) cell of the geography.
+"""The Healthcare Universe listing is the whole country, read from SQLite.
 
-County names alone are not a scope. There are Wayne counties in 18 states; a
-county-only filter over SE Michigan returns 5,298 entities while the pool the
-engine actually scores is 4,891. The decoy below is that bug in miniature.
+It is deliberately not narrowed by what a geography happens to cover. That
+distinction belongs to a network's own membership view (/api/network_membership).
+An earlier surface tried to carry it here — a "in scored geography" filter plus an
+`out_of_scope` tag on every row — and while nothing was scored in-process it
+returned zero rows and labelled all 261,965 entities as outside a geography nobody
+scored. That surface is gone; these tests keep it gone.
 
-While the Optimization section is under construction (`OPTIMIZATION_SECTION` is
-False) there is no scoring window at all, so the filter has no referent and is
-deliberately inert -- `test_in_scope_is_inert_while_the_section_is_under_construction`
-pins the failure that made obvious: the checkbox returned zero rows and the header
-tagged every one of 261,965 entities as outside a geography nobody scored.
+County names alone were never a scope either: there are Wayne counties in 18
+states, so the decoy below (its only provider row is in *North Carolina* Wayne
+county) stays reachable by search and is filtered only by an explicit state.
 """
 
 from __future__ import annotations
 
+import inspect
 import sqlite3
 import subprocess
 import sys
@@ -25,8 +26,7 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
-from roster_optimizer.database import load_members, load_pool, load_thresholds  # noqa: E402
-from roster_optimizer.web_app import OPTIMIZATION_SECTION, _State  # noqa: E402
+from roster_optimizer.web_app import HTML, _State  # noqa: E402
 
 SCOPE = {"id": "mi-test", "label": "Michigan test", "description": "test scope", "enabled": True,
          "states": ["mi"], "counties": ["wayne", "oakland", "macomb"]}
@@ -51,65 +51,53 @@ def _add_county_namesake_decoy(db_path: Path) -> None:
                      "0.5, 0.5, '99000001', 'site')")
 
 
-def _skip_if_no_native() -> None:
-    try:
-        from roster_optimizer.fast_engine import _load_lib
-        _load_lib()
-    except Exception:
-        pytest.skip("native engine library not built")
-
-
 @pytest.fixture(scope="module")
 def state(tmp_path_factory) -> _State:
-    """One synthetic national universe + decoy, loaded through the real loaders."""
-    _skip_if_no_native()
+    """One synthetic national universe + decoy, and no frames loaded at all —
+    the way the real app boots (everything the listing answers is a SQL read)."""
     db = tmp_path_factory.mktemp("universe_scope") / "roster.db"
     _build(db)
     _add_county_namesake_decoy(db)
-    with sqlite3.connect(str(db)) as conn:
-        pool = load_pool(conn, SCOPE)
-        members = load_members(conn, SCOPE)
-        thresholds = load_thresholds(conn, SCOPE)
-    assert len(pool), "the test scope should load a non-empty pool"
-    return _State(pool, members, thresholds, weights={}, distance_weight=0.0,
+    return _State(None, None, {}, weights={}, distance_weight=0.0,
                   scope=SCOPE, payer_roster=pd.DataFrame(), db_path=db)
 
 
-def test_in_scope_agrees_with_the_geography_the_engine_scores(state):
-    """What the filter calls in scope is the pool the engine scores -- no extra
-    states' namesake counties, and nothing shown as in scope then labelled outside it."""
-    if not OPTIMIZATION_SECTION:
-        pytest.skip("no scoring window while the Optimization section is under construction")
-
-    scoped = state.universe_query(in_scope=True)
-    assert scoped["total"] == state.pool["entity"].astype(str).str.lower().nunique()
-
-    # The same filter and the same flag agree: nothing shown as in scope is then
-    # labelled outside the scored geography.
-    assert all(not r["out_of_scope"] for r in scoped["rows"]), \
-        [r["entity"] for r in scoped["rows"] if r["out_of_scope"]]
-
-    # The namesake decoy is searchable in the national universe, but never in scope.
-    anywhere = state.universe_query(q="wayne county decoy", in_scope=False)
-    assert anywhere["total"] == 1
-    assert state.universe_query(q="wayne county decoy", in_scope=True)["total"] == 0
+def test_the_universe_lists_the_whole_country(state):
+    """Nothing in scope, no scope filter: the count is every entity in the database."""
+    with sqlite3.connect(str(state.db_path)) as conn:
+        entities = conn.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
+    page = state.universe_query()
+    assert page["total"] == entities, f"{page['total']} listed of {entities} entities"
+    assert page["rollup"]["entities"] == entities
 
 
-def test_in_scope_is_inert_while_the_section_is_under_construction(state):
-    """With no scoring window the filter cannot match anything, so it must do nothing
-    rather than empty the page, and no row may claim to sit outside a geography."""
-    if OPTIMIZATION_SECTION:
-        pytest.skip("the section is in the page, so in_scope means what the engine scores")
+def test_no_row_claims_to_sit_outside_a_geography(state):
+    """The `out_of_scope` tag labelled every row while nothing was being scored."""
+    for row in state.universe_query()["rows"]:
+        assert "out_of_scope" not in row, row
 
+
+def test_the_listing_takes_no_scoring_scope_argument(state):
+    """`?in_scope=1` from an old cached page must be ignored, not honoured."""
+    assert "in_scope" not in inspect.signature(state.universe_query).parameters
+    assert "in_scope" not in inspect.signature(_State.universe_query).parameters
     everything = state.universe_query()
-    ticked = state.universe_query(in_scope=True)
-    assert ticked["total"] == everything["total"], \
-        f"the in_scope filter emptied the page: {everything['total']} -> {ticked['total']}"
-    assert not any(r["out_of_scope"] for r in ticked["rows"]), \
-        "rows tagged outside a geography nothing is scoring"
-    assert not any(r["out_of_scope"] for r in everything["rows"])
+    assert state.universe_query(q="")["total"] == everything["total"]
 
-    # The decoy stays reachable by search under either setting -- the filter is off,
-    # not broken in the other direction.
-    assert state.universe_query(q="wayne county decoy")["total"] == 1
-    assert state.universe_query(q="wayne county decoy", in_scope=True)["total"] == 1
+
+def test_the_namesake_decoy_is_filtered_by_state_not_by_county_name(state):
+    """Search finds it; `state=nc` keeps it and `state=mi` drops it.
+
+    A county-name match would have kept it under the Michigan scope, which is the
+    bug the old filter had in miniature.
+    """
+    found = state.universe_query(q="wayne county decoy")
+    assert found["total"] == 1 and found["rows"][0]["entity"] == DECOY
+    assert state.universe_query(q="wayne county decoy", state="nc")["total"] == 1
+    assert state.universe_query(q="wayne county decoy", state="mi")["total"] == 0
+
+
+def test_the_page_has_no_scored_geography_control():
+    """The checkbox that asked for the filter is out of the markup."""
+    assert "uni-inscope" not in HTML
+    assert "scored geography" not in HTML

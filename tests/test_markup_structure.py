@@ -1,6 +1,6 @@
 """Markup structure guards for the single-page UI.
 
-Two bug classes these catch, both of which shipped silently:
+Three bug classes these catch, all of which shipped silently at some point:
 
 1. A view div accidentally nested inside another view. The views are toggled with
    `.view { display: none } / .view.active { display: block }`, so a view nested
@@ -9,14 +9,28 @@ Two bug classes these catch, both of which shipped silently:
 2. JS reaching for an element that the markup no longer has. `getElementById(x)` on
    a removed node throws and aborts the rest of the render pass; deleting the
    Optimization card hero and status log without updating `render()` is that shape.
+3. Half of a tabled section left behind. The Optimization section was removed in
+   one move (view, wiring, endpoints); a stray lookup or a restored id re-opens the
+   gap between what the page declares and what its script assumes.
 """
 
 import re
 from html.parser import HTMLParser
 
-from roster_optimizer.web_app import HTML, OPTIMIZATION_SECTION, SHELVED_IDS, SHELVED_PREFIXES
+from roster_optimizer.web_app import HTML
 
 VIEWS = {"roster", "networks", "optimization", "universe", "docs"}
+
+# The tabled Optimization section's elements. They must be absent from the markup
+# AND unreferenced by the client script: a page that reaches for a node it never
+# created is the bug class, in either direction.
+TABLED_IDS = [
+    "opt-strip", "opt-tabs", "optimize-btn", "optimizing", "objective-rows",
+    "scope-rail-lines", "roster-table", "roster-rows", "roster-empty",
+    "roster-count", "aside-table", "aside-rows", "aside-empty", "aside-count",
+    "pool-count", "pool-rows", "plan-table", "plan-rows", "plan-count",
+    "plan-hint", "plan-final", "plan-updating", "uni-inscope",
+]
 
 
 class _DivWalker(HTMLParser):
@@ -57,15 +71,9 @@ def test_no_static_id_referenced_by_js_is_missing():
     """Every literal getElementById('x') target must exist as id="x" somewhere.
 
     A quoted prefix (getElementById('tab-' + name)) is legal, but it has to match at
-    least one id the page really declares.
-
-    One sanctioned exception: the Optimization section is under construction
-    (`OPTIMIZATION_SECTION` is False), so its markup -- and the Universe "in scored
-    geography" checkbox, which filters on a scoring window that does not exist without
-    it -- is deliberately not in the page. While the flag is False the missing set has
-    to be *exactly* `web_app.SHELVED_IDS`: no other id may go missing, and the list may
-    not keep claiming ids the page has gained back. With the flag True the strict rule
-    applies again."""
+    least one id the page really declares. There is no exemption list: the page that
+    is served is the page the script runs against.
+    """
     js = HTML[HTML.rindex("<script>"):]
     looked_up = set(re.findall(r"getElementById\(\s*['\"]([A-Za-z0-9_-]+)['\"]", js))
     assert looked_up, "no literal element ids found in the client script"
@@ -77,40 +85,40 @@ def test_no_static_id_referenced_by_js_is_missing():
     static = looked_up - prefixes
 
     missing = {x for x in static if x not in present}
-    if OPTIMIZATION_SECTION:
-        assert not missing, f"JS looks up ids the page never creates: {sorted(missing)}"
-        assert not SHELVED_IDS, "SHELVED_IDS must be empty while the section is in the page"
-    else:
-        unexpected = missing - SHELVED_IDS
-        assert not unexpected, f"JS looks up ids the page never creates: {sorted(unexpected)}"
-        restored = {x for x in SHELVED_IDS if x in present}
-        assert not restored, (f"SHELVED_IDS lists ids the page does declare: {sorted(restored)} "
-                              "-- flip the flag back or drop them from the list")
+    assert not missing, f"JS looks up ids the page never creates: {sorted(missing)}"
 
     dangling = {p for p in prefixes if not any(x.startswith(p) for x in present)}
-    if OPTIMIZATION_SECTION:
-        assert not dangling, f"JS builds ids from a prefix nothing matches: {sorted(dangling)}"
-        assert not SHELVED_PREFIXES, "SHELVED_PREFIXES must be empty while the section is in the page"
-    else:
-        unexpected_prefixes = dangling - SHELVED_PREFIXES
-        assert not unexpected_prefixes, \
-            f"JS builds ids from a prefix nothing matches: {sorted(unexpected_prefixes)}"
-        revived = {p for p in SHELVED_PREFIXES if any(x.startswith(p) for x in present)}
-        assert not revived, (f"SHELVED_PREFIXES lists prefixes the page already declares: "
-                             f"{sorted(revived)} -- flip the flag back or drop them from the list")
+    assert not dangling, f"JS builds ids from a prefix nothing matches: {sorted(dangling)}"
 
 
-def test_shelved_ids_are_never_wired_unguarded():
-    """A shelved element is only harmless while nothing wires it on load.
+def test_tabled_section_is_absent_from_markup_and_script():
+    """The Optimization section is tabled: no ids, no lookups, no wiring.
 
-    `document.getElementById('x').addEventListener(...)` on a removed node throws at
-    parse time and aborts the rest of the script -- the shape that silently killed the
-    deep link and every view once. So a shelved id may be looked up and then null-checked
-    (`if (!el) return;`, `el ? ... : ...`), may be reached with `?.`, and must never be
-    dereferenced straight into a listener. The renderer functions lean on their leading
-    early-return guards instead, which the set equality above pins from the other side."""
+    Its code lives at commit dab823e (`git show dab823e:src/roster_optimizer/web_app.py`)
+    and comes back as one change. What must not happen is the current half state:
+    markup gone while the script still wires it, or markup back while the endpoints
+    stay removed.
+    """
     js = HTML[HTML.rindex("<script>"):]
-    for eid in sorted(SHELVED_IDS):
-        direct = re.findall(
-            rf"getElementById\(\s*['\"]{re.escape(eid)}['\"]\s*\)\s*\.addEventListener", js)
-        assert not direct, f"{eid}: {len(direct)} unguarded addEventListener wiring"
+    present = set(re.findall(r"\bid=[\"']([A-Za-z0-9_-]+)", HTML))
+    declared = [x for x in TABLED_IDS if x in present]
+    assert not declared, f"tabled ids back in the markup: {sorted(declared)}"
+    wired = [x for x in TABLED_IDS
+             if re.search(rf"getElementById\(\s*['\"]{re.escape(x)}['\"]", js)]
+    assert not wired, f"the script still reaches for tabled elements: {sorted(wired)}"
+
+
+def test_the_section_seam_stays_visible():
+    """Removing the section must not hide the fact that it is coming.
+
+    The nav entry (with its "soon" badge) and the panel that says "Under
+    construction" are the user-facing seam: the view is reachable and tells the
+    user so, rather than vanishing from the sidebar.
+    """
+    nav = re.search(r'<a class="nav-item" data-view="optimization".*?</a>', HTML, re.S)
+    assert nav, "no Optimization entry in the sidebar"
+    assert "soon" in nav.group(0), "the sidebar entry lost its badge"
+    panel = re.search(r'<div class="view" data-view="optimization">(.*?)</div><!-- /view\[optimization\] -->',
+                      HTML, re.S)
+    assert panel, "the optimization view div is missing or its marker comment moved"
+    assert "Under construction" in panel.group(1), "the view no longer says what it is"
