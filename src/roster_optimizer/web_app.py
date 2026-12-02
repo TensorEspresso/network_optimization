@@ -758,7 +758,7 @@ HTML = """<!DOCTYPE html>
   .compact td.nm { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .compact th { white-space: nowrap; }
   .compact td .lob-badge { white-space: nowrap; display: inline-block; margin: 0 3px 2px 0; }
-  .cnt { border-bottom: 1px dotted #c8ccd0; cursor: help; white-space: nowrap; }
+  .cnt { border-bottom: 1px dotted #c8ccd0; cursor: help; white-space: nowrap; padding-left: 5px; }
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid #eceae4; margin-bottom: 12px; }
   .tabs button { background: none; color: #666; border: none; border-bottom: 2px solid transparent;
                  padding: 7px 12px; font-size: 12px; font-weight: 600; }
@@ -1750,8 +1750,8 @@ function renderPayerRoster() {
       <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong>${inView ? ' <span class="muted">· in live roster</span>' : ''}</td>
       <td>${lobCell}</td>
       <td class="num" title="${esc(netCountTip)}">${(r.providers_in_networks || 0).toLocaleString()}<span class="muted"> of ${r.providers.toLocaleString()}</span></td>
-      <td><span class="cnt" title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length} sp</span></td>
-      <td><span class="cnt" title="${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}">${(r.counties || []).length} co</span></td>
+      <td><span class="cnt" title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length}</span></td>
+      <td><span class="cnt" title="${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}">${(r.counties || []).length}</span></td>
       <td>${netCell}</td>
       <td class="row-actions"><button class="small ghost rm-btn" data-e="${esc(r.entity)}" title="Un-contract from the payer roster">Remove</button></td>`;
     if (editing) wireLobEditor(tr, r);
@@ -1896,9 +1896,9 @@ function renderUniverse() {
       <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong>${r.out_of_scope ? ' <span class="muted">· outside scored geography</span>' : ''}</td>
       <td class="num">${r.providers.toLocaleString()}</td>
       <td class="num">${deltaHtml}</td>
-      <td><span class="cnt" title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length} sp</span></td>
-      <td><span class="cnt" title="${esc(coList.join(' · '))}${more}">${(r.county_total || coList.length)} co</span></td>
-      <td><span class="cnt" title="${esc((r.states || []).join(' · '))}">${(r.states || []).length} st</span></td>
+      <td><span class="cnt" title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length}</span></td>
+      <td><span class="cnt" title="${esc(coList.join(' · '))}${more}">${(r.county_total || coList.length)}</span></td>
+      <td><span class="cnt" title="${esc((r.states || []).join(' · '))}">${(r.states || []).length}</span></td>
       <td class="row-actions">${action}</td>`;
     const btn = tr.querySelector('.add-btn');
     if (btn) btn.addEventListener('click', async () => {

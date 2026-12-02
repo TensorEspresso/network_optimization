@@ -606,6 +606,11 @@ unchecked, so treat "Phase 0 on the basement box pending" as the live state.
   pool (11,344 providers). Now filtered through a temp table of the pool's pairs and guarded by
   `tests/test_universe_scope.py`, which plants a North-Carolina-Wayne decoy and asserts no in-scope row
   is later labelled *outside scored geography*. Lesson: any new scope predicate must be (state, county).
+- **Counts are bare numbers in table cells (owner, 2026-12-02).** *"in any tables for entities and the
+  columns that show specialties, counties, or states, you show 'sp', 'co', and 'st' inside the cell.
+  Can you delete those? I think only the number is important"*. The column headers already carry the
+  meaning, so the suffixes were noise; the full specialty/county/state list stays in the hover tooltip
+  (dotted underline on `.cnt` marks a hoverable count).
 - **Engine correctness fix 2026-12-02 — adequacy ignored specialty inside a cell.**
   `engine.cpp` gated a (county, specialty) cell on "this entity has ≥1 provider of that specialty"
   and then tested **every** provider of that entity for coverage, so a contracted entity's other
