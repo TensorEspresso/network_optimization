@@ -9,7 +9,7 @@ The app reads from it via :mod:`roster_optimizer.database`;
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities (
@@ -118,6 +118,27 @@ CREATE TABLE IF NOT EXISTS network_scores (
     detail          TEXT
 );
 
+-- Per-entity service facts inside one network, computed during the rescore pass
+-- (v8). "Servicing providers" = the entity's provider records inside the
+-- network's geography + specialty scope that are within the radius in force of
+-- at least one member of the network. "Members served" = distinct network
+-- members within that radius of at least one of the entity's records. Both are
+-- stored with the id sets so the UI can union across networks without
+-- double-counting an entity that belongs to several.
+CREATE TABLE IF NOT EXISTS network_entity_service (
+    network_id          INTEGER NOT NULL REFERENCES networks(id),
+    entity_id           INTEGER NOT NULL REFERENCES entities(id),
+    scope_rows          INTEGER NOT NULL DEFAULT 0,
+    servicing_providers INTEGER NOT NULL DEFAULT 0,
+    members_served      INTEGER NOT NULL DEFAULT 0,
+    members_total       INTEGER NOT NULL DEFAULT 0,
+    detail              TEXT,
+    scored_at           TEXT NOT NULL DEFAULT (datetime('now')),
+    membership_hash     TEXT NOT NULL,
+    PRIMARY KEY (network_id, entity_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_nes_entity ON network_entity_service(entity_id);
 CREATE INDEX IF NOT EXISTS idx_providers_entity_id  ON providers(entity_id);
 CREATE INDEX IF NOT EXISTS idx_providers_specialty  ON providers(specialty);
 CREATE INDEX IF NOT EXISTS idx_providers_state_county ON providers(state, county);
@@ -134,6 +155,7 @@ TABLES = (
     "networks",
     "network_entities",
     "network_scores",
+    "network_entity_service",
     "runs",
     "build_info",
 )

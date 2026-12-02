@@ -611,6 +611,33 @@ unchecked, so treat "Phase 0 on the basement box pending" as the live state.
   Can you delete those? I think only the number is important"*. The column headers already carry the
   meaning, so the suffixes were noise; the full specialty/county/state list stays in the hover tooltip
   (dotted underline on `.cnt` marks a hoverable count).
+- **Servicing providers / members served (owner, 2026-12-02, schema v8).** The owner asked for
+  "Servicing Providers": *how many providers are within servicing distance of at least 1 member of a
+  network that entity is in*, and flagged the multi-network case. Measured before building:
+  the provider-side count is **saturated** on this member sample — REGENTS 139/139 and IU Health
+  337/337 at *every* radius from 1 to 25 mi, nearest-member p50 0.14 mi / max 0.75 mi — because a
+  dense sample makes "within r of some member" almost always true (Wayne: 8,762 members ≈ 7/sq mi ⇒
+  ~22 members expected inside a 1 mi circle). The same relation counted from the member side does
+  discriminate, so the Roster now shows **both**: `SERVICING` (139 of 1,315 records) and
+  `MEMBERS SERVED` (5,554 of 10,231). Per-cell detail in the tooltip exposed a real hole the old
+  number hid: REGENTS covers Washtenaw cardiology 1,465/1,469 and Washtenaw family medicine
+  1,465/1,469, Wayne cardiology 4,089/8,762, and **Wayne family medicine 0/8,762** — it has no
+  family-medicine record in Wayne at all (72 cardio Washtenaw + 17 Wayne, all 50 FM Washtenaw).
+  Rules: **membership, not reach** (`network_entities`); the radius in force is the *network's*;
+  a record in a scoped county holding no members services nobody; small networks (≤32 cells) also
+  report cells the entity leaves empty. Multi-network entities are a **union deduplicated by record
+  id and by member id, never a sum** — the id sets are stored for exactly this. Reach-without-
+  membership is shown as a dashed network chip with `?` (IU Health: reached by Test IN Comm, a member
+  of nothing → servicing 0). Computed inside the rescore pass (network 7: +0 s measurable; the pass
+  itself 1.9 s) with a pair budget (`_SERVICE_PAIR_BUDGET`) that flags `truncated` instead of
+  reporting a partial count as final; network 8 (736 cells, 41,059 members) rescores in 61.8 s, which
+  is where a native port would pay. Side-effect fix in the same pass: a network with no entities no
+  longer stores a 0.00 score row, so the UI keeps saying *not scored — add entities*.
+  Guarded by `tests/test_network_service.py` (far record services nobody; scoped county with no
+  members; out-of-scope specialty not counted; union across two overlapping networks is 2 not 4;
+  reach ≠ membership). Width regression this created (NETWORK/Remove pushed behind the rail at
+  1440 px) fixed by narrowing the rail to 262 px, allowing numeric headers to wrap, and moving the
+  members denominator into the tooltip.
 - **Engine correctness fix 2026-12-02 — adequacy ignored specialty inside a cell.**
   `engine.cpp` gated a (county, specialty) cell on "this entity has ≥1 provider of that specialty"
   and then tested **every** provider of that entity for coverage, so a contracted entity's other

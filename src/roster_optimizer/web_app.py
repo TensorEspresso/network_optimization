@@ -172,15 +172,21 @@ def _networks_list(db_path, payer_roster: pd.DataFrame) -> dict:
     return {"networks": nets}
 
 
-def _roster_network_counts(db_path, entity_ids: list[int]) -> dict[int, list[dict]]:
-    """Which stored networks claim each payer-roster entity, and how many provider
-    records fall inside each network's geography + specialty set.
+def _net_rec(out: dict, eid: int) -> dict:
+    return out.setdefault(eid, {"in_networks": [], "scope_networks": []})
 
-    Same filter the score uses (_net_geo_where + specialty IN), so the number shown
-    on the Roster page is the number that can move that network's score — not the
-    count against the demo geography scope.
+
+def _roster_network_counts(db_path, entity_ids: list[int]) -> dict[int, dict]:
+    """Per payer-roster entity, two different claims kept apart:
+      in_networks    -- networks the entity is a MEMBER of (network_entities), with
+                        the servicing counts stored by the rescore (schema v8)
+      scope_networks -- networks whose geography + specialty set merely reaches it
+
+    The reach count uses the same filter the score uses (_net_geo_where + specialty
+    IN), so it is the number that *could* move that network's score if the entity
+    were added — not the count against the demo geography scope.
     """
-    out: dict[int, list[dict]] = {}
+    out: dict[int, dict] = {}
     if db_path is None or not entity_ids:
         return out
     conn = sqlite3.connect(str(db_path))
@@ -199,10 +205,42 @@ def _roster_network_counts(db_path, entity_ids: list[int]) -> dict[int, list[dic
             for eid, cnt in conn.execute(
                     f"SELECT entity_id, COUNT(*) FROM providers p "
                     f"WHERE {' AND '.join(where)} GROUP BY entity_id", params):
-                out.setdefault(int(eid), []).append(
+                _net_rec(out, int(eid))["scope_networks"].append(
                     {"id": int(net["id"]), "name": str(net["name"]), "rows": int(cnt)})
+        try:
+            for eid, nid, name, srows, servicing, served, mtot, detail in conn.execute(
+                    "SELECT ne.entity_id, ne.network_id, n.name, nes.scope_rows, "
+                    "nes.servicing_providers, nes.members_served, nes.members_total, nes.detail "
+                    "FROM network_entities ne JOIN networks n ON n.id = ne.network_id "
+                    "LEFT JOIN network_entity_service nes ON nes.network_id = ne.network_id "
+                    "AND nes.entity_id = ne.entity_id "
+                    f"WHERE ne.entity_id IN ({marks})", list(entity_ids)).fetchall():
+                d = json.loads(detail or "{}")
+                _net_rec(out, int(eid))["in_networks"].append({
+                    "id": int(nid), "name": str(name), "rows": int(srows or 0),
+                    "servicing": servicing, "served": served, "members_total": mtot,
+                    "scored": servicing is not None, "cells": d.get("cells") or {},
+                    "provider_ids": d.get("provider_ids"), "member_ids": d.get("member_ids"),
+                    "truncated": bool(d.get("truncated"))})
+        except sqlite3.OperationalError:
+            pass  # pre-v8 database: no service table yet
     finally:
         conn.close()
+    for rec in out.values():
+        ins = rec["in_networks"]
+        exact = all(i["provider_ids"] is not None and i["member_ids"] is not None for i in ins)
+        rec["union_exact"] = exact
+        if exact:
+            prows: set = set()
+            mrows: set = set()
+            for i in ins:
+                prows.update(i["provider_ids"])
+                mrows.update(i["member_ids"])
+            rec["servicing_providers"], rec["members_served"] = len(prows), len(mrows)
+        else:
+            rec["servicing_providers"] = sum(i["servicing"] or 0 for i in ins)
+            rec["members_served"] = sum(i["served"] or 0 for i in ins)
+        rec["members_total"] = max((i["members_total"] or 0) for i in ins) if ins else 0
     return out
 
 
@@ -373,6 +411,104 @@ def _network_membership_edit(db_path, network_id: int, entity: str, add: bool) -
         conn.close()
 
 
+# ---------------------------------------------------------------------------
+# Servicing counts (schema v8), computed inside the rescore pass:
+#   servicing providers = the entity's records inside this network's geography +
+#       specialty scope that sit within the radius in force of >=1 network member
+#   members served      = distinct network members within that radius of >=1 of
+#       the entity's records
+# The provider-side count is nearly saturated on dense member samples (measured:
+# REGENTS 139/139 at every radius 1-25 mi), so both are stored: the member-side
+# count is the one that discriminates. Id sets are stored too, so an entity in
+# several networks can be shown as a union without double-counting records or
+# members. Pair budget keeps a rescore bounded; over budget the run is flagged
+# truncated in `detail` rather than reporting a partial number as final.
+# ---------------------------------------------------------------------------
+
+_SERVICE_PAIR_BUDGET = 250_000_000
+_SERVICE_ID_CAP = 20_000
+_EARTH_R_MI = 3958.8
+
+
+def _haversine_mi(lat1, lon1, lat2, lon2):
+    import numpy as np
+    p1, p2 = np.radians(lat1), np.radians(lat2)
+    dp, dl = np.radians(lat2 - lat1), np.radians(lon2 - lon1)
+    a = np.sin(dp / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dl / 2) ** 2
+    return 2 * _EARTH_R_MI * np.arcsin(np.sqrt(np.clip(a, 0, 1)))
+
+
+def _entity_service(pool, members, thresholds, memberships, budget=_SERVICE_PAIR_BUDGET,
+                    cap=_SERVICE_ID_CAP):
+    """Per-entity {scope_rows, servicing_providers, members_served, detail} for one network."""
+    import numpy as np
+    th = {(str(st).lower(), str(co).lower(), str(sp)): float(r)
+          for st, cos in thresholds.items() for co, inner in cos.items() for sp, r in inner.items()}
+    mcty = members["county"].astype(str).str.lower().to_numpy()
+    mlat = members["lat"].astype(float).to_numpy()
+    mlon = members["lon"].astype(float).to_numpy()
+    mid = members["id"].to_numpy()
+    by_county = {co: np.flatnonzero(mcty == co) for co in np.unique(mcty)}
+    p_state = pool["state"].astype(str).str.lower().to_numpy()
+    p_cty = pool["county"].astype(str).str.lower().to_numpy()
+    p_spec = pool["specialty"].astype(str).to_numpy()
+    p_ent = pool["entity"].astype(str).str.lower().to_numpy()
+    p_lat = pool["lat"].astype(float).to_numpy()
+    p_lon = pool["lon"].astype(float).to_numpy()
+    p_id = pool["id"].to_numpy()
+    used, truncated, rows = 0, False, []
+    for eid, name in memberships:
+        if not name:
+            continue
+        sel = np.flatnonzero(p_ent == str(name).lower())
+        groups: dict[tuple, list] = {}
+        for i in sel:
+            groups.setdefault((p_state[i], p_cty[i], p_spec[i]), []).append(int(i))
+        scope_rows, serviced, pids = 0, 0, []
+        served, cells = set(), {}
+        for (st, co, sp), idxs in groups.items():
+            rad = th.get((st, co, sp))
+            if rad is None:
+                continue  # record sits outside this network's cells
+            scope_rows += len(idxs)
+            msel = by_county.get(co)
+            if msel is None or not len(msel):
+                continue  # no members in that county: it services nobody
+            used += len(idxs) * len(msel)
+            cov = np.zeros(len(msel), dtype=bool)
+            step = max(1, 4_000_000 // len(msel))
+            for start in range(0, len(idxs), step):
+                blk = idxs[start:start + step]
+                d = _haversine_mi(p_lat[blk][:, None], p_lon[blk][:, None],
+                                  mlat[msel][None, :], mlon[msel][None, :])
+                hits = d <= rad
+                row_hit = hits.any(axis=1)
+                serviced += int(row_hit.sum())
+                pids.extend(int(p_id[b]) for b, h in zip(blk, row_hit) if h)
+                cov |= hits.any(axis=0)
+            cells[f"{co}|{sp}"] = [int(cov.sum()), int(len(msel))]
+            served.update(int(mid[m]) for m in msel[cov])
+            if used > budget:
+                truncated = True
+        if len(th) <= 32:
+            # small networks: also report the cells the entity has NO record in, so a
+            # hole (0 of 8,762 members for a specialty it never staffs in a county)
+            # is visible instead of merely absent from the tooltip
+            for (st, co, sp) in th:
+                if (st, co, sp) in groups:
+                    continue
+                msel = by_county.get(co)
+                if msel is not None and len(msel):
+                    cells[f"{co}|{sp}"] = [0, int(len(msel))]
+        rows.append((int(eid), scope_rows, serviced, len(served), len(members), json.dumps({
+            "cells": cells,
+            "provider_ids": sorted(pids) if len(pids) <= cap else None,
+            "member_ids": sorted(served) if len(served) <= cap else None,
+            "truncated": truncated,
+        })))
+    return {"rows": rows, "truncated": truncated}
+
+
 def _score_network(db_path, network_id: int) -> dict:
     """Score one network on its own entity set and STORE the result.
 
@@ -451,14 +587,29 @@ def _score_network(db_path, network_id: int) -> dict:
     conn = sqlite3.connect(str(db_path))
     try:
         ids = sorted(int(r[0]) for r in mine)
-        conn.execute(
-            "INSERT OR REPLACE INTO network_scores (network_id, scored_at, membership_hash, "
-            "entities, provider_rows, members, cells, adequacy, access, weighted, radius_mode, "
-            "radius_text, detail) VALUES (?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (int(network_id), _membership_hash(",".join(str(i) for i in ids)), added,
-             out["provider_rows"], out["members"], out["cells"], out["adequacy"], out["access"],
-             out["weighted"], radius["mode"], radius["text"], json.dumps(out)))
+        if added == 0:
+            # nothing in the network: no score to store, so the UI keeps saying
+            # "not scored - add entities" instead of showing 0.00 as if it were a result
+            conn.execute("DELETE FROM network_scores WHERE network_id = ?", (int(network_id),))
+        else:
+            conn.execute(
+                "INSERT OR REPLACE INTO network_scores (network_id, scored_at, membership_hash, "
+                "entities, provider_rows, members, cells, adequacy, access, weighted, radius_mode, "
+                "radius_text, detail) VALUES (?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (int(network_id), _membership_hash(",".join(str(i) for i in ids)), added,
+                 out["provider_rows"], out["members"], out["cells"], out["adequacy"], out["access"],
+                 out["weighted"], radius["mode"], radius["text"], json.dumps(out)))
+        service = _entity_service(pool, members, thresholds, mine)
+        conn.execute("DELETE FROM network_entity_service WHERE network_id = ?", (int(network_id),))
+        conn.executemany(
+            "INSERT OR REPLACE INTO network_entity_service (network_id, entity_id, scope_rows, "
+            "servicing_providers, members_served, members_total, detail, scored_at, membership_hash) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)",
+            [(int(network_id), *r, _membership_hash(",".join(str(i) for i in ids)))
+             for r in service["rows"]])
         conn.commit()
+        out["service_entities"] = len(service["rows"])
+        out["service_truncated"] = bool(service["truncated"])
     finally:
         conn.close()
     return out
@@ -742,7 +893,7 @@ HTML = """<!DOCTYPE html>
   .strip .v { font-size: 19px; font-weight: 700; letter-spacing: -0.4px; color: #0e7a6f; }
   .strip .v small { font-size: 11.5px; font-weight: 600; color: #8a939c; }
   .strip .k { font-size: 11px; color: #55606b; margin-top: 1px; }
-  .split { display: grid; grid-template-columns: minmax(0,1fr) 306px; gap: 14px; align-items: start; }
+  .split { display: grid; grid-template-columns: minmax(0,1fr) 262px; gap: 14px; align-items: start; }
   @media (max-width: 1180px) { .split { grid-template-columns: 1fr; } }
   .rail { display: flex; flex-direction: column; gap: 12px; }
   .rail .panel { margin-bottom: 0; }
@@ -755,9 +906,13 @@ HTML = """<!DOCTYPE html>
   .compact td { height: 32px; padding: 7px 8px 7px 0; }
   .compact th.num, .compact td.num { text-align: right; font-variant-numeric: tabular-nums;
                                      white-space: nowrap; }
-  .compact td.nm { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .compact td.nm { max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .compact th { white-space: nowrap; }
+  .compact th.num { white-space: normal; }
+  .compact td.num .muted { font-size: 11px; }
+  .compact td.num { padding: 6px 8px; }
   .compact td .lob-badge { white-space: nowrap; display: inline-block; margin: 0 3px 2px 0; }
+  .lob-badge.reach { border-style: dashed; color: #8a939c; background: #f4f4f2; }
   .cnt { border-bottom: 1px dotted #c8ccd0; cursor: help; white-space: nowrap; padding-left: 5px; }
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid #eceae4; margin-bottom: 12px; }
   .tabs button { background: none; color: #666; border: none; border-bottom: 2px solid transparent;
@@ -817,12 +972,13 @@ HTML = """<!DOCTYPE html>
       </h2>
       <table class="payer-table compact" id="payer-table">
         <thead><tr><th>Entity</th><th>LOB</th>
-          <th class="num" title="provider records this entity has inside a network's geography and specialties (the same filter the score uses) · total contracted everywhere">In network · total</th>
+          <th class="num" title="records inside a network this entity belongs to that sit within the radius in force of at least one member of that network; union across networks, deduplicated">Servicing</th>
+          <th class="num" title="distinct members of those networks within that radius of at least one of this entity's records">Members served</th>
           <th>Specialties</th><th>Counties</th><th>Network</th><th></th></tr></thead>
         <tbody id="payer-rows"></tbody>
       </table>
       <div class="muted" id="payer-empty" style="padding: 8px 0;">— no payer roster contracted yet —</div>
-      <p class="hint">Hover a count for the full list. <strong>In network</strong> counts records inside a network's geography + specialties — not the demo geography scope.</p>
+      <p class="hint">Hover a count for the per-network breakdown. <strong>Servicing providers</strong> counts records inside a network the entity belongs to that reach at least one of that network's members within its radius; <strong>Members served</strong> counts the members reached — that is the number that shows a real gap. A network name followed by <em>?</em> reaches the entity but the entity is not in it.</p>
     </div>
     <div class="rail" id="roster-rail"></div>
   </div>
@@ -1706,17 +1862,24 @@ function renderPayerRoster() {
     const byNet = {};
     for (const r of rows) {
       for (const h of (r.networks_here || [])) {
-        const b = byNet[h.name] || { id: h.id, rows: 0, entities: 0 };
-        b.rows += h.rows; b.entities += 1;
+        const b = byNet[h.name] || { entities: 0, serv: 0, served: 0, tot: 0, scored: true };
+        b.entities += 1;
+        b.serv += (h.servicing || 0); b.served += (h.served || 0);
+        b.tot = Math.max(b.tot, h.members_total || 0);
+        if (!h.scored) b.scored = false;
         byNet[h.name] = b;
       }
     }
     const names = Object.keys(byNet).sort();
     const lines = names.map(nm => `<div class="line"><span class="muted">${esc(nm)}</span>` +
-      `<b>${byNet[nm].rows.toLocaleString()} <span class="muted">(${byNet[nm].entities})</span></b></div>`).join('');
-    rail.innerHTML = `<div class="panel"><h3>Providers within scope, by network</h3>` +
-      (lines || '<p class="hint">No contracted entity falls inside any network geography yet.</p>') +
-      `<p class="hint">Count is provider records inside that network's geography and specialties; the bracket is how many roster entities contribute. <button class="small ghost" id="rail-open-networks">Open Networks</button></p></div>` +
+      `<b>${byNet[nm].serv.toLocaleString()} <span class="muted">servicing · ` +
+      `${byNet[nm].served.toLocaleString()} of ${byNet[nm].tot.toLocaleString()} members` +
+      `${byNet[nm].scored ? '' : ' · not scored'}</span></b></div>`).join('');
+    rail.innerHTML = `<div class="panel"><h3>Servicing by network</h3>` +
+      (lines || '<p class="hint">No contracted entity belongs to a network yet.</p>') +
+      `<p class="hint"><strong>Servicing</strong> = records inside that network's geography and specialties ` +
+      `within its radius of at least one member. <strong>Members</strong> = distinct members reached, the ` +
+      `number that exposes a gap. <button class="small ghost" id="rail-open-networks">Open Networks</button></p></div>` +
       `<div class="panel"><h3>LOB mix</h3><div class="lines">` +
       (Object.entries(rollup.lob_counts || {}).map(([k, v]) =>
         `<div class="line"><span class="muted">${esc(k)}</span><b>${v}</b></div>`).join('') ||
@@ -1742,14 +1905,31 @@ function renderPayerRoster() {
     const tr = document.createElement('tr');
     const shortName = String(r.entity).split(' (Organization-')[0];
     const netsHere = r.networks_here || [];
-    const netCell = netsHere.length
-      ? netsHere.map(h => `<span class="lob-badge" title="${esc(h.name)}: ${h.rows} providers within scope">${esc(h.name)}</span>`).join(' ')
-      : '<span class="muted">no network</span>';
-    const netCountTip = netsHere.map(h => `${h.name}: ${h.rows}`).join(' · ') || 'none';
+    const scopeNets = (r.scope_networks || []).filter(s => !netsHere.some(h => h.id === s.id));
+    const badges = netsHere.map(h =>
+      `<span class="lob-badge" title="${esc(h.name)}: this entity is a member">${esc(h.name)}</span>`);
+    badges.push(...scopeNets.map(s =>
+      `<span class="lob-badge reach" title="${esc(s.name)}: its geography and specialties reach ${s.rows} of this entity's records, but the entity is not in this network">${esc(s.name)}?</span>`));
+    const netCell = badges.length ? badges.join(' ') : '<span class="muted">no network</span>';
+    const servTip = netsHere.map(h => `${h.name}: ` + (h.scored
+      ? `${h.servicing} servicing providers` : 'in this network but not scored yet')).join(' · ')
+      || 'not a member of any network';
+    const servCell = netsHere.length
+      ? `${(r.servicing_providers || 0).toLocaleString()}<span class="muted"> of ${r.providers.toLocaleString()}</span>`
+      : '<span class="muted">—</span>';
+    const memCell = netsHere.length
+      ? `${(r.members_served || 0).toLocaleString()}${r.union_exact ? '' : '<span class="muted"> ~</span>'}`
+      : '<span class="muted">—</span>';
+    const memTip = (netsHere.length
+      ? `${(r.members_served || 0).toLocaleString()} of ${(r.members_total || 0).toLocaleString()} network members — `
+        + netsHere.map(h => `${h.name}: ` + (Object.entries(h.cells || {})
+      .map(([k, v]) => `${k.replace('|', ' ')} ${v[0]}/${v[1]}`).join(' · ') || 'no cells scored')).join(' | ')
+      : 'not a member of any network');
     tr.innerHTML = `
       <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong>${inView ? ' <span class="muted">· in live roster</span>' : ''}</td>
       <td>${lobCell}</td>
-      <td class="num" title="${esc(netCountTip)}">${(r.providers_in_networks || 0).toLocaleString()}<span class="muted"> of ${r.providers.toLocaleString()}</span></td>
+      <td class="num" title="${esc(servTip)}">${servCell}</td>
+      <td class="num" title="${esc(memTip)}">${memCell}</td>
       <td><span class="cnt" title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length}</span></td>
       <td><span class="cnt" title="${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}">${(r.counties || []).length}</span></td>
       <td>${netCell}</td>
@@ -3135,14 +3315,19 @@ class _State:
         for _, r in self.payer_roster.iterrows():
             providers_here = int(scope_pool_counts.get(str(r["name"]).lower(), 0))
             try:
-                here = net_counts.get(int(float(r["entity_id"])), [])
+                rec = net_counts.get(int(float(r["entity_id"])), {})
             except (TypeError, ValueError, KeyError):
-                here = []
+                rec = {}
+            here = rec.get("in_networks", [])
             payer_roster.append({
                 "networks_here": here,
-                # deepest claim across networks: an entity inside two networks is not
-                # counted twice, so the strip shows its largest single-network count.
-                "providers_in_networks": max((h["rows"] for h in here), default=0),
+                "scope_networks": rec.get("scope_networks", []),
+                # union across the networks this entity belongs to: a record or a
+                # member shared by two networks is counted once, never summed.
+                "servicing_providers": rec.get("servicing_providers", 0),
+                "members_served": rec.get("members_served", 0),
+                "members_total": rec.get("members_total", 0),
+                "union_exact": rec.get("union_exact", True),
                 "entity": r["name"],
                 "lobs": list(r["lobs"]),
                 "providers": int(r["providers"]),
