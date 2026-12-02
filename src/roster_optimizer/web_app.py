@@ -819,9 +819,9 @@ HTML = """<!DOCTYPE html>
   .muted { color: #777; font-size: 11.5px; }
   .sec-h { font-size: 12px; font-weight: 700; color: #333; text-transform: uppercase; letter-spacing: 0.5px; }
   .sec-h .muted { font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 11.5px; }
-  .obj-row { display: grid; grid-template-columns: minmax(150px, 220px) 1fr 84px 26px; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid #f0f0ec; }
+  .obj-row { display: grid; grid-template-columns: minmax(104px, 1fr) minmax(64px, 1.15fr) 44px 20px; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid #f0f0ec; }
   .obj-row:last-child { border-bottom: none; }
-  .obj-row.readonly { grid-template-columns: minmax(150px, 220px) 1fr; }
+  .obj-row.readonly { grid-template-columns: minmax(104px, 1fr) 44px; justify-content: space-between; }
   .obj-row .obj-label { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
   .obj-row .obj-label input[type=checkbox] { width: 15px; height: 15px; accent-color: #0e7a6f; }
   .obj-row .obj-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: #0e7a6f; font-weight: 700; text-align: right; }
@@ -1106,9 +1106,8 @@ HTML = """<!DOCTYPE html>
 
     <div class="rail">
       <div class="panel" id="objective-panel">
-      <h2 class="panel-title">Objectives
-        <button class="infobtn" title="Weights are fractions of 1. Adequacy takes the remainder, so it is never set directly. Changing a weight re-scores the current roster instantly; the roster itself only changes when you press Optimize.">i</button>
-        <span class="muted" id="obj-total"></span></h2>
+      <h2 class="panel-title">Objectives — live roster
+        <button class="infobtn" title="These weights drive the live roster in the current scope. Adequacy takes the remainder, so it is never set directly. Changing a weight re-scores the current roster instantly; the roster itself only changes when you press Optimize. Each network keeps its own objective, set on that network's Edit form.">i</button></h2>
       <div class="panel-head">
         <button id="optimize-btn">Optimize (Phase 1)</button>
         <button id="clear-btn" class="ghost">Clear roster</button>
@@ -1116,7 +1115,8 @@ HTML = """<!DOCTYPE html>
         <span class="muted" id="optimizing"></span>
       </div>
       <div id="objective-rows"></div>
-      <p class="hint">Adequacy is never set directly — it takes whatever the other weights leave.</p>
+      <p class="hint">Adequacy is never set directly — it takes whatever the other weights leave.
+      These weights belong to the live roster only: every network carries its own adequacy / access objective.</p>
       </div>
       <div class="panel" id="scope-rail">
         <h3>Scope in force</h3>
@@ -1178,7 +1178,7 @@ function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const VIEW_TITLES = { roster: 'Roster', networks: 'Networks', optimization: 'Optimization', universe: 'Healthcare Universe', docs: 'Documentation' };
 const VIEW_SUBS = {
   roster: 'Payer-level master roster · contracted entities × LOBs',
-  networks: 'Network definitions — geography × specialties × thresholds × objective',
+  networks: 'Network definitions — each with its own geography, specialties, radius rule and objective',
   optimization: 'Objectives + roster + plan',
   universe: 'The full available universe — every entity the payer could contract from',
   docs: 'How this system is built — diagrams first',
@@ -2591,17 +2591,15 @@ function renderNetworks() {
     else {
       const states = [...new Set(nets.flatMap(x => (x.states && x.states.length) ? x.states : [x.state]))].sort();
       const scored = nets.filter(x => x.score).length;
-      const obj = nets.map(x => {
-        const w = x.weights || {};
-        return `${w.adequacy != null ? w.adequacy : '—'}/${w.access != null ? w.access : '—'}`;
-      });
-      const uniform = new Set(obj).size === 1 ? obj[0] : 'varies';
+      const specs = [...new Set(nets.flatMap(x => x.specialties || []))].sort();
+      const anyOpenSpec = nets.some(x => !(x.specialties && x.specialties.length));
       const reach = nets.reduce((t, x) => t + Number((x.overlap || {}).providers_here || 0), 0);
       const cells = [
         [nets.length, 'networks defined'],
         [scored, `scored · ${nets.length - scored} waiting for entities`],
         [`<span class="cnt" title="${esc(states.join(' · '))}">${states.length}</span>`, 'states in the suite'],
-        [uniform.replace('/', ' / '), 'objective · adequacy / access'],
+        [anyOpenSpec ? 'all' : `<span class="cnt" title="${esc(specs.join(' · '))}">${specs.length}</span>`,
+         'specialties across the suite'],
         [reach.toLocaleString(), 'roster providers within their geographies'],
       ];
       summary.innerHTML = `<div class="strip">` + cells.map(([v, k]) =>
@@ -2625,19 +2623,18 @@ function renderNetworks() {
       (n.specialties && n.specialties.length) ? `${n.specialties.length} specialties` : 'all specialties',
       (n.lobs && n.lobs.length) ? n.lobs.join(', ') : 'all LOBs',
       r.short ? `${r.short} — ${r.text}` : 'radius rule not set',
-      `adequacy ${adeq} / access ${acc}`,
     ];
     const ov = n.overlap || {};
     card.innerHTML = `
       <div class="net-card-head"><strong>${esc(n.name)}</strong>
-        <span class="muted" style="font-size:11px" title="Network weight — how much this network counts in the objective across all your networks">weight ×${n.suite_weight}</span>
+        <span class="muted" style="font-size:11px" title="Suite weight — how much this network counts when its score is combined with the other networks. Not the adequacy / access objective.">suite weight ×${n.suite_weight}</span>
         <span class="row-actions">
           <button class="small ghost" data-edit="${n.id}">Edit</button>
           <button class="small ghost" data-del="${n.id}">Delete</button>
         </span></div>
-      <div class="defline">${esc(defBits.join(' · '))}</div>
+      <div class="defline">${esc(defBits.join(' · '))} · <span class="cnt" title="This network's own objective weights. There is no suite-wide objective: each network carries its own adequacy / access balance.">objective: adequacy ${adeq} / access ${acc}</span></div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px">
-        <button class="small" data-detail="${n.id}">Members (${n.entity_count || 0})</button>
+        <button class="small" data-detail="${n.id}" title="Entities contracted into this network. The people they cover are members, counted separately.">Entities in network (${n.entity_count || 0})</button>
         <span class="muted" style="font-size:11.5px">${Number(ov.providers_here || 0).toLocaleString()} providers within scope of the payer roster here · ${ov.entities || 0} ${(ov.entities || 0) === 1 ? 'entity reaches' : 'entities reach'} it (of ${Number(ov.providers_total || 0).toLocaleString()} contracted)</span>
       </div>
       ${n.score
@@ -2645,7 +2642,7 @@ function renderNetworks() {
           `<span>access <b>${n.score.access}</b></span>` +
           `<span>weighted <b>${n.score.weighted}</b></span>` +
           `<span class="muted">scored ${esc(n.score.scored_at)} · ${esc(n.radius_text || '')}</span>` +
-          (n.score.stale ? '<span class="lob-badge" style="background:#b45309;color:#fff">membership changed since scoring</span>' : '') +
+          (n.score.stale ? '<span class="lob-badge" style="background:#b45309;color:#fff">entities in this network changed since scoring</span>' : '') +
           `</div>`
         : '<div class="scoreline"><span class="muted">not scored — add entities, then score this network</span></div>'}
       <div class="net-detail" id="net-detail-${n.id}" style="display:none"></div>`;
@@ -2684,8 +2681,11 @@ function paintNetDetail(id, box, data) {
   const scoreHtml = score
     ? `<table class="payer-table" style="font-size:12px;margin-top:10px">
         <thead><tr><th title="stored score: recomputed only when you ask or when membership changes">Scored (stored)</th>
-          <th>Adequacy</th><th>Access</th><th>Weighted</th><th>Cells</th><th>Members</th><th title="provider records inside the geography and specialties this network covers">Providers within scope</th><th>Entities</th></tr></thead>
-        <tbody><tr><td>${esc(score.scored_at)}${score.stale ? ' · membership changed' : ''}</td>
+          <th>Adequacy</th><th>Access</th><th>Weighted</th><th>Cells</th>
+          <th title="people living in the cells this network covers — the population adequacy and access are computed over">Members (people)</th>
+          <th title="provider records inside the geography and specialties this network covers">Providers within scope</th>
+          <th title="entities contracted into this network">Entities in network</th></tr></thead>
+        <tbody><tr><td>${esc(score.scored_at)}${score.stale ? ' · entities changed since scoring' : ''}</td>
           <td><strong>${score.adequacy}</strong></td><td><strong>${score.access}</strong></td>
           <td><strong>${score.weighted}</strong></td><td>${score.cells}</td>
           <td>${Number(score.members).toLocaleString()}</td><td>${Number(score.provider_rows).toLocaleString()}</td>
@@ -2707,7 +2707,7 @@ function paintNetDetail(id, box, data) {
       </div>
     </div>
     <div class="muted" style="font-size:11.5px;margin-top:8px">Radius in force: <strong>${esc(r.short)}</strong> — ${esc(r.text)}
-      · scope: ${sc.cells || 0} cells · ${Number(sc.members || 0).toLocaleString()} members</div>
+      · scope: ${sc.cells || 0} cells · ${Number(sc.members || 0).toLocaleString()} members (people)</div>
     ${scoreHtml}
     <div style="margin-top:8px"><button class="btn" data-netrescore="${id}">Score this network now</button>
       <span class="muted" id="net-score-state-${id}" style="font-size:11.5px"></span></div>`;

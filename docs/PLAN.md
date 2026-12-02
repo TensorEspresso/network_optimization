@@ -638,6 +638,26 @@ unchecked, so treat "Phase 0 on the basement box pending" as the live state.
   reach ≠ membership). Width regression this created (NETWORK/Remove pushed behind the rail at
   1440 px) fixed by narrowing the rail to 262 px, allowing numeric headers to wrap, and moving the
   members denominator into the tooltip.
+- **Two networks, two objectives; entities are not members (owner, 2026-12-02).** The Networks suite
+  strip displayed `0.7 / 0.3` under the label *objective · adequacy / access*, which reads as a
+  suite-wide objective function. There isn't one: `networks.weights` is per-network, and the strip
+  only collapsed them because both happened to match (it would have printed `varies`). The stat is
+  gone — the strip now reports a genuine suite fact (`specialties across the suite`) — and each card
+  states its own: `objective: adequacy 0.7 / access 0.3` with a tooltip saying each network carries
+  its own balance. The card header's number was renamed `weight ×1` → **`suite weight ×1`** (its
+  share when network scores are combined), because it was being read as an objective weight.
+  Related surface, found while fixing this: the Optimization rail's sliders post to
+  `/api/set_weights`, i.e. they drive the **live roster in the current scope**, not any network — so
+  the panel is now titled *Objectives — live roster* with that stated in the hint. The Networks page
+  intro no longer says `× objective`; it says each network has its own.
+- **Vocabulary: "members" = people, never entities (owner, 2026-12-02).** The Networks card button
+  read `Members (1)` while the score table two rows below had a `Members` column meaning 10,231
+  people. Now: **`Entities in network (1)`**, score table `Members (people)` and
+  `Entities in network`, scope line `4 cells · 10,231 members (people)`, and staleness wording
+  `membership changed` → `entities in this network changed since scoring`. `tests/test_terminology.py`
+  forbids the old forms (`>Members (${`, `<th>Members</th>`, `<th>Entities</th>`, the suite-wide
+  objective label, `membership changed`) and requires the new ones, so the collision cannot drift
+  back.
 - **Engine correctness fix 2026-12-02 — adequacy ignored specialty inside a cell.**
   `engine.cpp` gated a (county, specialty) cell on "this entity has ≥1 provider of that specialty"
   and then tested **every** provider of that entity for coverage, so a contracted entity's other
