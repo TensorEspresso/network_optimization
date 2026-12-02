@@ -169,9 +169,11 @@ the schema is. Swapping in real data means replacing the generator and rebuildin
 The build is idempotent (drop + recreate) and fingerprints what it wrote into `build_info`. Vary the dataset
 with `--seed` (default 42) / `--entities` / `--members`; override the default objective weights with `--weights`
 (e.g. `--weights '{"efficiency": 0.3, "effectiveness": 0.2}'`) or set the distance weight with `--distance-weight 0.3`;
-seed the live roster with `--roster` (e.g.
+seed the roster table with `--roster` (e.g.
 `--roster entity_000_macomb_family_practice,entity_001_oakland_family_practice`) and tag LOBs with `--lobs` (e.g.
 `--lobs entity_000_macomb_family_practice:commercial,entity_001_oakland_family_practice:commercial|medicare`).
+The roster table is the roster: the Roster page and every count read it, so a dev build that
+seeds it starts the app with those entities contracted.
 
 The original Michigan reference data (`mi_market_data.csv`, `MedicareSampleCensus2023Q4.csv`,
 `mi_members_sample.csv`, `thresholds.json`) is gitignored and not wired into the
