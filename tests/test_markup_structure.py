@@ -14,7 +14,7 @@ Two bug classes these catch, both of which shipped silently:
 import re
 from html.parser import HTMLParser
 
-from roster_optimizer.web_app import HTML
+from roster_optimizer.web_app import HTML, OPTIMIZATION_SECTION, SHELVED_IDS, SHELVED_PREFIXES
 
 VIEWS = {"roster", "networks", "optimization", "universe", "docs"}
 
@@ -57,7 +57,15 @@ def test_no_static_id_referenced_by_js_is_missing():
     """Every literal getElementById('x') target must exist as id="x" somewhere.
 
     A quoted prefix (getElementById('tab-' + name)) is legal, but it has to match at
-    least one id the page really declares."""
+    least one id the page really declares.
+
+    One sanctioned exception: the Optimization section is under construction
+    (`OPTIMIZATION_SECTION` is False), so its markup -- and the Universe "in scored
+    geography" checkbox, which filters on a scoring window that does not exist without
+    it -- is deliberately not in the page. While the flag is False the missing set has
+    to be *exactly* `web_app.SHELVED_IDS`: no other id may go missing, and the list may
+    not keep claiming ids the page has gained back. With the flag True the strict rule
+    applies again."""
     js = HTML[HTML.rindex("<script>"):]
     looked_up = set(re.findall(r"getElementById\(\s*['\"]([A-Za-z0-9_-]+)['\"]", js))
     assert looked_up, "no literal element ids found in the client script"
@@ -69,6 +77,40 @@ def test_no_static_id_referenced_by_js_is_missing():
     static = looked_up - prefixes
 
     missing = {x for x in static if x not in present}
-    assert not missing, f"JS looks up ids the page never creates: {sorted(missing)}"
+    if OPTIMIZATION_SECTION:
+        assert not missing, f"JS looks up ids the page never creates: {sorted(missing)}"
+        assert not SHELVED_IDS, "SHELVED_IDS must be empty while the section is in the page"
+    else:
+        unexpected = missing - SHELVED_IDS
+        assert not unexpected, f"JS looks up ids the page never creates: {sorted(unexpected)}"
+        restored = {x for x in SHELVED_IDS if x in present}
+        assert not restored, (f"SHELVED_IDS lists ids the page does declare: {sorted(restored)} "
+                              "-- flip the flag back or drop them from the list")
+
     dangling = {p for p in prefixes if not any(x.startswith(p) for x in present)}
-    assert not dangling, f"JS builds ids from a prefix nothing matches: {sorted(dangling)}"
+    if OPTIMIZATION_SECTION:
+        assert not dangling, f"JS builds ids from a prefix nothing matches: {sorted(dangling)}"
+        assert not SHELVED_PREFIXES, "SHELVED_PREFIXES must be empty while the section is in the page"
+    else:
+        unexpected_prefixes = dangling - SHELVED_PREFIXES
+        assert not unexpected_prefixes, \
+            f"JS builds ids from a prefix nothing matches: {sorted(unexpected_prefixes)}"
+        revived = {p for p in SHELVED_PREFIXES if any(x.startswith(p) for x in present)}
+        assert not revived, (f"SHELVED_PREFIXES lists prefixes the page already declares: "
+                             f"{sorted(revived)} -- flip the flag back or drop them from the list")
+
+
+def test_shelved_ids_are_never_wired_unguarded():
+    """A shelved element is only harmless while nothing wires it on load.
+
+    `document.getElementById('x').addEventListener(...)` on a removed node throws at
+    parse time and aborts the rest of the script -- the shape that silently killed the
+    deep link and every view once. So a shelved id may be looked up and then null-checked
+    (`if (!el) return;`, `el ? ... : ...`), may be reached with `?.`, and must never be
+    dereferenced straight into a listener. The renderer functions lean on their leading
+    early-return guards instead, which the set equality above pins from the other side."""
+    js = HTML[HTML.rindex("<script>"):]
+    for eid in sorted(SHELVED_IDS):
+        direct = re.findall(
+            rf"getElementById\(\s*['\"]{re.escape(eid)}['\"]\s*\)\s*\.addEventListener", js)
+        assert not direct, f"{eid}: {len(direct)} unguarded addEventListener wiring"

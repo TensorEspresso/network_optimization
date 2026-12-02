@@ -8,9 +8,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from roster_optimizer.web_app import (_membership_hash, _objective_same,  # noqa: E402
-                                      _objective_sig, _score_staleness,
-                                      _stored_objective)
+from roster_optimizer.web_app import (  # noqa: E402
+    _membership_hash,
+    _objective_same,
+    _objective_sig,
+    _score_staleness,
+    _stored_objective,
+)
 
 H1 = _membership_hash("10,20")
 H2 = _membership_hash("10,20,30")

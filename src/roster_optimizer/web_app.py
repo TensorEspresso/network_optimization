@@ -3130,6 +3130,25 @@ ENGINE_ACTIONS = frozenset({
 # own guard inside its handler.
 CONSTRUCTION_PATHS = ENGINE_ACTIONS if not OPTIMIZATION_SECTION else frozenset()
 
+# Element ids that only exist when the Optimization section is in the page: its
+# score strip, tabs, objectives rail, working roster, set-asides, candidate pool
+# and plan table, plus the Universe "in scored geography" checkbox, which scores
+# nothing without the section. The client guards every lookup of these, so their
+# absence is safe; tests/test_markup_structure.py asserts this is *exactly* the set
+# the page lacks while the flag is False, so restoring markup has to update this
+# list (or flip the flag) instead of silently widening what JS may reach for.
+SHELVED_IDS = frozenset({
+    "opt-strip", "opt-tabs", "optimize-btn", "optimizing", "objective-rows",
+    "scope-rail-lines", "roster-table", "roster-rows", "roster-empty",
+    "roster-count", "aside-table", "aside-rows", "aside-empty", "aside-count",
+    "pool-count", "pool-rows", "plan-table", "plan-rows", "plan-count",
+    "plan-hint", "plan-final", "plan-updating", "uni-inscope",
+})
+
+# Id prefixes built at runtime (getElementById('tab-' + name)) that only resolve
+# inside the Optimization view: its Plan / On roster / Set asides / Candidates panes.
+SHELVED_PREFIXES = frozenset({"tab-"})
+
 
 class _State:
     """In-process app state (single-threaded via a lock)."""
