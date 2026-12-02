@@ -361,6 +361,11 @@ thread/omp/mutex anywhere; `CMakeLists.txt` uses `-O3 -Wall -Wextra`, no `-march
   (member, specialty) pairs the removed entity owned. Distance cache becomes network-local,
   `uint16`, clamped at access_clamp; a no-access sentinel distinct from worst access; normalization
   per network. Delete the P×M `max_distance` scan. Assert the member-bearing-cell denominator.
+  **Specialty scoping is part of S4:** `entity_member_dist` is keyed (entity, member) and `m1n`
+  inherits that, so a roster entity's nearest provider of *any* specialty feeds cells of a
+  different specialty — the same entity-level gate that inflated adequacy until the 2026-12-02 fix.
+  S4 must compute the nearest distance per (member, specialty) from specialty-bucketed provider
+  rows, not per (entity, member).
 - **S5 — providers by reach, not county** (§4.2 scoping rule). Land behind a flag; show the score
   move on networks 7 and 8 before it becomes the default.
 - **S6 — cache + retrigger semantics.** `engine/cache/<build_fingerprint>-<scope_hash>.bin`, mmap
@@ -544,6 +549,83 @@ unchecked, so treat "Phase 0 on the basement box pending" as the live state.
   names, and the Optimization Engine's search space = Universe with the Roster as incumbent.
   2026-12-01 (same day): PLAN.md restructured around that shape; work items renumbered S#/O#/D#/U#
   (mapping in §6).
+- **Network membership + stored per-network score 2026-12-02** (owner: *"All we need is an interface
+  that shows the entities in the roster for them to manually add them to the networks"*, and scoring
+  is **stored, re-scored only when membership changes**). Two new tables in `roster_real.db`:
+  `network_entities(network_id, entity_id, added_at)` — entities contracted *into* a network, which is
+  not the payer `roster` — and `network_scores(network_id, scored_at, membership_hash, entities,
+  provider_rows, members, cells, adequacy, access, weighted, radius_mode, radius_text, detail)`, one
+  row per network. A stored row is `stale` when `membership_hash` no longer matches the entity set.
+  Endpoints: `GET /api/network_detail?id=`, `POST /api/network_add_entity`,
+  `POST /api/network_remove_entity`, `POST /api/network_rescore`; `/api/networks` rows carry
+  `entity_count`, `radius` (the one rule in force) and `score`. The Networks view lists contracted
+  entities with their providers within scope (amber `0 providers within scope` badge when an entity has
+  none in that geography/specialty set), the payer-roster entities available to add, Remove, and
+  Rescore. Network 7 after the change: 1 entity (2092, **139 providers within scope** across its 2
+  specialties), 4 cells, 10,231 members, 1,755 providers in scope in the pool, rescore 1.8 s.
+- **Vocabulary: providers, not rows (owner, 2026-12-02).** *"instead of rows, we should say providers
+  within scope (geography and specialty)"*. User-facing count is **providers within scope**, defined as
+  provider records inside the geography **and** specialty set the network declares — the same filter the
+  score uses (`_network_detail.in_scope`: `state/county` + `specialty IN (...)`), not a distance test and
+  not a membership flag. Shipped in the Networks view (column header carries the
+  `(geography and specialty)` gloss, candidate column header, the zero badge) and in the Scoring Engine
+  step-1 card and step-4 caption. "Row" survives only where a row is literally a database row (Data
+  Layer schema figure). Worked example on Test MI Comm: entity 2092 has 1,315 provider records across
+  27 states → 1,176 in Michigan → 969 in wayne+washtenaw → **139 within scope** (89 cardiology + 50
+  family_medicine); entity 56440 has 404 records in 15 states, **0 in Michigan** → 0 within scope.
+- **UX audit + redesign plan (2026-12-02).** Four working sections rendered headlessly and measured;
+  plan and mocks in `docs/UX_PLAN.md` + `docs/mock_*.html`. Findings that are data problems, not style:
+  Optimization shows legacy demo-scope scores (99.61 / 99.76) while Networks shows the stored network
+  score (67.35 / 88.8 / 73.78); Roster counts 109 providers "in scope" from the demo geography while
+  Networks counts 139 for Test MI Comm; stored network weights use the key `distance` where the UI says
+  *access* and carry a dead `columns: {}`; the read-only objective row is labelled **Adequacy —
+  remainder** but carries `data-key="access"` (`web_app.py:2006`); the Optimization view ships 1,999
+  collapsed `<tr>` pool rows in the DOM; Universe prints 8 specialties and ~10 counties inline per row
+  (9 rows above the fold); `/api/universe` rows carry no state, so a state column is impossible today.
+  - **UX redesign shipped (U3, 2026-12-02).** All four sections rebuilt to the approved mocks: header
+  status line (`Test MI Comm 73.78 · scored …`) so the stored score is visible everywhere; Roster gains
+  a per-network scope column and rail (**109-vs-139 contradiction gone** — Roster now shows 139 with
+  the per-network breakdown); Networks loses its duplicate summary table for one card per network with a
+  definition line and its stored score line; Optimization becomes tabs (Plan / On roster / Set asides /
+  Candidates) + a right rail, status log deleted, zero-weight objectives collapsed to enable buttons;
+  Universe shows counts with tooltips and gains sort, live search and an *In scored geography* toggle.
+  Measured rendered DOM: Optimization **2,004 → 5 `<tr>`** and 144,868 → 1,302 chars (candidates render
+  only when their tab opens), Universe 15,308 → 4,036 chars and 9 → 13 rows above the fold, Networks
+  table gone. Server side: `_normalize_weights` read-both (`distance` → `access`, `columns` dropped),
+  `/api/universe` gains `states`/`sort`/`in_scope`, payer rows gain `providers_in_networks` +
+  `networks_here`. Verified by CDP-driven clicks (tab switch, weight enable → `{'efficiency':0.1}`,
+  Members panel, sort/search/toggle round-trips, zero JS exceptions), not by reading code.
+  **Two regressions this created, both caught by screenshot QA and now test-guarded:**
+  (a) the new split left its wrapper `div` unclosed, so **Universe and Documentation nested inside the
+  hidden Optimization view and rendered blank** — `showView()` set `.active`, the parent's `display:none`
+  won, and a DOM dump looks fine; `tests/test_markup_structure.py` now asserts all five views share one
+  div depth and that every literal `getElementById` target exists.
+  (b) the new `in_scope` filter matched **county names**, returning **5,298** entities for SE Michigan —
+  407 of them in other states' Wayne counties (nc 254, oh 215, ny 152, in 150, ms 11 …), because a
+  geography is a set of **(state, county)** cells, not counties. Correct total **4,891** = the engine
+  pool (11,344 providers). Now filtered through a temp table of the pool's pairs and guarded by
+  `tests/test_universe_scope.py`, which plants a North-Carolina-Wayne decoy and asserts no in-scope row
+  is later labelled *outside scored geography*. Lesson: any new scope predicate must be (state, county).
+- **Engine correctness fix 2026-12-02 — adequacy ignored specialty inside a cell.**
+  `engine.cpp` gated a (county, specialty) cell on "this entity has ≥1 provider of that specialty"
+  and then tested **every** provider of that entity for coverage, so a contracted entity's other
+  specialties counted as access for this cell. Only visible when one entity has pooled providers in
+  more than one specialty, which is why the parity suite missed it (single-specialty fixtures).
+  Measured on network 7 (r=15, entity 2092, county-scoped pool): adequacy **73.25 → 67.35**; the
+  wayne×family_medicine cell went **0.4687 → 0.2327** (its 0 in-county family doctors were being
+  served by the entity's cardiology rows). Fixed by bucketing providers per (entity, specialty) and
+  building each cell's mask from its own bucket — which also removes those haversines. The fix now
+  reproduces the numpy oracle exactly (§4.1 reference path, `scoring.compute_coverage`).
+  Regression: `tests/test_specialty_scope.py` — proven to fail against the pre-fix build
+  (a family-medicine-only cell scored 100.0 instead of 0.0) and green after. The same entity-level
+  gate still shapes the **access** path; see S4.
+- **Docs wording 2026-12-02** (owner: *"the network box should just say the network name, 7 means
+  nothing"*, *"You can't have both"* radii): every user-facing figure now names the network
+  (`Test MI Comm`), never its id; step 1 shows **one** radius rule — the network radius in force —
+  with the per-cell build radii only in the Data Layer figure where they are produced; and the
+  step-1 card lists the entities actually contracted into the network, their in-scope provider rows
+  and the stored score, with the universe (817 entities / 3,165 rows) demoted to a one-line note
+  that it is the search space, not the network.
 - **Docs + UI revision 2026-12-01 (owner review of the step figures).** Doc tab strip reordered to
   Hardware Stack → Data Layer → **Scoring Engine** (still the default selection). Step 1 uses
   **network radius** vs **build radius** and glosses *universe* (817 entities that could be

@@ -13,6 +13,7 @@ State sources:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import threading
 import time
@@ -26,7 +27,8 @@ from .fast_engine import NativeEngine
 from .search import RosterOptimizer
 from .config import OptimizerConfig
 from .geography import SCOPES, get_scope
-from .database import load_all as _load_all, load_payer_roster as _load_payer_roster
+from .database import (load_all as _load_all, load_members, load_payer_roster as _load_payer_roster,
+                       load_pool, load_thresholds)
 from .schema import SCHEMA_VERSION, create_schema
 from .selection import Selection, apply_selection, selection_options, validate as _validate_selection
 
@@ -38,7 +40,7 @@ def _parse_network_row(row) -> dict:
         "specialties": json.loads(row[4] or "[]"),
         "lobs": json.loads(row[5] or "[]"),
         "suite_weight": row[6],
-        "weights": json.loads(row[7] or "{}"),
+        "weights": _normalize_weights(json.loads(row[7] or "{}")),
         "radius_mode": row[8], "radius_mi": row[9], "created_at": row[10],
         "states": json.loads(row[11] or "[]") if len(row) > 11 and row[11] else [],
         "radii": json.loads(row[12] or "{}") if len(row) > 12 and row[12] else {},
@@ -50,6 +52,16 @@ def _parse_network_row(row) -> dict:
 
 _NET_COLS = ("id, name, state, counties, specialties, lobs, suite_weight, "
              "weights, radius_mode, radius_mi, created_at, states, radii")
+
+# Networks were first stored with the objective weights under the legacy keys
+# "distance" (what the UI calls access) plus a dead "columns" map. Read both
+# spellings, present one vocabulary, and never re-emit the legacy keys.
+def _normalize_weights(raw: dict) -> dict:
+    access = raw.get("access", raw.get("distance", 0.0))
+    out = {"adequacy": float(raw.get("adequacy") or 0.0), "access": float(access or 0.0)}
+    if raw.get("columns"):
+        out["columns"] = raw["columns"]
+    return out
 
 # CMS/state-benchmarked adequacy radii, urban tier (locked v1 benchmarks — same
 # constants as tools/build_real_database.py RADII; kept here to pre-fill the
@@ -137,9 +149,319 @@ def _networks_list(db_path, payer_roster: pd.DataFrame) -> dict:
                         payer_roster[payer_roster["entity_id"].isin(cand)]["providers"].sum())),
                 }
             net["overlap"] = overlap
+        counts = {int(r[0]): int(r[1]) for r in conn.execute(
+            "SELECT network_id, COUNT(*) FROM network_entities GROUP BY network_id")}
+        hashes = {int(r[0]): _membership_hash(r[1]) for r in conn.execute(
+            "SELECT network_id, group_concat(entity_id, ',') FROM network_entities "
+            "GROUP BY network_id")}
+        scores = {}
+        for r in conn.execute("SELECT network_id, scored_at, membership_hash, entities, adequacy, "
+                              "access, weighted, radius_text FROM network_scores"):
+            scores[int(r[0])] = {"scored_at": r[1], "membership_hash": r[2], "entities": r[3],
+                                 "adequacy": r[4], "access": r[5], "weighted": r[6],
+                                 "radius_text": r[7],
+                                 "stale": r[2] != hashes.get(int(r[0]))}
+        for net in nets:
+            nid = int(net["id"])
+            net["entity_count"] = counts.get(nid, 0)
+            net["membership_hash"] = hashes.get(nid, _membership_hash(""))
+            net["score"] = scores.get(nid)
+            net["radius"] = _radius_in_force(net)
     finally:
         conn.close()
     return {"networks": nets}
+
+
+def _roster_network_counts(db_path, entity_ids: list[int]) -> dict[int, list[dict]]:
+    """Which stored networks claim each payer-roster entity, and how many provider
+    records fall inside each network's geography + specialty set.
+
+    Same filter the score uses (_net_geo_where + specialty IN), so the number shown
+    on the Roster page is the number that can move that network's score — not the
+    count against the demo geography scope.
+    """
+    out: dict[int, list[dict]] = {}
+    if db_path is None or not entity_ids:
+        return out
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute(f"SELECT {_NET_COLS} FROM networks "
+                            "WHERE session = 'default' ORDER BY id").fetchall()
+        marks = ",".join("?" * len(entity_ids))
+        for r in rows:
+            net = _parse_network_row(r)
+            geo_where, geo_params = _net_geo_where(_net_geo(net))
+            where = [f"entity_id IN ({marks})", geo_where]
+            params: list = list(entity_ids) + geo_params
+            if net["specialties"]:
+                where.append(f"specialty IN ({','.join('?' * len(net['specialties']))})")
+                params += list(net["specialties"])
+            for eid, cnt in conn.execute(
+                    f"SELECT entity_id, COUNT(*) FROM providers p "
+                    f"WHERE {' AND '.join(where)} GROUP BY entity_id", params):
+                out.setdefault(int(eid), []).append(
+                    {"id": int(net["id"]), "name": str(net["name"]), "rows": int(cnt)})
+    finally:
+        conn.close()
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Network membership: entities contracted INTO one network, and the stored score
+# for that network. The payer roster is the whole contracted set; a network is a
+# slice of it, and what the network scores on is exactly its own entity set.
+# ---------------------------------------------------------------------------
+
+_RADIUS_LABEL = {
+    "global": "Network radius — one value for every cell in the network",
+    "specialty": "Network radii — one value per specialty, everywhere in the network",
+    "dataset": "Build radii — one per county × specialty, from the data-layer build",
+}
+
+# Short form for compact display (the panel line, chips); _RADIUS_LABEL is the
+# editor wording where the explanation belongs.
+_RADIUS_SHORT = {
+    "global": "Network radius",
+    "specialty": "Network radii per specialty",
+    "dataset": "Build radii",
+}
+
+
+def _membership_hash(concat: str | None) -> str:
+    """Stable fingerprint of a network's entity set (staleness flag)."""
+    ids = sorted(int(x) for x in str(concat or "").split(",") if x.strip().isdigit())
+    return hashlib.sha1(",".join(str(i) for i in ids).encode()).hexdigest()[:12]
+
+
+def _load_network(conn, network_id: int) -> dict | None:
+    row = conn.execute(f"SELECT {_NET_COLS} FROM networks WHERE id = ?",
+                       (int(network_id),)).fetchone()
+    return _parse_network_row(row) if row else None
+
+
+def _radius_in_force(net: dict) -> dict:
+    """The ONE radius rule this network scores with. Only one can be in force."""
+    mode = str(net.get("radius_mode") or "dataset")
+    if mode == "global":
+        mi = float(net.get("radius_mi") or 15.0)
+        return {"mode": mode, "label": _RADIUS_LABEL[mode], "short": _RADIUS_SHORT[mode], "miles": mi, "per_specialty": {},
+                "text": f"{mi:g} mi — every cell"}
+    if mode == "specialty":
+        radii = {str(k): float(v) for k, v in (net.get("radii") or {}).items() if v}
+        return {"mode": mode, "label": _RADIUS_LABEL[mode], "short": _RADIUS_SHORT[mode], "miles": None, "per_specialty": radii,
+                "text": (" · ".join(f"{k.replace('_', ' ')} {v:g} mi" for k, v in sorted(radii.items()))
+                         or "no radii set")}
+    return {"mode": "dataset", "label": _RADIUS_LABEL["dataset"], "short": _RADIUS_SHORT["dataset"], "miles": None, "per_specialty": {},
+            "text": "per cell, from cells.radius_mi"}
+
+
+def _network_detail(db_path, network_id: int, payer_roster: pd.DataFrame) -> dict:
+    """Definition + entities in the network + pickable roster candidates + stored score."""
+    if db_path is None:
+        return {"error": "no database"}
+    conn = sqlite3.connect(str(db_path))
+    try:
+        net = _load_network(conn, network_id)
+        if not net:
+            return {"error": f"no network {network_id}"}
+        net["geo"] = _net_geo(net)
+        geo_where, geo_params = _net_geo_where(net["geo"])
+        spec_where, spec_params = "", []
+        if net["specialties"]:
+            spec_where = f" AND specialty IN ({','.join('?' * len(net['specialties']))})"
+            spec_params = list(net["specialties"])
+
+        def in_scope(entity_ids: list[int]) -> dict[int, tuple[int, int]]:
+            if not entity_ids:
+                return {}
+            marks = ",".join("?" * len(entity_ids))
+            rows = conn.execute(
+                f"SELECT entity_id, COUNT(*), COUNT(DISTINCT specialty) FROM providers p "
+                f"WHERE entity_id IN ({marks}) AND {geo_where}{spec_where} GROUP BY entity_id",
+                list(entity_ids) + geo_params + spec_params).fetchall()
+            return {int(r[0]): (int(r[1]), int(r[2])) for r in rows}
+
+        mine = conn.execute(
+            "SELECT ne.entity_id, e.name, e.lobs, e.kind, e.npi_org, ne.added_at "
+            "FROM network_entities ne LEFT JOIN entities e ON e.id = ne.entity_id "
+            "WHERE ne.network_id = ? ORDER BY e.name", (int(network_id),)).fetchall()
+        mine_ids = [int(r[0]) for r in mine]
+        mine_scope = in_scope(mine_ids)
+        entities = [{"entity_id": int(r[0]), "name": r[1] or f"entity {r[0]}",
+                     "lobs": json.loads(r[2] or "[]"), "kind": r[3], "npi_org": r[4],
+                     "added_at": r[5],
+                     "rows_in_scope": mine_scope.get(int(r[0]), (0, 0))[0],
+                     "specialties_in_scope": mine_scope.get(int(r[0]), (0, 0))[1]}
+                    for r in mine]
+
+        targets = {str(x).lower() for x in net["lobs"]}
+        cand_ids: list[int] = []
+        if len(payer_roster):
+            for _, r in payer_roster.iterrows():
+                elobs = {str(x).lower() for x in (r["lobs"] or [])}
+                eid = int(float(r["entity_id"]))  # type: ignore[reportArgumentType]
+                if eid in mine_ids:
+                    continue
+                if not targets or (elobs & targets):
+                    cand_ids.append(eid)
+        cand_scope = in_scope(cand_ids)
+        candidates = []
+        for eid in cand_ids:
+            nm = conn.execute("SELECT name, lobs FROM entities WHERE id = ?", (eid,)).fetchone()
+            if not nm:
+                continue
+            candidates.append({"entity_id": eid, "name": nm[0], "lobs": json.loads(nm[1] or "[]"),
+                               "rows_in_scope": cand_scope.get(eid, (0, 0))[0]})
+        candidates.sort(key=lambda c: (-c["rows_in_scope"], c["name"]))
+
+        cells = conn.execute(
+            f"SELECT COUNT(*) FROM cells p WHERE {geo_where}{spec_where}",
+            geo_params + spec_params).fetchone()[0]
+        members = conn.execute(
+            f"SELECT COUNT(*) FROM members p WHERE {geo_where}", geo_params).fetchone()[0]
+        stored = conn.execute(
+            "SELECT scored_at, membership_hash, entities, provider_rows, members, cells, "
+            "adequacy, access, weighted, radius_mode, radius_text, detail "
+            "FROM network_scores WHERE network_id = ?", (int(network_id),)).fetchone()
+        score = None
+        if stored:
+            keys = ("scored_at", "membership_hash", "entities", "provider_rows", "members", "cells",
+                    "adequacy", "access", "weighted", "radius_mode", "radius_text", "detail")
+            score = {**dict(zip(keys, stored)), "stale": (
+                stored[1] != _membership_hash(",".join(str(i) for i in mine_ids)))}
+        return {"network": net, "radius": _radius_in_force(net), "entities": entities,
+                "candidates": candidates, "score": score,
+                "scope_counts": {"cells": int(cells), "members": int(members)}}
+    finally:
+        conn.close()
+
+
+def _network_detail_safe(db_path, network_id: int, payer_roster: pd.DataFrame) -> dict:
+    try:
+        return _network_detail(db_path, network_id, payer_roster)
+    except Exception as e:  # never kill the response over a detail query
+        return {"error": f"network_detail failed: {e}"}
+
+
+def _network_membership_edit(db_path, network_id: int, entity: str, add: bool) -> tuple[bool, str]:
+    """Add/remove one entity to a network's own membership. Returns (ok, message)."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        net = _load_network(conn, network_id)
+        if not net:
+            return False, f"no network {network_id}"
+        row = conn.execute("SELECT id, name FROM entities WHERE lower(name) = lower(?) OR id = ?",
+                           (entity, entity if str(entity).isdigit() else -1)).fetchone()
+        if not row:
+            return False, f"unknown entity '{entity}'"
+        entity_id, name = int(row[0]), row[1]
+        if add:
+            on_roster = conn.execute("SELECT 1 FROM roster WHERE entity_id = ? AND session = 'default'",
+                                     (entity_id,)).fetchone()
+            ins = conn.execute("INSERT OR IGNORE INTO network_entities (network_id, entity_id) "
+                               "VALUES (?, ?)", (int(network_id), entity_id)).rowcount
+            conn.commit()
+            note = "" if on_roster else " (not on the payer roster)"
+            return True, (f"Added '{name}' to network {net['name']}{note}" if ins
+                          else f"'{name}' already in {net['name']}")
+        deleted = conn.execute("DELETE FROM network_entities WHERE network_id = ? AND entity_id = ?",
+                              (int(network_id), entity_id)).rowcount
+        conn.commit()
+        return True, (f"Removed '{name}' from {net['name']}" if deleted
+                      else f"'{name}' was not in {net['name']}")
+    finally:
+        conn.close()
+
+
+def _score_network(db_path, network_id: int) -> dict:
+    """Score one network on its own entity set and STORE the result.
+
+    One radius rule is applied (never two), cells are restricted to the network's
+    specialty scope, and members/cells are scoped by geography while the provider
+    pool is scoped by state + specialty only — provider county is never a filter.
+    """
+    t0 = time.time()
+    conn = sqlite3.connect(str(db_path))
+    try:
+        net = _load_network(conn, network_id)
+    finally:
+        conn.close()
+    if not net:
+        return {"error": f"no network {network_id}"}
+    geo = _net_geo(net)
+    scope: dict = {"states": {str(s).lower() for s in geo}}
+    counties = sorted({c for cs in geo.values() for c in cs})
+    if counties:
+        scope["counties"] = set(counties)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        pool = load_pool(conn, scope)
+        members = load_members(conn, scope)
+        thresholds = load_thresholds(conn, scope)
+        mine = conn.execute(
+            "SELECT ne.entity_id, e.name FROM network_entities ne "
+            "LEFT JOIN entities e ON e.id = ne.entity_id WHERE ne.network_id = ?",
+            (int(network_id),)).fetchall()
+    finally:
+        conn.close()
+    specs = [str(s) for s in (net["specialties"] or [])]
+    if specs:
+        pool = pool[pool["specialty"].isin(specs)].reset_index(drop=True)
+        thresholds = {st: {co: {sp: r for sp, r in inner.items() if sp in specs}
+                           for co, inner in cos.items() if any(sp in specs for sp in inner)}
+                      for st, cos in thresholds.items()}
+        thresholds = {st: cos for st, cos in thresholds.items() if cos}
+    radius = _radius_in_force(net)
+    if radius["mode"] == "global":
+        for cos in thresholds.values():
+            for inner in cos.values():
+                for sp in list(inner):
+                    inner[sp] = radius["miles"]
+    elif radius["mode"] == "specialty":
+        for cos in thresholds.values():
+            for inner in cos.values():
+                for sp in list(inner):
+                    if sp in radius["per_specialty"]:
+                        inner[sp] = radius["per_specialty"][sp]
+    names = [str(r[1]).lower() for r in mine if r[1]]
+    net_weights = dict(net["weights"] or {})
+    weights = {k: float(v) for k, v in net_weights.items()
+               if k not in ("distance", "access", "columns")}
+    access_weight = float(net_weights.get("access") or net_weights.get("distance") or 0.0)
+    pool["entity"] = pool["entity"].astype(str).str.lower()
+    n_cells = sum(len(inner) for cos in thresholds.values() for inner in cos.values())
+    try:
+        engine = NativeEngine(members, pool, thresholds)
+    except Exception as e:
+        return {"error": f"engine build failed: {e}"}
+    engine.set_objective(weights, access_weight)
+    added = sum(1 for nm in names if engine.add(nm))
+    out = {
+        "network_id": int(network_id), "name": net["name"],
+        "entities_on_roster": added, "entities_requested": len(names),
+        "provider_rows": int(len(pool)), "members": int(len(members)), "cells": int(n_cells),
+        "adequacy": round(float(engine.score()), 2),
+        "access": round(float(engine.distance_score()), 2),
+        "weighted": round(float(engine.weighted_score()), 2),
+        "weights": {"adequacy": weights, "access_weight": access_weight},
+        "radius_mode": radius["mode"], "radius_text": radius["text"],
+        "elapsed": round(time.time() - t0, 1),
+    }
+    del engine
+    conn = sqlite3.connect(str(db_path))
+    try:
+        ids = sorted(int(r[0]) for r in mine)
+        conn.execute(
+            "INSERT OR REPLACE INTO network_scores (network_id, scored_at, membership_hash, "
+            "entities, provider_rows, members, cells, adequacy, access, weighted, radius_mode, "
+            "radius_text, detail) VALUES (?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (int(network_id), _membership_hash(",".join(str(i) for i in ids)), added,
+             out["provider_rows"], out["members"], out["cells"], out["adequacy"], out["access"],
+             out["weighted"], radius["mode"], radius["text"], json.dumps(out)))
+        conn.commit()
+    finally:
+        conn.close()
+    return out
 
 
 def _save_network(db_path, body: dict) -> tuple[int, str | None]:
@@ -386,6 +708,9 @@ HTML = """<!DOCTYPE html>
   .view-intro { background: #fbf9f2; border: 1px solid #ece5d3; border-radius: 10px; padding: 12px 16px; font-size: 12.5px; line-height: 1.55; color: #4a5568; margin-bottom: 14px; }
   .obj-total { display: flex; gap: 16px; align-items: center; font-size: 11.5px; color: #777; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e5e5e0; }
   .obj-total b { color: #0e7a6f; }
+  .rail .obj-total { display: block; line-height: 1.6; }
+  .obj-off-line { font-size: 11.5px; color: #8a939c; margin-top: 7px; }
+  .obj-off-line button { margin: 0 3px 0 0; }
   details.sec { border-bottom: 1px solid #f0f0ec; padding-bottom: 12px; margin-bottom: 12px; }
   details.sec:last-of-type { border-bottom: none; padding-bottom: 0; margin-bottom: 0; }
   details.sec summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0 8px; user-select: none; }
@@ -407,6 +732,57 @@ HTML = """<!DOCTYPE html>
   #log { background: #0f1c2e; color: #b8c3d8; border-radius: 8px; padding: 12px 16px; font-size: 11.5px;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap;
         max-height: 180px; overflow: auto; }
+
+  /* U3 design tokens: one metric strip per view, a right rail, compact tables.
+     Lists never sit inline in a table cell again — counts carry the list in title. */
+  .strip { display: flex; flex-wrap: wrap; background: #fff; border: 1px solid #e5e5e0;
+           border-radius: 10px; margin-bottom: 14px; overflow: hidden; }
+  .strip .s { flex: 1 1 0; min-width: 132px; padding: 11px 14px; border-right: 1px solid #eceae4; }
+  .strip .s:last-child { border-right: none; }
+  .strip .v { font-size: 19px; font-weight: 700; letter-spacing: -0.4px; color: #0e7a6f; }
+  .strip .v small { font-size: 11.5px; font-weight: 600; color: #8a939c; }
+  .strip .k { font-size: 11px; color: #55606b; margin-top: 1px; }
+  .split { display: grid; grid-template-columns: minmax(0,1fr) 306px; gap: 14px; align-items: start; }
+  @media (max-width: 1180px) { .split { grid-template-columns: 1fr; } }
+  .rail { display: flex; flex-direction: column; gap: 12px; }
+  .rail .panel { margin-bottom: 0; }
+  .rail .panel h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .7px;
+                    color: #555; margin: 0 0 8px; }
+  .lines { display: flex; flex-direction: column; gap: 7px; }
+  .line { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+  .line b { font-variant-numeric: tabular-nums; }
+  .hint { font-size: 11.5px; color: #8a939c; margin: 9px 0 0; line-height: 1.5; }
+  .compact td { height: 32px; padding: 7px 8px 7px 0; }
+  .compact th.num, .compact td.num { text-align: right; font-variant-numeric: tabular-nums;
+                                     white-space: nowrap; }
+  .compact td.nm { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .compact th { white-space: nowrap; }
+  .compact td .lob-badge { white-space: nowrap; display: inline-block; margin: 0 3px 2px 0; }
+  .cnt { border-bottom: 1px dotted #c8ccd0; cursor: help; white-space: nowrap; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #eceae4; margin-bottom: 12px; }
+  .tabs button { background: none; color: #666; border: none; border-bottom: 2px solid transparent;
+                 padding: 7px 12px; font-size: 12px; font-weight: 600; }
+  .tabs button:hover { background: none; color: #0e7a6f; }
+  .tabs button.on { color: #0e7a6f; border-bottom-color: #0e7a6f; }
+  .status { margin-left: auto; font-size: 11.5px; color: #8a939c; display: flex; gap: 8px;
+            align-items: center; white-space: nowrap; }
+  .status .dot { width: 7px; height: 7px; border-radius: 99px; background: #16a34a; display: inline-block; }
+  .infobtn { border: 1px solid #e5e5e0; background: #fff; color: #8a939c; border-radius: 99px;
+             width: 19px; height: 19px; padding: 0; font-size: 11px; line-height: 1; cursor: pointer; }
+  .infobtn:hover { background: #fff; color: #0e7a6f; }
+  .defline { font-size: 12.5px; color: #55606b; margin: 2px 0 6px; }
+  .scoreline { display: flex; gap: 16px; align-items: baseline; font-size: 12px; margin-top: 8px;
+               padding-top: 8px; border-top: 1px dashed #eceae4; color: #55606b; flex-wrap: wrap; }
+  .scoreline b { font-size: 15px; font-variant-numeric: tabular-nums; color: #1a1a1a; }
+  .planbar { background: #0f1c2e; color: #dfe6f0; border-radius: 8px; padding: 9px 13px;
+             font-size: 12px; margin-top: 10px; }
+  .planbar b { color: #5eead4; }
+  .tgl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #55606b;
+         border: 1px solid #e5e5e0; border-radius: 7px; padding: 5px 9px; background: #fff;
+         cursor: pointer; }
+  .tgl input { margin: 0; }
+  .net-card { border-left: 3px solid #0e7a6f; }
+  .net-card.unscored { border-left-color: #d9b98c; }
 </style>
 </head>
 <body>
@@ -429,29 +805,34 @@ HTML = """<!DOCTYPE html>
   <div class="main-head">
     <h1 id="view-title">Roster</h1>
     <p class="sub" id="view-subtitle">Payer-level master roster · contracted entities × LOBs</p>
+    <div class="status" id="app-status"></div>
   </div>
 
   <div class="view active" data-view="roster">
-  <div class="payer-roster" id="payer-roster">
-    <h2 class="panel-title">Payer roster <span class="muted" id="payer-count"></span></h2>
-    <div class="payer-rollup" id="payer-rollup"></div>
-    <table class="payer-table" id="payer-table">
-      <thead><tr><th>Entity</th><th>LOBs</th><th title="providers in the current geography · total contracted providers">Providers (here · total)</th><th>Specialties</th><th>Counties</th><th></th></tr></thead>
-      <tbody id="payer-rows"></tbody>
-    </table>
-    <div class="muted" id="payer-empty" style="padding: 8px 0;">— no payer roster contracted yet —</div>
+  <div class="strip" id="payer-strip"></div>
+  <div class="split">
+    <div class="payer-roster" id="payer-roster" style="margin-bottom:0">
+      <h2 class="panel-title">Payer roster <span class="muted" id="payer-count"></span>
+        <button class="infobtn" title="Every contracted entity across the payer, tagged with line of business. Geography and specialty scope live on the network, not here.">i</button>
+      </h2>
+      <table class="payer-table compact" id="payer-table">
+        <thead><tr><th>Entity</th><th>LOB</th>
+          <th class="num" title="provider records this entity has inside a network's geography and specialties (the same filter the score uses) · total contracted everywhere">In network · total</th>
+          <th>Specialties</th><th>Counties</th><th>Network</th><th></th></tr></thead>
+        <tbody id="payer-rows"></tbody>
+      </table>
+      <div class="muted" id="payer-empty" style="padding: 8px 0;">— no payer roster contracted yet —</div>
+      <p class="hint">Hover a count for the full list. <strong>In network</strong> counts records inside a network's geography + specialties — not the demo geography scope.</p>
+    </div>
+    <div class="rail" id="roster-rail"></div>
   </div>
-
-  <p class="view-intro">The payer-level master roster — every contracted entity across the payer's networks, tagged with their line-of-business (LOB). The demo scope + network definition live in <strong>Networks</strong>; the optimizer and plan live in <strong>Optimization</strong>.</p>
-
   </div><!-- /view[roster] -->
 
   <div class="view" data-view="networks">
-    <p class="view-intro">A network is a stored definition — name · target LOBs · geography (state, counties) · specialty scope · thresholds · objective · network weight. Build them here; per-network scoring arrives with the engine cache (Phase 2).</p>
-
     <div class="panel">
       <h2 class="panel-title" style="display:flex;align-items:center;gap:10px">Networks
-        <button class="small" id="net-new">+ New network</button></h2>
+        <button class="small" id="net-new">+ New network</button>
+        <button class="infobtn" title="A network is a stored definition — geography, specialties, LOBs, the radius rule in force, objective weights, network weight. Its score is computed once and stored; it is re-computed when the entities in the network change, not on every page load.">i</button></h2>
       <div id="net-suite-summary" style="margin-bottom:12px"></div>
       <div id="net-empty" class="muted">No networks yet — create the first one.</div>
       <div id="net-list"></div>
@@ -510,55 +891,68 @@ HTML = """<!DOCTYPE html>
   </div><!-- /view[networks] -->
 
   <div class="view" data-view="optimization">
-  <div class="cards" id="cards"></div>
+  <div class="strip" id="opt-strip"></div>
+  <div class="split">
+    <div class="panel" id="roster-panel" style="margin:0">
+      <h2 class="panel-title">Working roster
+        <button class="infobtn" title="The live demo scope: the geography the engine scores right now. Each network has its own stored score on the Networks page.">i</button>
+      </h2>
+      <div class="tabs" id="opt-tabs">
+        <button data-tab="plan" class="on">Plan</button>
+        <button data-tab="roster">On roster <span class="muted" id="roster-count">(0)</span></button>
+        <button data-tab="aside">Set asides <span class="muted" id="aside-count">(0)</span></button>
+        <button data-tab="pool">Candidates <span class="muted" id="pool-count">(0)</span></button>
+      </div>
 
-  <div class="panel" id="roster-panel">
-    <h2 class="panel-title">Roster &amp; recommendations</h2>
-    <details class="sec" id="roster-sec" open>
-      <summary>
-        <span class="sec-h">Current roster <span class="muted" id="roster-count">(0)</span></span>
-        <span class="caret">▾</span>
-      </summary>
-      <div id="roster-empty" class="muted">— empty · hit Optimize below, or add entities in the pool —</div>
-      <table class="roster-table" id="roster-table">
-        <thead>
-          <tr><th>Entity</th><th>Providers</th><th>Specialties</th><th>Δ vs current</th><th></th></tr>
-        </thead>
-        <tbody id="roster-rows"></tbody>
-      </table>
-    </details>
+      <div id="tab-roster" style="display:none">
+        <div id="roster-empty" class="muted">— empty · run Optimize, or add entities from Candidates —</div>
+        <table class="roster-table compact" id="roster-table">
+          <thead>
+            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th class="num">Δ vs current</th><th></th></tr>
+          </thead>
+          <tbody id="roster-rows"></tbody>
+        </table>
+      </div>
 
-    <details class="sec" id="aside-sec">
-      <summary>
-        <span class="sec-h">Set Asides <span class="muted" id="aside-count">(0)</span></span>
-        <span class="caret">▾</span>
-      </summary>
-      <div id="aside-empty" class="muted">— nothing set aside —</div>
-      <table class="roster-table" id="aside-table">
-        <thead>
-          <tr><th>Entity</th><th>Providers</th><th>Specialties</th><th>Δ vs current</th><th></th></tr>
-        </thead>
-        <tbody id="aside-rows"></tbody>
-      </table>
-    </details>
+      <div id="tab-aside" style="display:none">
+        <div id="aside-empty" class="muted">— nothing set aside —</div>
+        <table class="roster-table compact" id="aside-table">
+          <thead>
+            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th class="num">Δ vs current</th><th></th></tr>
+          </thead>
+          <tbody id="aside-rows"></tbody>
+        </table>
+      </div>
 
-    <details class="sec" id="pool-sec">
-      <summary>
-        <span class="sec-h">All pool entities <span class="muted" id="pool-count">(0)</span></span>
-        <span class="caret">▾</span>
-      </summary>
-      <table class="pool-table">
-        <thead>
-          <tr><th>Entity</th><th>Providers</th><th>Specialties</th><th>Δ vs current</th><th></th></tr>
-        </thead>
-        <tbody id="pool-rows"></tbody>
-      </table>
-    </details>
-  </div>
+      <div id="tab-pool" style="display:none">
+        <table class="pool-table compact">
+          <thead>
+            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th class="num">Δ vs current</th><th></th></tr>
+          </thead>
+          <tbody id="pool-rows"></tbody>
+        </table>
+      </div>
 
+      <div id="tab-plan">
+        <div id="plan-section">
+          <div class="sec-h">Optimized plan <span class="muted" id="plan-count"></span><span class="muted" id="plan-updating" style="display:none">— re-optimizing…</span></div>
+          <div class="muted" id="plan-hint">— run Optimize (or any add / remove / set-aside) to see the recommended roster in order —</div>
+          <table class="plan-table compact" id="plan-table" style="display:none">
+            <thead>
+              <tr><th class="num">#</th><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th class="num">Δ added</th><th class="num">Running</th><th></th></tr>
+            </thead>
+            <tbody id="plan-rows"></tbody>
+          </table>
+          <div class="planbar" id="plan-final" style="display:none"></div>
+        </div>
+      </div>
+    </div>
 
-    <div class="panel" id="objective-panel">
-      <h2 class="panel-title">Objectives <span class="muted" id="obj-total"></span></h2>
+    <div class="rail">
+      <div class="panel" id="objective-panel">
+      <h2 class="panel-title">Objectives
+        <button class="infobtn" title="Weights are fractions of 1. Adequacy takes the remainder, so it is never set directly. Changing a weight re-scores the current roster instantly; the roster itself only changes when you press Optimize.">i</button>
+        <span class="muted" id="obj-total"></span></h2>
       <div class="panel-head">
         <button id="optimize-btn">Optimize (Phase 1)</button>
         <button id="clear-btn" class="ghost">Clear roster</button>
@@ -566,38 +960,34 @@ HTML = """<!DOCTYPE html>
         <span class="muted" id="optimizing"></span>
       </div>
       <div id="objective-rows"></div>
-      <div class="obj-total" id="objective-total"></div>
-    </div>
-
-    <div class="panel" id="plan-panel">
-      <div id="plan-section">
-        <div class="sec-h">Optimized Roster Plan <span class="muted" id="plan-count"></span><span class="muted" id="plan-updating" style="display:none">— re-optimizing…</span></div>
-        <div class="muted" id="plan-hint">— click Optimize (or any add / remove / set-aside) to see the recommended roster in order —</div>
-        <table class="plan-table" id="plan-table" style="display:none">
-          <thead>
-            <tr><th class="num">#</th><th>Entity</th><th>Providers</th><th>Specialties</th><th>Δ added</th><th>Running</th><th></th></tr>
-          </thead>
-          <tbody id="plan-rows"></tbody>
-        </table>
-        <div class="final-line" id="plan-final" style="display:none"></div>
+      <p class="hint">Adequacy is never set directly — it takes whatever the other weights leave.</p>
+      </div>
+      <div class="panel" id="scope-rail">
+        <h3>Scope in force</h3>
+        <div class="lines" id="scope-rail-lines"></div>
+        <p class="hint">These are the live demo-scope numbers. A network's own score is stored per network and shown on Networks.</p>
       </div>
     </div>
-
-    <div class="panel">
-      <h2 class="panel-title">Status log</h2>
-      <div id="log">— nothing yet —</div>
-    </div>
+  </div><!-- /split -->
   </div><!-- /view[optimization] -->
 
   <div class="view" data-view="universe">
-    <p class="view-intro">The full available universe — <strong>every entity nationwide</strong>, independent of the geography scope (the scope only drives the live scoring). LOB tags are contract-level (they live on the roster), so the universe shows none. Click <strong>Add</strong> to contract an entity to the payer roster (it tags <strong>commercial</strong>, the one LOB this demo serves); out-of-scope entities become live in the engine the moment a geography covers them.</p>
-    <div class="payer-roster" id="universe-panel">
-      <h2 class="panel-title">Healthcare Universe <span class="muted" id="universe-count"></span></h2>
-      <div class="payer-rollup" id="universe-rollup"></div>
+    
+    <div class="strip" id="universe-strip"></div>
+    <div class="payer-roster" id="universe-panel" style="margin-bottom:0">
+      <h2 class="panel-title">Healthcare Universe <span class="muted" id="universe-count"></span>
+        <button class="infobtn" title="Every entity nationwide, independent of the geography scope — the scope only drives live scoring. LOB tags are contract-level and live on the roster, so the universe shows none. Add contracts an entity to the payer roster; out-of-scope entities go live in the engine the moment a geography covers them.">i</button>
+      </h2>
       <div class="universe-toolbar" id="universe-toolbar">
-        <input type="search" id="uni-q" placeholder="Search entity name…">
+        <input type="search" id="uni-q" placeholder="Search entity name (filters as you type)…">
         <select id="uni-state"><option value="">All states</option></select>
         <select id="uni-specialty"><option value="">All specialties</option></select>
+        <select id="uni-sort" title="Order of the list">
+          <option value="providers">Most providers</option>
+          <option value="providers_asc">Fewest providers</option>
+          <option value="name">Name A–Z</option>
+        </select>
+        <label class="tgl" title="only entities with at least one provider record in the geography currently being scored"><input type="checkbox" id="uni-inscope"> In scored geography</label>
         <input type="search" id="uni-county" list="uni-county-list" placeholder="County (e.g. wayne)…">
         <datalist id="uni-county-list"></datalist>
         <button class="small" id="uni-apply">Apply</button>
@@ -606,8 +996,10 @@ HTML = """<!DOCTYPE html>
         <button class="small ghost" id="uni-next">Next ›</button>
         <span class="pager-info" id="uni-page-info"></span>
       </div>
-      <table class="payer-table" id="universe-table">
-        <thead><tr><th>Entity</th><th>Providers</th><th>Specialties</th><th>Counties</th><th></th></tr></thead>
+      <table class="payer-table compact" id="universe-table">
+        <thead><tr><th>Entity</th><th class="num">Providers</th>
+          <th class="num" title="change to the current live score if this entity joined the roster">Δ vs current</th>
+          <th>Specialties</th><th>Counties</th><th>States</th><th></th></tr></thead>
         <tbody id="universe-rows"></tbody>
       </table>
       <div class="muted" id="universe-empty" style="padding: 8px 0;">— empty —</div>
@@ -622,7 +1014,7 @@ HTML = """<!DOCTYPE html>
   </main><!-- /main -->
 
 <script>
-const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, urban_radii: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null, networks: [] };
+const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, urban_radii: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null, universe_sort: 'providers', universe_in_scope: false, networks: [] };
 let lobEdit = null;  // { entity, lobs } — inline LOB editor on the Roster page
 function pct(x) { return Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -659,13 +1051,25 @@ document.querySelectorAll('.sidebar .nav-item').forEach(el => {
 // Deep link: /#docs, /#roster, /#universe … opens that view on load.
 // A second segment picks a Documentation sub-tab: /#docs/scoring
 (function openLinkedView() {
-  const want = (location.hash || '').replace(/^#/, '').split('/')[0];
+  const parts = (location.hash || '').replace(/^#/, '').split('/');
+  const want = parts[0];
   if (!want) return;
   // The nav click handlers are attached inside DOMContentLoaded — a click fired
   // at parse time lands on nothing, so the deep link has to wait for them.
   const go = () => {
     const nav = document.querySelector('.nav-item[data-view="' + want + '"]');
     if (nav) nav.click();
+    // A second segment on #networks opens that network's membership panel, once the
+    // async network list has actually rendered (/api/networks takes a couple seconds).
+    if (want === 'networks' && parts[1]) {
+      let tries = 0;
+      const open = () => {
+        const btn = document.querySelector('button[data-detail="' + parts[1] + '"]');
+        if (btn) { btn.click(); return; }
+        if (++tries < 40) setTimeout(open, 250);
+      };
+      open();
+    }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
   else go();
@@ -719,7 +1123,7 @@ const T_BODY = 'font-size:11.5px;fill:#31423f';
 const T_LBL = 'font-size:10.5px;fill:#0e7a6f;font-weight:600';
 
 const GEO = {"wayne":{"stats":{"county":"wayne","spec":"cardiology","r":15.0,"rho":21.6,"reach":36.6,"members":8762,"reach_providers":718,"covering":709,"in_county":371,"cov_in":371,"cov_out_county":338,"cov_out_state":0,"roster_pool":104,"roster_covering":104,"covered_members":8762,"roster_covered_members":4431,"mean_nearest":1.49,"roster_mean_nearest":13.93,"max_nearest":6.3},"members":[[-83.206,42.2254],[-83.2214,42.2415],[-83.2222,42.2458],[-83.2148,42.2532],[-83.2301,42.2574],[-83.1978,42.269],[-83.493,42.1011],[-83.5336,42.1525],[-83.4223,42.1533],[-83.4452,42.1762],[-83.4862,42.2027],[-83.4918,42.2062],[-83.5423,42.2038],[-83.5292,42.2066],[-83.4942,42.2168],[-83.4579,42.248],[-83.466,42.2297],[-83.4775,42.2589],[-83.197,42.302],[-83.178,42.27],[-83.1695,42.2821],[-83.1718,42.287],[-83.2609,42.2831],[-83.2356,42.2862],[-83.2578,42.2869],[-83.2749,42.2907],[-83.2623,42.2944],[-83.2455,42.2997],[-83.2419,42.3019],[-83.278,42.3088],[-83.2574,42.3132],[-83.2896,42.2718],[-83.2917,42.2732],[-83.2654,42.275],[-83.2592,42.2811],[-83.1772,42.3187],[-83.1795,42.3234],[-83.1736,42.3262],[-83.1751,42.3319],[-83.1846,42.3384],[-83.1714,42.3441],[-83.1855,42.348],[-83.1563,42.3514],[-83.3072,42.314],[-83.3047,42.3277],[-83.2738,42.3313],[-83.3109,42.3333],[-83.2901,42.3363],[-83.2946,42.341],[-83.2767,42.3502],[-83.2929,42.3532],[-83.2601,42.3136],[-83.2566,42.3215],[-83.2508,42.3257],[-83.3199,42.0941],[-83.2921,42.1067],[-83.2749,42.1124],[-83.2868,42.1176],[-83.2825,42.1294],[-83.3133,42.3127],[-83.3453,42.3171],[-83.3594,42.3214],[-83.3462,42.327],[-83.3202,42.33],[-83.3458,42.3333],[-83.353,42.3396],[-83.1494,42.1229],[-83.1668,42.1375],[-83.163,42.1562],[-83.3137,42.2784],[-83.3226,42.2831],[-83.3184,42.2861],[-83.3335,42.3012],[-83.306,42.3055],[-83.2933,42.3079],[-83.193,42.2236],[-83.1933,42.2364],[-83.1882,42.2403],[-83.1674,42.245],[-83.1721,42.2397],[-83.1761,42.2434],[-83.1862,42.2669],[-83.1707,42.2598],[-83.3593,42.355],[-83.3196,42.357],[-83.3326,42.3606],[-83.337,42.3604],[-83.337,42.3627],[-83.3231,42.3694],[-83.3906,42.3762],[-83.393,42.3817],[-83.4019,42.4139],[-83.3246,42.4177],[-83.3984,42.4179],[-83.3845,42.4207],[-83.3288,42.4273],[-83.3819,42.4324],[-83.3631,42.4353],[-83.368,42.4371],[-83.3991,42.3841],[-83.4282,42.3862],[-83.3513,42.388],[-83.322,42.3938],[-83.3202,42.3984],[-83.3664,42.4004],[-83.3999,42.3967],[-83.4106,42.398],[-83.3784,42.4018],[-83.4285,42.4076],[-83.3823,42.1207],[-83.3292,42.134],[-83.4155,42.1795],[-83.4916,42.4268],[-83.4597,42.432],[-83.5212,42.3997],[-83.4657,42.4056],[-83.4402,42.4086],[-83.5433,42.4138],[-83.4915,42.4191],[-83.4799,42.3527],[-83.5257,42.3557],[-83.5088,42.3602],[-83.493,42.3644],[-83.5425,42.367],[-83.4583,42.3671],[-83.484,42.3692],[-83.5151,42.3778],[-83.5346,42.3797],[-83.463,42.3785],[-83.5288,42.3832],[-83.4925,42.3916],[-83.2286,42.0675],[-83.2472,42.081],[-83.3045,42.1495],[-83.2733,42.1757],[-83.3196,42.183],[-83.3377,42.1866],[-83.3259,42.1931],[-83.3866,42.2198],[-83.3799,42.2352],[-83.3243,42.2317],[-83.4143,42.2454],[-83.3876,42.2556],[-83.3759,42.2642],[-83.2969,42.1891],[-83.2726,42.1962],[-83.2553,42.2061],[-83.2724,42.2119],[-83.2974,42.2182],[-83.2986,42.2225],[-83.2473,42.2408],[-83.2825,42.2465],[-83.2619,42.2378],[-83.2977,42.2415],[-83.2697,42.2457],[-83.235,42.2612],[-83.2646,42.2668],[-83.2811,42.2663],[-83.2392,42.1059],[-83.1903,42.1174],[-83.2238,42.1263],[-83.2515,42.1299],[-83.1767,42.1403],[-83.1905,42.1437],[-83.2541,42.1441],[-83.1903,42.1467],[-83.1886,42.1502],[-83.2102,42.1539],[-83.3633,42.2672],[-83.3722,42.2749],[-83.4264,42.2788],[-83.3923,42.28],[-83.4043,42.2841],[-83.4033,42.3123],[-83.4107,42.3186],[-83.4028,42.3241],[-83.3955,42.3284],[-83.3828,42.3338],[-83.3997,42.3411],[-83.4154,42.3438],[-83.3567,42.3448],[-83.4215,42.3438],[-83.4099,42.3473],[-83.3812,42.3521],[-83.3671,42.3529],[-83.3883,42.2893],[-83.3837,42.2932],[-83.3813,42.2963],[-83.3678,42.2977],[-83.3491,42.3],[-83.3537,42.3053],[-83.3605,42.3097],[-83.504,42.307],[-83.469,42.311],[-83.4563,42.315],[-83.4767,42.3178],[-83.4861,42.322],[-83.4372,42.3287],[-83.506,42.3333],[-83.4391,42.3369],[-83.4945,42.3346],[-83.4927,42.339],[-83.4683,42.3435],[-83.5046,42.2674],[-83.4663,42.2759],[-83.4608,42.2843],[-83.4693,42.2884],[-83.524,42.2905],[-83.448,42.2929],[-83.4446,42.301],[-83.5228,42.3064],[-83.4476,42.3055],[-83.1757,42.1941],[-83.1663,42.2018],[-83.1572,42.2041],[-83.162,42.208],[-83.1601,42.214],[-83.1663,42.2233],[-83.1552,42.2319],[-83.2489,42.1674],[-83.2117,42.1724],[-83.1783,42.1839],[-83.2076,42.1868],[-83.1929,42.1928],[-83.221,42.1967],[-83.2264,42.203],[-83.2025,42.2121],[-83.1928,42.2153],[-83.1864,42.2202],[-83.0564,42.3379],[-83.066,42.345],[-83.0696,42.3524],[-83.0564,42.3585],[-83.0626,42.3651],[-83.0721,42.3706],[-83.0851,42.3776],[-83.0894,42.3872],[-83.0972,42.3935],[-83.0899,42.4025],[-83.1074,42.4144],[-83.0978,42.4225],[-83.0839,42.4294],[-83.0969,42.4278],[-83.084,42.4319],[-83.0928,42.439],[-83.1275,42.3531],[-83.1452,42.356],[-83.158,42.3599],[-83.1581,42.3619],[-83.1348,42.3671],[-83.1341,42.3684],[-83.1541,42.3702],[-83.1498,42.3754],[-83.1273,42.3776],[-83.1548,42.3774],[-82.9995,42.4165],[-82.998,42.4209],[-82.9957,42.4257],[-82.9795,42.4306],[-82.9961,42.4357],[-82.9902,42.4395],[-82.9982,42.4419],[-82.9678,42.4462],[-82.9553,42.4501],[-83.1141,42.369],[-83.0969,42.3742],[-83.1038,42.3806],[-83.1091,42.385],[-83.0205,42.3361],[-83.0369,42.3408],[-83.0402,42.3451],[-83.0252,42.3514],[-83.0167,42.3562],[-83.0266,42.3568],[-83.0103,42.3599],[-83.0415,42.3654],[-83.079,42.3422],[-83.0788,42.3482],[-83.0858,42.3473],[-83.1038,42.3524],[-83.1224,42.2893],[-83.1063,42.2965],[-83.1293,42.3046],[-83.1101,42.3093],[-83.1226,42.3116],[-83.1322,42.3131],[-83.108,42.3207],[-83.1185,42.3262],[-83.1451,42.3298],[-83.1285,42.3328],[-83.137,42.337],[-83.1081,42.3429],[-83.1247,42.3462],[-83.1123,42.3525],[-83.0584,42.3743],[-83.0671,42.3803],[-83.0709,42.3895],[-83.0517,42.3921],[-83.06,42.3947],[-83.047,42.3988],[-83.0675,42.4019],[-83.0542,42.4064],[-83.0568,42.4101],[-83.0648,42.4162],[-83.0682,42.4187],[-83.0754,42.4238],[-82.996,42.3852],[-82.9955,42.3894],[-83.026,42.3927],[-83.0045,42.3932],[-83.0056,42.3967],[-82.9959,42.4072],[-82.9909,42.4113],[-82.9852,42.4133],[-82.9827,42.3539],[-83.0076,42.3587],[-82.9888,42.3647],[-82.981,42.3677],[-83.0018,42.3698],[-83.0103,42.3728],[-82.9822,42.3784],[-82.9561,42.3673],[-82.946,42.3721],[-82.9686,42.3879],[-83.0762,42.3223],[-83.0754,42.3249],[-83.0661,42.3302],[-83.1643,42.2652],[-83.1487,42.2881],[-83.1356,42.2714],[-83.1303,42.2788],[-83.2809,42.4112],[-83.2536,42.4148],[-83.2825,42.4209],[-83.2695,42.4252],[-83.2533,42.4257],[-83.2472,42.4294],[-83.2464,42.4359],[-83.263,42.4394],[-83.2721,42.4429],[-83.1428,42.414],[-83.1593,42.4189],[-83.1383,42.4234],[-83.1685,42.4282],[-83.1591,42.4394],[-83.1534,42.4427],[-83.1524,42.4449],[-83.227,42.3832],[-83.2625,42.3906],[-83.2622,42.393],[-83.2374,42.4002],[-83.2326,42.4064],[-82.947,42.3874],[-82.9589,42.3975],[-82.9563,42.4014],[-82.937,42.4046],[-82.9267,42.413],[-82.9273,42.42],[-82.9311,42.4172],[-82.9359,42.425],[-82.9386,42.4338],[-82.945,42.4444],[-82.9238,42.4506],[-83.0449,42.3317],[-83.045,42.3377],[-83.2034,42.3684],[-83.1951,42.3763],[-83.1827,42.3842],[-83.2111,42.3815],[-83.2017,42.3852],[-83.2085,42.4002],[-83.1976,42.4025],[-83.1941,42.4066],[-83.2226,42.329],[-83.2303,42.3377],[-83.2244,42.3462],[-83.2437,42.3485],[-83.2359,42.3565],[-83.178,42.3585],[-83.236,42.3636],[-83.2117,42.3623],[-83.203,42.3652],[-83.2251,42.3721],[-83.1529,42.2441],[-83.1526,42.2628],[-82.9346,42.3758],[-82.9445,42.3842],[-82.9216,42.3953],[-83.0235,42.4136],[-83.0523,42.4279],[-83.0608,42.4307],[-83.0307,42.4339],[-83.0427,42.4347],[-83.0504,42.4395],[-83.0656,42.4421],[-83.0247,42.4469],[-83.2184,42.4128],[-83.2063,42.4158],[-83.1959,42.4229],[-83.1882,42.4308],[-83.1843,42.4377],[-83.2022,42.4349],[-83.196,42.4401],[-82.9038,42.3947],[-82.907,42.4067],[-82.9168,42.4137],[-82.8889,42.4273],[-82.9036,42.432],[-82.8808,42.444],[-83.1578,42.3821],[-83.1476,42.3881],[-83.1172,42.3912],[-83.1238,42.3943],[-83.1522,42.3962],[-83.1379,42.3998],[-83.1598,42.406],[-83.1427,42.4096],[-83.2612,42.3434],[-83.3001,42.3613],[-83.2862,42.3668],[-83.3024,42.3705],[-83.2981,42.3755],[-83.2823,42.3893],[-83.3023,42.3982],[-83.2935,42.4029],[-83.3111,42.4189],[-83.2994,42.4257],[-83.3058,42.4348],[-83.3467,42.2252],[-83.0744,42.405]],"covIn":[[-83.1942,42.317],[-83.5282,42.3064],[-82.915,42.4191],[-83.2045,42.2062],[-83.0529,42.3494],[-83.4876,42.3143],[-82.915,42.4191],[-83.4898,42.2065],[-83.0816,42.3674],[-83.0756,42.365],[-82.915,42.4191],[-83.5282,42.3064],[-83.0906,42.3785],[-83.0756,42.365],[-83.1909,42.3179],[-83.5282,42.3064],[-83.5282,42.3064],[-82.9144,42.383],[-83.5282,42.3064],[-83.166,42.3044],[-82.9142,42.4188],[-83.0605,42.3482],[-83.0756,42.365],[-83.0583,42.3522],[-82.915,42.4191],[-83.4543,42.316],[-83.2689,42.2302],[-83.4898,42.2065],[-83.2275,42.3213],[-83.0816,42.3674],[-83.2626,42.2978],[-83.0756,42.365],[-83.0756,42.365],[-83.0756,42.365],[-82.8993,42.424],[-82.915,42.4191],[-83.0583,42.3522],[-83.0756,42.365],[-83.4876,42.3143],[-83.3655,42.2742],[-83.1488,42.2103],[-83.3307,42.3189],[-83.3752,42.4363],[-83.3119,42.3324],[-83.3119,42.3324],[-83.4423,42.3593],[-83.2081,42.2567],[-83.0573,42.3506],[-82.915,42.4191],[-83.0762,42.3678],[-82.915,42.4191],[-83.0767,42.3754],[-82.8993,42.424],[-82.915,42.4191],[-83.0816,42.3674],[-82.9136,42.3817],[-82.915,42.4191],[-83.0583,42.3522],[-83.0573,42.3506],[-83.2018,42.2137],[-83.0536,42.3541],[-83.5282,42.3064],[-83.4218,42.4392],[-83.0536,42.3541],[-83.5282,42.3064],[-83.0756,42.365],[-83.2626,42.443],[-83.0583,42.3522],[-83.5282,42.3064],[-83.0599,42.3506],[-83.0756,42.365],[-83.0767,42.3754],[-83.0641,42.3445],[-83.0756,42.365],[-83.5282,42.3064],[-82.915,42.4191],[-83.0536,42.3541],[-83.3754,42.4349],[-83.1739,42.3442],[-82.9142,42.4188],[-82.915,42.4191],[-83.4876,42.3143],[-82.9264,42.3852],[-83.5282,42.3064],[-83.0767,42.3754],[-82.9196,42.3986],[-83.0583,42.3522],[-83.0573,42.3506],[-82.915,42.4191],[-82.915,42.4191],[-83.0767,42.3754],[-83.0756,42.365],[-83.4,42.3814],[-83.0767,42.3754],[-83.5282,42.3064],[-83.0767,42.3754],[-83.0573,42.3506],[-83.0536,42.3541],[-83.1488,42.2103],[-82.9144,42.383],[-83.5042,42.2676],[-82.9144,42.383],[-83.244,42.3023],[-82.915,42.4191],[-83.4028,42.3903],[-83.0756,42.365],[-82.9142,42.4188],[-82.8993,42.424],[-82.9142,42.4188],[-82.8993,42.424],[-83.3424,42.3244],[-82.9142,42.4188],[-82.9142,42.4188],[-83.0536,42.3541],[-83.0756,42.365],[-83.2626,42.2978],[-83.0756,42.365],[-82.915,42.4191],[-83.5282,42.3064],[-82.915,42.4191],[-83.0563,42.4077],[-83.0599,42.3506],[-83.2,42.4308],[-83.2511,42.2837],[-83.2172,42.1366],[-83.4898,42.2065],[-83.0756,42.365],[-83.0762,42.3678],[-83.0536,42.3541],[-83.0756,42.365],[-83.5282,42.3064],[-83.3754,42.4349],[-83.5282,42.3064],[-83.0816,42.3674],[-83.0756,42.365],[-83.0756,42.365],[-83.0599,42.3506],[-83.2697,42.2325],[-83.0756,42.365],[-82.915,42.4191],[-83.5282,42.3064],[-83.2268,42.1628],[-83.1806,42.1981],[-83.2689,42.2302],[-83.0756,42.365],[-82.915,42.4191],[-83.5282,42.3064],[-83.0583,42.3522],[-83.5282,42.3064],[-83.0573,42.3506],[-83.3363,42.4367],[-82.8993,42.424],[-83.0585,42.3526],[-83.0529,42.3494],[-82.915,42.4191],[-83.0767,42.3754],[-83.2541,42.2954],[-83.0756,42.365],[-83.022,42.3621],[-83.0541,42.3493],[-83.2081,42.2567],[-83.4898,42.2065],[-83.0767,42.3754],[-83.4136,42.4168],[-83.2028,42.258],[-83.2697,42.2325],[-83.0756,42.365],[-83.0605,42.3482],[-83.5282,42.3064],[-83.0573,42.3506],[-82.915,42.4191],[-83.389,42.3454],[-83.3413,42.4124],[-83.0583,42.3522],[-83.0536,42.3541],[-82.915,42.4191],[-83.0573,42.3506],[-83.5282,42.3064],[-83.5282,42.3064],[-83.0756,42.365],[-83.244,42.3023],[-83.5282,42.3064],[-83.0756,42.365],[-83.214,42.2926],[-82.8993,42.424],[-83.4,42.3814],[-83.4844,42.3714],[-83.0529,42.3494],[-82.915,42.4191],[-82.915,42.4191],[-83.244,42.3023],[-83.0605,42.3482],[-82.915,42.4191],[-83.0816,42.3674],[-83.0756,42.365],[-83.5282,42.3064],[-83.0255,42.3371],[-83.0573,42.3506],[-83.0756,42.365],[-83.4,42.3814],[-83.0767,42.3754],[-83.0756,42.365],[-82.9144,42.383],[-82.915,42.4191],[-83.2541,42.2954],[-83.0605,42.3482],[-83.2581,42.1383],[-83.0756,42.365],[-83.4898,42.2065],[-82.915,42.4191],[-82.915,42.4191],[-83.2553,42.2425],[-82.9142,42.4188],[-83.1869,42.2136],[-83.5282,42.3064],[-83.3754,42.4349],[-83.0536,42.3541],[-83.5282,42.3064],[-82.9964,42.3505],[-83.4703,42.424],[-83.4876,42.3143],[-83.0767,42.3754],[-83.4898,42.2065],[-83.0816,42.3674],[-83.0605,42.3482],[-83.0573,42.3506],[-82.915,42.4191],[-83.3655,42.2742],[-83.0605,42.3482],[-82.915,42.4191]],"covOut":[[-83.7942,42.5438],[-83.0852,42.4984],[-82.9636,42.5533],[-83.0852,42.4984],[-82.9636,42.5533],[-82.8957,42.5866],[-83.0852,42.4984],[-83.0852,42.4984],[-82.9636,42.5533],[-82.9636,42.5533],[-82.8957,42.5866],[-82.953,42.6157],[-83.0852,42.4984],[-83.0032,42.5071],[-82.9074,42.4833],[-82.8957,42.5866],[-82.9636,42.5533],[-82.9636,42.5533],[-82.9636,42.5533],[-82.9824,42.5224],[-83.0852,42.4984],[-83.0852,42.4984],[-82.9636,42.5533],[-82.9636,42.5533],[-83.0911,42.6188],[-83.28,42.5156],[-83.5006,42.5942],[-83.168,42.6352],[-83.4067,42.5415],[-83.291,42.4446],[-83.2615,42.4884],[-83.6303,42.4659],[-83.6303,42.4659],[-83.1901,42.5177],[-83.4067,42.5415],[-83.1163,42.5489],[-83.2615,42.4884],[-83.2615,42.4884],[-83.1703,42.5882],[-83.2615,42.4884],[-83.3487,42.5243],[-83.2753,42.6157],[-83.28,42.5156],[-83.291,42.4446],[-83.291,42.4446],[-83.3206,42.5084],[-83.4845,42.4956],[-83.1901,42.5177],[-83.2055,42.4591],[-83.6303,42.4659],[-83.1163,42.5489],[-83.2753,42.6157],[-83.4067,42.5415],[-83.3249,42.4438],[-83.4067,42.5415],[-83.6303,42.4659],[-83.291,42.4446],[-83.2615,42.4884],[-83.291,42.4446],[-83.2055,42.4591],[-83.1703,42.5882],[-83.1703,42.5882],[-83.3206,42.5084],[-83.291,42.4446],[-83.291,42.4446],[-83.1849,42.5366],[-83.4384,42.5068],[-83.7389,42.2343],[-83.6506,42.2667],[-83.7434,42.2436],[-83.7236,42.2291],[-83.7236,42.2291],[-83.7236,42.2291],[-83.7236,42.2291],[-83.706,42.3072],[-83.7277,42.2821],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7277,42.2821],[-83.7389,42.2343],[-83.7277,42.2821],[-83.7236,42.2291],[-83.7277,42.2821],[-83.7389,42.2343],[-83.706,42.3072],[-83.7277,42.2821],[-83.7389,42.2343],[-83.7236,42.2291],[-83.7389,42.2343],[-83.6926,42.3079]],"covState":[],"noncov":[[-83.0368,42.7139],[-83.4227,42.6593],[-83.4194,42.7443],[-83.3765,42.7285],[-83.4227,42.6593],[-83.4227,42.6593],[-83.4032,42.66],[-83.1508,42.6816],[-83.1526,42.6818]],"roster":[[-83.7959,42.5437],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.2753,42.6157],[-83.2753,42.6157],[-83.2753,42.6157],[-83.2753,42.6157],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7435,42.2408],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7434,42.2436],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7435,42.2408],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7268,42.2811],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7435,42.2408],[-83.7268,42.2811],[-83.7389,42.2343],[-83.7435,42.2408],[-83.7279,42.2814],[-83.7268,42.2811],[-83.7268,42.2811],[-83.7389,42.2343],[-83.7435,42.2408],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7279,42.2814],[-83.7434,42.2436],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7435,42.2408],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7268,42.2811],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7268,42.2811],[-83.7389,42.2343],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.5282,42.3064],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.5282,42.3064],[-83.5282,42.3064],[-83.4876,42.3143]],"c":[-83.2225,42.3294],"hw":0.7889,"hh":0.5832},"washtenaw":{"stats":{"county":"washtenaw","spec":"cardiology","r":15.0,"rho":22.7,"reach":37.7,"members":1469,"reach_providers":605,"covering":358,"in_county":138,"cov_in":138,"cov_out_county":220,"cov_out_state":0,"roster_pool":105,"roster_covering":101,"covered_members":1465,"roster_covered_members":1465,"mean_nearest":3.32,"roster_mean_nearest":4.28,"max_nearest":16.6},"members":[[-83.8506,42.2267],[-83.7699,42.2403],[-83.8743,42.2406],[-83.7748,42.2427],[-83.7569,42.2449],[-83.7674,42.2493],[-83.7472,42.2482],[-83.7579,42.251],[-83.7756,42.252],[-83.767,42.249],[-83.7685,42.2514],[-83.7607,42.2556],[-83.7926,42.2569],[-83.7603,42.2541],[-83.7734,42.2598],[-83.7877,42.2624],[-83.7728,42.2599],[-83.781,42.2622],[-83.8251,42.2653],[-83.7782,42.2655],[-83.8382,42.2656],[-83.7663,42.2673],[-83.7704,42.268],[-83.7812,42.2686],[-83.7887,42.2699],[-83.7579,42.2704],[-83.7513,42.2702],[-83.7702,42.2709],[-83.7558,42.2718],[-83.7716,42.2726],[-83.7635,42.2733],[-83.7582,42.2739],[-83.7591,42.2747],[-83.7719,42.2752],[-83.764,42.2762],[-83.7508,42.2762],[-83.7656,42.2765],[-83.7646,42.2779],[-83.7643,42.2781],[-83.7802,42.2783],[-83.755,42.2786],[-83.7656,42.2791],[-83.7519,42.2793],[-83.8426,42.2805],[-83.7568,42.2806],[-83.7602,42.283],[-83.7497,42.2838],[-83.835,42.2829],[-83.791,42.2834],[-83.7495,42.2857],[-83.7715,42.286],[-83.7531,42.284],[-83.7924,42.2863],[-83.7806,42.288],[-83.7741,42.286],[-83.7799,42.2869],[-83.7582,42.2901],[-83.7601,42.2904],[-83.7712,42.2882],[-83.757,42.2918],[-83.7749,42.2925],[-83.8092,42.2923],[-83.7712,42.2939],[-83.8044,42.2943],[-83.7868,42.2944],[-83.7781,42.2994],[-83.8146,42.2955],[-83.7809,42.297],[-83.7628,42.3028],[-83.7681,42.3038],[-83.8349,42.2986],[-83.7749,42.3164],[-83.796,42.3286],[-83.8052,42.3084],[-83.7972,42.3114],[-83.822,42.3128],[-83.8183,42.3302],[-83.8112,42.3412],[-83.7299,42.2448],[-83.7234,42.2483],[-83.7423,42.2467],[-83.7084,42.2472],[-83.7084,42.2497],[-83.7224,42.2507],[-83.7004,42.2489],[-83.6959,42.2521],[-83.7257,42.2534],[-83.7068,42.2502],[-83.7252,42.2507],[-83.7137,42.2547],[-83.7157,42.2521],[-83.6971,42.2541],[-83.7368,42.2577],[-83.7154,42.2604],[-83.7131,42.2572],[-83.7239,42.2585],[-83.7184,42.2631],[-83.7116,42.2612],[-83.7276,42.2616],[-83.7287,42.2645],[-83.707,42.2656],[-83.7339,42.2636],[-83.731,42.2644],[-83.7071,42.267],[-83.7393,42.2662],[-83.6903,42.2669],[-83.7165,42.2698],[-83.7025,42.2705],[-83.7356,42.269],[-83.7271,42.2716],[-83.7455,42.2718],[-83.7437,42.2709],[-83.7186,42.2717],[-83.7346,42.2765],[-83.7462,42.2769],[-83.7036,42.2728],[-83.7149,42.2777],[-83.7412,42.2784],[-83.7345,42.2743],[-83.723,42.2754],[-83.7489,42.2796],[-83.7485,42.281],[-83.7322,42.2766],[-83.7444,42.2813],[-83.7384,42.2814],[-83.7504,42.2806],[-83.7443,42.2813],[-83.7437,42.2832],[-83.7413,42.2838],[-83.7438,42.2825],[-83.7436,42.286],[-83.747,42.29],[-83.7466,42.2882],[-83.6953,42.2825],[-83.7338,42.2878],[-83.7162,42.2857],[-83.7347,42.2877],[-83.6965,42.2912],[-83.6841,42.2933],[-83.732,42.29],[-83.7411,42.2912],[-83.7314,42.2971],[-83.687,42.2929],[-83.742,42.2934],[-83.7295,42.3],[-83.726,42.3013],[-83.7391,42.2966],[-83.7155,42.2969],[-83.6982,42.3073],[-83.7151,42.2973],[-83.6875,42.2975],[-83.6899,42.3119],[-83.6516,42.3134],[-83.7238,42.3005],[-83.7012,42.3151],[-83.7132,42.3166],[-83.6449,42.3035],[-83.6963,42.307],[-83.6596,42.32],[-83.7166,42.3211],[-83.7075,42.3106],[-83.7644,42.3228],[-83.7325,42.3332],[-83.6999,42.3151],[-83.779,42.3184],[-83.663,42.3714],[-83.653,42.3209],[-83.7022,42.332],[-83.6806,42.3709],[-83.714,42.1952],[-83.7434,42.1981],[-83.7656,42.2051],[-83.7043,42.2048],[-83.7386,42.2071],[-83.7452,42.212],[-83.7622,42.2153],[-83.777,42.2179],[-83.7321,42.2149],[-83.7659,42.2208],[-83.7717,42.2283],[-83.725,42.2237],[-83.7217,42.2264],[-83.7702,42.2306],[-83.7355,42.2309],[-83.7621,42.23],[-83.7449,42.232],[-83.7198,42.2346],[-83.751,42.2341],[-83.7223,42.2342],[-83.7119,42.2359],[-83.7651,42.237],[-83.7219,42.2387],[-83.7187,42.2398],[-83.6857,42.2408],[-83.7509,42.2411],[-83.7013,42.2433],[-83.6915,42.2452],[-83.6701,42.2462],[-83.6689,42.2461],[-83.6659,42.2511],[-83.6662,42.2511],[-83.7385,42.275],[-83.729,42.2853],[-83.5459,42.2034],[-83.9459,42.2653],[-84.016,42.2584],[-84.039,42.2969],[-84.0513,42.3057],[-84.0692,42.3034],[-84.0212,42.3054],[-84.036,42.3153],[-84.0149,42.3186],[-84.0228,42.3094],[-84.0165,42.3204],[-84.0239,42.3241],[-84.054,42.3134],[-84.0241,42.3163],[-83.9925,42.3515],[-84.0205,42.3186],[-84.0518,42.3241],[-84.013,42.3253],[-84.025,42.3553],[-83.9992,42.3854],[-83.9501,42.3128],[-83.9388,42.3197],[-83.8716,42.323],[-83.8519,42.3232],[-83.8833,42.3328],[-83.8752,42.3354],[-83.8885,42.3344],[-83.8818,42.3345],[-83.8803,42.3391],[-83.8862,42.3367],[-83.8875,42.3389],[-83.9221,42.348],[-83.8755,42.3505],[-83.8626,42.3499],[-83.9197,42.3667],[-83.9571,42.3844],[-83.901,42.371],[-83.8684,42.3877],[-83.8538,42.3927],[-84.0073,42.386],[-84.0145,42.416],[-84.0726,42.0959],[-84.0149,42.103],[-84.1179,42.1123],[-84.0215,42.1322],[-84.1105,42.1483],[-84.042,42.1496],[-84.0295,42.1517],[-84.032,42.181],[-83.9522,42.2057],[-84.0198,42.177],[-84.0594,42.2093],[-83.6808,42.0856],[-83.6781,42.0878],[-83.675,42.0868],[-83.6941,42.0907],[-83.6841,42.0926],[-83.6871,42.0893],[-83.6785,42.094],[-83.6978,42.1276],[-83.7272,42.1147],[-83.6325,42.1275],[-83.6745,42.1544],[-83.6124,42.4316],[-83.6074,42.3918],[-83.5868,42.4059],[-83.9058,42.418],[-83.9084,42.4231],[-83.5952,42.3719],[-83.5596,42.3766],[-83.5734,42.3887],[-83.8719,42.0873],[-83.8544,42.0955],[-83.7481,42.1486],[-83.7849,42.1356],[-83.8283,42.1473],[-83.7784,42.1574],[-83.7972,42.1587],[-83.7704,42.157],[-83.7921,42.1626],[-83.7733,42.1652],[-83.7971,42.1599],[-83.7849,42.1617],[-83.78,42.1685],[-83.7899,42.1711],[-83.781,42.1662],[-83.8254,42.1724],[-83.7743,42.1736],[-83.7738,42.1689],[-83.7671,42.1701],[-83.8522,42.1829],[-83.739,42.1883],[-83.7917,42.1749],[-83.7989,42.194],[-83.7906,42.2038],[-83.7737,42.1842],[-83.7038,42.192],[-83.7968,42.1974],[-83.6978,42.4036],[-83.6644,42.4189],[-83.6269,42.4325],[-83.8104,42.3833],[-83.8045,42.3976],[-83.8491,42.4131],[-83.7528,42.4169],[-83.7624,42.4208],[-83.8267,42.4251],[-83.7962,42.424],[-83.5786,42.0854],[-83.5455,42.1338],[-83.5619,42.1558],[-83.5463,42.1736],[-83.5818,42.1685],[-83.6539,42.1707],[-83.6628,42.1746],[-83.5806,42.1828],[-83.5711,42.185],[-83.6436,42.1873],[-83.6,42.1929],[-83.614,42.1877],[-83.5756,42.1932],[-83.6504,42.1974],[-83.6143,42.198],[-83.6909,42.1952],[-83.5797,42.2005],[-83.6875,42.2014],[-83.5623,42.1976],[-83.6538,42.1985],[-83.5814,42.2041],[-83.6351,42.2079],[-83.5639,42.2008],[-83.6023,42.2126],[-83.6797,42.2172],[-83.6913,42.2055],[-83.614,42.2064],[-83.6677,42.2227],[-83.6231,42.2253],[-83.6481,42.2164],[-83.6682,42.2284],[-83.6284,42.2301],[-83.6661,42.2235],[-83.6571,42.2289],[-83.6455,42.2343],[-83.6302,42.2314],[-83.6324,42.2324],[-83.6557,42.2361],[-83.633,42.2365],[-83.6233,42.2339],[-83.6106,42.2351],[-83.668,42.2389],[-83.6264,42.2371],[-83.6216,42.2383],[-83.6799,42.2397],[-83.6332,42.2401],[-83.6641,42.2408],[-83.6148,42.2409],[-83.6129,42.2411],[-83.6175,42.242],[-83.6225,42.2421],[-83.6131,42.2429],[-83.6146,42.2433],[-83.6326,42.2436],[-83.6205,42.2442],[-83.6426,42.2452],[-83.6132,42.2439],[-83.6246,42.2444],[-83.6175,42.2462],[-83.6141,42.2471],[-83.6581,42.245],[-83.64,42.2476],[-83.636,42.2481],[-83.6185,42.2457],[-83.619,42.2474],[-83.657,42.2499],[-83.6183,42.2503],[-83.6644,42.2543],[-83.6497,42.2517],[-83.659,42.2532],[-83.651,42.2614],[-83.6456,42.2554],[-83.6573,42.2578],[-83.5658,42.213],[-83.5604,42.2149],[-83.566,42.2144],[-83.568,42.2169],[-83.5701,42.217],[-83.5799,42.2192],[-83.5793,42.22],[-83.5818,42.2227],[-83.5753,42.2246],[-83.5673,42.2266],[-83.5818,42.2271],[-83.5889,42.2263],[-83.5522,42.2264],[-83.5664,42.2343],[-83.5989,42.2324],[-83.5826,42.2347],[-83.5801,42.2351],[-83.5971,42.2367],[-83.5842,42.2394],[-83.5771,42.2425],[-83.5877,42.2395],[-83.6024,42.243],[-83.6093,42.2455],[-83.6062,42.2443],[-83.584,42.2453],[-83.5996,42.2492],[-83.6086,42.2464],[-83.6037,42.247],[-83.5805,42.2527],[-83.5964,42.2535],[-83.578,42.2522],[-83.5744,42.2547],[-83.6238,42.2578],[-83.6224,42.2572],[-83.6165,42.2577],[-83.5907,42.2624],[-83.5827,42.2644],[-83.5507,42.2598],[-83.5822,42.2642],[-83.5806,42.2745],[-83.5971,42.2665],[-83.5993,42.2694],[-83.5858,42.2728],[-83.8279,42.0815],[-83.9793,42.1038],[-84.1092,42.0795]],"covIn":[[-83.7279,42.2814],[-83.7277,42.2821],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7277,42.2821],[-83.6506,42.2667],[-83.7236,42.2291],[-83.7434,42.2436],[-83.7389,42.2343],[-83.7236,42.2291],[-83.7236,42.2291],[-83.7279,42.2814],[-83.706,42.3072],[-83.7236,42.2291],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7236,42.2291],[-83.7279,42.2814],[-83.7236,42.2291],[-83.7236,42.2291],[-83.7389,42.2343],[-83.706,42.3072],[-83.706,42.3072],[-83.7277,42.2821],[-83.7277,42.2821],[-83.7277,42.2821],[-83.7277,42.2821],[-83.7389,42.2343],[-83.7236,42.2291],[-83.7277,42.2821],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7277,42.2821],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7277,42.2821],[-83.7389,42.2343],[-83.7277,42.2821],[-83.7236,42.2291],[-83.7277,42.2821],[-83.7277,42.2821],[-83.7277,42.2821],[-83.7277,42.2821],[-83.7236,42.2291],[-83.7389,42.2343],[-83.7277,42.2821],[-83.706,42.3072],[-83.7389,42.2343],[-83.7236,42.2291],[-83.7277,42.2821],[-83.7268,42.2811],[-83.7277,42.2821],[-83.7389,42.2343],[-84.0194,42.3142],[-83.7236,42.2291],[-83.7389,42.2343],[-83.7236,42.2291],[-83.7277,42.2821],[-83.706,42.3072],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.6926,42.3079]],"covOut":[[-84.3901,42.2479],[-84.3868,42.2508],[-84.3934,42.2497],[-84.3905,42.2492],[-83.8739,42.5821],[-83.8739,42.5821],[-83.7942,42.5438],[-83.7477,42.5186],[-83.8739,42.5821],[-83.8739,42.5821],[-83.5006,42.5942],[-83.5006,42.5942],[-83.4067,42.5415],[-83.291,42.4446],[-83.4393,42.4673],[-83.291,42.4446],[-83.6303,42.4659],[-83.3249,42.4438],[-83.4067,42.5415],[-83.3249,42.4438],[-83.6303,42.4659],[-83.3249,42.4438],[-83.4067,42.5415],[-83.3633,42.5138],[-83.4067,42.5415],[-83.6112,42.6043],[-83.6303,42.4659],[-83.4067,42.5415],[-83.4067,42.5415],[-83.3249,42.4438],[-83.4067,42.5415],[-83.291,42.4446],[-83.291,42.4446],[-83.291,42.4446],[-83.291,42.4446],[-83.4067,42.5415],[-83.291,42.4446],[-83.3206,42.5084],[-83.291,42.4446],[-83.4384,42.5068],[-83.4876,42.3143],[-83.5282,42.3064],[-83.2541,42.2954],[-83.5282,42.3064],[-83.5282,42.3064],[-83.2689,42.2302],[-83.5282,42.3064],[-83.3683,42.3649],[-83.3763,42.3957],[-83.3307,42.3189],[-83.5282,42.3064],[-83.3119,42.3324],[-83.5282,42.3064],[-83.5282,42.3064],[-83.5282,42.3064],[-83.5282,42.3064],[-83.5282,42.3064],[-83.3763,42.3957],[-83.5282,42.3064],[-83.5282,42.3064],[-83.5282,42.3064],[-83.5282,42.3064],[-83.3424,42.3244],[-83.2626,42.2978],[-83.2553,42.2425],[-83.4898,42.2065],[-83.5282,42.3064],[-83.3754,42.4349],[-83.2626,42.2978],[-83.5282,42.3064],[-83.5282,42.3064],[-83.2541,42.2954],[-83.5282,42.3064],[-83.2541,42.2954],[-83.4898,42.2065],[-83.3424,42.3244],[-83.5282,42.3064],[-83.389,42.3454],[-83.5282,42.3064],[-83.5282,42.3064],[-83.4,42.3814],[-83.2626,42.2978],[-83.4,42.3814],[-83.2581,42.1383],[-83.2553,42.2425],[-83.5282,42.3064],[-83.3754,42.4349],[-83.4703,42.424],[-83.4898,42.2065],[-83.3655,42.2742]],"covState":[],"noncov":[[-84.4414,42.2766],[-83.0852,42.4984],[-83.0852,42.4984],[-83.0852,42.4984],[-83.0852,42.4984],[-83.0854,42.4947],[-83.4227,42.6593],[-83.2291,42.4622],[-83.1919,42.5176],[-83.2615,42.4884],[-83.2753,42.6157],[-83.2615,42.4884],[-83.28,42.5156],[-83.1253,42.4503],[-83.1703,42.5882],[-83.2753,42.6157],[-83.2753,42.6157],[-83.4227,42.6593],[-83.3666,42.6497],[-83.2055,42.4591],[-83.2753,42.6157],[-83.2752,42.6148],[-83.1703,42.5882],[-83.0529,42.3494],[-83.0756,42.365],[-83.0529,42.3494],[-83.0756,42.365],[-83.0816,42.3674],[-83.0816,42.3674],[-83.0573,42.3506],[-83.1488,42.2103],[-83.0573,42.3506],[-83.0767,42.3754],[-83.2151,42.2546],[-83.2018,42.2137],[-83.0536,42.3541],[-83.0599,42.3506],[-83.0767,42.3754],[-83.0536,42.3541],[-83.0767,42.3754],[-83.0767,42.3754],[-83.0767,42.3754],[-83.0536,42.3541],[-83.0756,42.365],[-83.0583,42.3522],[-83.0497,42.3525],[-83.0599,42.3506],[-83.2172,42.1366],[-83.0756,42.365],[-83.0756,42.365],[-83.0756,42.365],[-83.2268,42.1628],[-83.0756,42.365],[-83.0573,42.3506],[-83.0756,42.365],[-83.0767,42.3754],[-83.0756,42.365],[-83.0583,42.3522],[-83.0607,42.4012],[-83.0816,42.3674],[-83.0756,42.365],[-83.244,42.3023],[-83.0816,42.3674],[-83.0255,42.3371],[-83.0583,42.3522],[-83.1819,42.42],[-83.0756,42.365],[-83.0767,42.3754],[-83.0605,42.3482],[-83.0536,42.3541]],"roster":[[-83.7959,42.5437],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.7942,42.5438],[-83.2753,42.6157],[-83.2753,42.6157],[-83.2753,42.6157],[-83.2753,42.6157],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7435,42.2408],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7434,42.2436],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7435,42.2408],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7268,42.2811],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7435,42.2408],[-83.7268,42.2811],[-83.7389,42.2343],[-83.7435,42.2408],[-83.7279,42.2814],[-83.7268,42.2811],[-83.7268,42.2811],[-83.7389,42.2343],[-83.7435,42.2408],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7279,42.2814],[-83.7434,42.2436],[-83.7389,42.2343],[-84.0207,42.3109],[-83.7279,42.2814],[-83.7435,42.2408],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7268,42.2811],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7279,42.2814],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7389,42.2343],[-83.7268,42.2811],[-83.7389,42.2343],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.5282,42.3064],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.4876,42.3143],[-83.5282,42.3064],[-83.5282,42.3064],[-83.4876,42.3143]],"c":[-83.736,42.2574],"hw":0.8125,"hh":0.6014}};
-  const N7 = {"network":{"id":7,"name":"Test MI Comm","state":"mi","counties":["washtenaw","wayne"],"specialties":["cardiology","family_medicine"],"lob":["commercial"],"radius_mode":"global","radius":15.0},"one":{"cells":[{"county":"washtenaw","spec":"cardiology","r":15.0,"r_dataset":30.0,"rho":22.7,"reach":37.7,"members":1469,"reach_providers":105,"covering":101,"covered_members":1465,"frac":0.9973,"in_county_providers":138,"entities_covering":1},{"county":"washtenaw","spec":"family_medicine","r":15.0,"r_dataset":15.0,"rho":22.7,"reach":37.7,"members":1469,"reach_providers":54,"covering":51,"covered_members":1465,"frac":0.9973,"in_county_providers":282,"entities_covering":1},{"county":"wayne","spec":"cardiology","r":15.0,"r_dataset":45.0,"rho":21.6,"reach":36.6,"members":8762,"reach_providers":104,"covering":104,"covered_members":4431,"frac":0.5057,"in_county_providers":371,"entities_covering":1},{"county":"wayne","spec":"family_medicine","r":15.0,"r_dataset":30.0,"rho":21.6,"reach":36.6,"members":8762,"reach_providers":53,"covering":52,"covered_members":2804,"frac":0.32,"in_county_providers":964,"entities_covering":1}],"adequacy":70.51,"access_mi":9.57},"universe":{"cells":[{"county":"washtenaw","spec":"cardiology","r":15.0,"r_dataset":30.0,"rho":22.7,"reach":37.7,"members":1469,"reach_providers":605,"covering":358,"covered_members":1465,"frac":0.9973,"in_county_providers":138,"entities_covering":127},{"county":"washtenaw","spec":"family_medicine","r":15.0,"r_dataset":15.0,"rho":22.7,"reach":37.7,"members":1469,"reach_providers":1423,"covering":878,"covered_members":1469,"frac":1.0,"in_county_providers":282,"entities_covering":363},{"county":"wayne","spec":"cardiology","r":15.0,"r_dataset":45.0,"rho":21.6,"reach":36.6,"members":8762,"reach_providers":718,"covering":709,"covered_members":8762,"frac":1.0,"in_county_providers":371,"entities_covering":235},{"county":"wayne","spec":"family_medicine","r":15.0,"r_dataset":30.0,"rho":21.6,"reach":36.6,"members":8762,"reach_providers":1630,"covering":1551,"covered_members":8762,"frac":1.0,"in_county_providers":964,"entities_covering":625}],"adequacy":99.93,"access_mi":1.79,"entities":817,"provider_rows":3165}};
+  const N7 = {"network":{"id":7,"name":"Test MI Comm","state":"mi","counties":["washtenaw","wayne"],"specialties":["cardiology","family_medicine"],"lob":["commercial"],"radius_mode":"global","radius":15.0},"one":{"cells":[{"county":"washtenaw","spec":"cardiology","r":15.0,"r_dataset":30.0,"rho":22.7,"reach":37.7,"members":1469,"reach_providers":105,"covering":101,"covered_members":1465,"frac":0.9973,"in_county_providers":138,"entities_covering":1},{"county":"washtenaw","spec":"family_medicine","r":15.0,"r_dataset":15.0,"rho":22.7,"reach":37.7,"members":1469,"reach_providers":54,"covering":51,"covered_members":1465,"frac":0.9973,"in_county_providers":282,"entities_covering":1},{"county":"wayne","spec":"cardiology","r":15.0,"r_dataset":45.0,"rho":21.6,"reach":36.6,"members":8762,"reach_providers":104,"covering":104,"covered_members":4431,"frac":0.5057,"in_county_providers":371,"entities_covering":1},{"county":"wayne","spec":"family_medicine","r":15.0,"r_dataset":30.0,"rho":21.6,"reach":36.6,"members":8762,"reach_providers":53,"covering":52,"covered_members":2804,"frac":0.32,"in_county_providers":964,"entities_covering":1}],"adequacy":70.51,"access_mi":9.57},"universe":{"cells":[{"county":"washtenaw","spec":"cardiology","r":15.0,"r_dataset":30.0,"rho":22.7,"reach":37.7,"members":1469,"reach_providers":605,"covering":358,"covered_members":1465,"frac":0.9973,"in_county_providers":138,"entities_covering":127},{"county":"washtenaw","spec":"family_medicine","r":15.0,"r_dataset":15.0,"rho":22.7,"reach":37.7,"members":1469,"reach_providers":1423,"covering":878,"covered_members":1469,"frac":1.0,"in_county_providers":282,"entities_covering":363},{"county":"wayne","spec":"cardiology","r":15.0,"r_dataset":45.0,"rho":21.6,"reach":36.6,"members":8762,"reach_providers":718,"covering":709,"covered_members":8762,"frac":1.0,"in_county_providers":371,"entities_covering":235},{"county":"wayne","spec":"family_medicine","r":15.0,"r_dataset":30.0,"rho":21.6,"reach":36.6,"members":8762,"reach_providers":1630,"covering":1551,"covered_members":8762,"frac":1.0,"in_county_providers":964,"entities_covering":625}],"adequacy":99.93,"access_mi":1.79,"entities":817,"provider_rows":3165},"stored":{"adequacy":67.35,"access":88.8,"weighted":73.78,"scored_at":"2026-12-02 01:56:21","hash":"3895a2d047f5","entities":1,"provider_rows":1755,"radius_text":"15 mi \u2014 every cell","weights":{"adequacy":0.7,"distance":0.3,"columns":{}}},"members_net":[{"id":2092,"name":"REGENTS OF THE UNIVERSITY OF MICHIGAN (Organization-1003878539)","rows":139,"specs":2}],"rows_by_spec":[{"specialty":"internal_medicine","rows":376},{"specialty":"pediatrics","rows":251},{"specialty":"neurology","rows":100},{"specialty":"cardiology","rows":89},{"specialty":"obstetrics_gynecology","rows":70},{"specialty":"family_medicine","rows":50},{"specialty":"orthopedics","rows":28},{"specialty":"psychiatry","rows":5}]};
 
 function renderDocScoring() {
   // =============================================================== STEP 0 · the journey
@@ -727,7 +1131,7 @@ function renderDocScoring() {
     ['network', 'Test MI Comm', '2 counties · 2 specialties · r 15'],
     ['cells', '4 cells', 'county × specialty'],
     ['people', '20,462 visits', '10,231 members × 2 specialties'],
-    ['reach', '3,165 provider rows', '718 reach one Wayne cell'],
+    ['reach', '3,165 providers', '718 reach one Wayne cell'],
     ['score', '70.5 → 99.9', 'same cells, different roster'],
     ['hardware', '48.2M → 23.6M', 'pair tests, no trig'],
   ];
@@ -747,25 +1151,29 @@ function renderDocScoring() {
   // =============================================================== STEP 1 · network → cells
   const net = N7.network;
   let S1 = svgText(40, 40, 'THE NETWORK DEFINES THE CELLS — AND THE RADIUS', 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.08em');
-  S1 += svgCard(40, 62, 300, 262);
-  S1 += svgText(56, 86, 'network 7 · ' + net.name, 'font-size:12.5px;font-weight:700;fill:#0b5d54');
+  S1 += svgCard(40, 62, 300, 292);
+  S1 += svgText(56, 86, net.name, 'font-size:13px;font-weight:700;fill:#0b5d54');
+  const sc = N7.stored, mem = N7.members_net, shortName = n => n.split(' (')[0];
+  const specRows = N7.rows_by_spec.filter(r => net.specialties.includes(r.specialty))
+    .map(r => r.specialty + ' ' + r.rows).join(' · ');
+  const w = sc.weights;
   const defRows = [
-    ['state', net.state, 'k'], ['counties', 'washtenaw, wayne', 'k'],
-    ['specialties', 'cardiology, family medicine', 'k'], ['LOB', 'commercial', 'k'],
-    ['network radius', '15 mi, for every cell here', 'hot'],
-    ['', 'set on the network row (radius_mode=global) — this is what scoring uses', 'g'],
-    ['build radius', '45 / 30 / 30 / 15, one per cell', 'amb'],
-    ['', 'cells.radius_mi, produced by the data-layer build from the urban/rural table', 'g'],
-    ['weights', '0.7 adequacy · 0.3 access', 'k'],
-    ['universe', '817 entities', 'k'],
-    ['', 'every entity that COULD be contracted for this network — the search space', 'g'],
-    ['their provider rows', '3,165', 'k'],
-    ['', 'NPD provider records belonging to those entities (≈ 3.9 rows per entity)', 'g'],
-    ['roster', 'the entities actually contracted', 'k'],
-    ['', 'a subset of the universe — step 4 scores two different rosters', 'g'],
+    ['state', net.state, 'k'], ['counties', net.counties.join(', '), 'k'],
+    ['specialties', net.specialties.join(', '), 'k'], ['LOB', net.lob.join(', '), 'k'],
+    ['network radius', net.radius + ' mi — every cell', 'hot'],
+    ['', 'one radius, set on the network row; it replaces the per-cell build radii.', 'g'],
+    ['', 'exactly one radius rule is ever in force — never both', 'g'],
+    ['in this network', mem.length + ' contracted entity', 'hot'],
+    ['', mem.map(m => shortName(m.name)).join(', '), 'g'],
+    ['providers within scope', mem.reduce((a, m) => a + m.rows, 0).toLocaleString(), 'k'],
+    ['', "inside the geography + specialties: " + specRows, 'g'],
+    ['stored score', sc.adequacy + ' adequacy · ' + sc.access + ' access', 'k'],
+    ['', 'weighted ' + sc.weighted + ' at ' + w.adequacy + ' / ' + w.distance +
+     ' · rescored on membership change', 'g'],
+    ['', 'scored ' + sc.scored_at.slice(0, 16) + ' · hash ' + sc.hash, 'g'],
   ];
   defRows.forEach(([k, v, kind], i) => {
-    const y = 108 + i * 16;
+    const y = 106 + i * 16;
     if (kind === 'g') { S1 += svgText(64, y, v, 'font-size:8.5px;fill:#8fa3a0'); return; }
     S1 += svgText(56, y, k, 'font-size:9.5px;fill:#8fa3a0');
     S1 += svgText(164, y, v, kind === 'hot' ? 'font-size:9.5px;font-weight:700;fill:#b45309'
@@ -785,20 +1193,22 @@ function renderDocScoring() {
   const tW = tile('wayne', 372, 62, 218), tA = tile('washtenaw', 610, 62, 218);
   S1 += tW.svg + tA.svg;
   S1 += svgText(372, 62 + tW.h + 18, 'each county is scored once per specialty — members are shared, cells are not', 'font-size:9.5px;fill:#5c6b6a');
-  const chips = [['wayne', 'cardiology', '8,762', '45'], ['wayne', 'family medicine', '8,762', '30'],
-                 ['washtenaw', 'cardiology', '1,469', '30'], ['washtenaw', 'family medicine', '1,469', '15']];
-  S1 += svgText(40, 344, 'the four cells this network will score', 'font-size:10.5px;font-weight:700;fill:#0b5d54');
-  chips.forEach(([cty, spec, mem, dsr], i) => {
+  S1 += svgText(40, 368, 'the universe — 817 entities / 3,165 providers that COULD be contracted — is the search space,', 'font-size:9.5px;fill:#5c6b6a');
+  S1 += svgText(40, 382, 'not this network. steps 2 to 4 sweep it; the score above belongs to the contracted entities only.', 'font-size:9.5px;fill:#5c6b6a');
+  const chips = [['wayne', 'cardiology', '8,762'], ['wayne', 'family medicine', '8,762'],
+                 ['washtenaw', 'cardiology', '1,469'], ['washtenaw', 'family medicine', '1,469']];
+  S1 += svgText(40, 404, 'the four cells this network will score', 'font-size:10.5px;font-weight:700;fill:#0b5d54');
+  chips.forEach(([cty, spec, nmem], i) => {
     const x = 40 + i * 224;
-    S1 += svgCard(x, 356, 214, 76, '#c3d2ce');
-    S1 += `<rect x="${x}" y="356" width="214" height="4" rx="2" fill="#0e7a6f"/>`;
-    S1 += svgText(x + 12, 380, `${cty} × ${spec}`, 'font-size:10.5px;font-weight:700;fill:#0b5d54');
-    S1 += svgText(x + 12, 398, mem + ' members', 'font-size:9.5px;fill:#31423f');
-    S1 += svgText(x + 12, 416, 'network radius 15 · build radius ' + dsr, 'font-size:9px;fill:#8a5a2b');
-    if (i < 3) S1 += svgArrow(x + 216, 394, x + 222, 394);
+    S1 += svgCard(x, 416, 214, 76, '#c3d2ce');
+    S1 += `<rect x="${x}" y="416" width="214" height="4" rx="2" fill="#0e7a6f"/>`;
+    S1 += svgText(x + 12, 440, `${cty} × ${spec}`, 'font-size:10.5px;font-weight:700;fill:#0b5d54');
+    S1 += svgText(x + 12, 458, nmem + ' members', 'font-size:9.5px;fill:#31423f');
+    S1 += svgText(x + 12, 476, 'scored at the network radius: 15 mi', 'font-size:9px;fill:#8a5a2b');
+    if (i < 3) S1 += svgArrow(x + 216, 454, x + 222, 454);
   });
-  S1 += svgText(40, 454, '2 counties × 2 specialties = 4 cells · 20,462 member-visits. Network 8 is the same machinery at 736 cells and 41,059 visits — cell count is the cost driver.', T_BODY);
-  const f1 = `<svg viewBox="0 0 960 472" role="img" aria-label="network to cells">${SVG_DEFS}${S1}</svg>`;
+  S1 += svgText(40, 534, '2 counties × 2 specialties = 4 cells · 20,462 member-visits. Network 8 is the same machinery at 736 cells and 41,059 visits — cell count is the cost driver.', T_BODY);
+  const f1 = `<svg viewBox="0 0 960 552" role="img" aria-label="network to cells">${SVG_DEFS}${S1}</svg>`;
 
   // =============================================================== STEP 2 · inside a cell
   const geoPanel = (g, x, y, w) => {
@@ -902,7 +1312,7 @@ function renderDocScoring() {
     S4 += svgText(210 + u.frac * bw + 6, y + 28, `${(u.frac * 100).toFixed(2)}%  ·  ${u.covered_members.toLocaleString()}/${u.members.toLocaleString()}`, 'font-size:9.5px;font-weight:700;fill:#0b5d54');
     S4 += `<line x1="${210 + bw}" y1="${y - 6}" x2="${210 + bw}" y2="${y + 34}" stroke="#eef2f1" stroke-width="1"/>`;
   });
-  S4 += svgText(210, y4 + 4 * 56 + 6, 'amber = roster of one entity (Regents of Michigan, 189 provider rows in these counties)', 'font-size:9.5px;fill:#8a5a2b');
+  S4 += svgText(210, y4 + 4 * 56 + 6, 'amber = roster of one entity (Regents of Michigan: 139 providers within scope)', 'font-size:9.5px;fill:#8a5a2b');
   S4 += svgText(210, y4 + 4 * 56 + 22, 'teal  = roster of all 817 universe entities — the ceiling the search climbs toward', 'font-size:9.5px;fill:#0b5d54');
   const rx = 690, ry = 96;
   const stat = (y, label, v1, v2, note) => {
@@ -913,7 +1323,7 @@ function renderDocScoring() {
     return o;
   };
   S4 += svgCard(rx - 18, ry - 24, 268, 344, '#c3d2ce');
-  S4 += svgText(rx, ry - 4, 'network 7, scored', 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.06em');
+  S4 += svgText(rx, ry - 4, net.name + ', scored', 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.06em');
   S4 += stat(ry + 24, 'adequacy', '70.51', '99.93', '100 × mean of the four shares above');
   S4 += stat(ry + 100, 'raw access', '9.57 mi', '1.79 mi', 'mean distance to the nearest contracted provider');
   S4 += `<text x="${rx}" y="${ry + 190}" style="font-size:10.5px;font-weight:700;fill:#0b5d54">access, graded 0–100</text>`;
@@ -933,7 +1343,7 @@ function renderDocScoring() {
   // =============================================================== STEP 5 · cost
   const LMIN = Math.log10(1e5), LMAX = Math.log10(1e13), BW5 = 520, x5 = 232;
   const lb5 = v => Math.max(4, ((Math.log10(v) - LMIN) / (LMAX - LMIN)) * BW5);
-  const scopes = [['network 7 · 4 cells', 48210000, 23552308, '2.05×'],
+  const scopes = [[net.name + ' · 4 cells', 48210000, 23552308, '2.05×'],
                   ['SE-Michigan · 24 cells', 296808270, 207354444, '1.43×'],
                   ['Michigan · 664 cells', 1965123500, 417796491, '4.70×'],
                   ['national · 25,136 cells', 2381769251160, 24387738430, '97.7×']];
@@ -954,9 +1364,9 @@ function renderDocScoring() {
     S5 += `<text x="936" y="${y + 24}" text-anchor="end" style="font-size:13px;font-weight:700;fill:#0b5d54">${ratio}</text>`;
   });
   S5 += svgText(x5, y5 + 196, 'amber = today (haversine, trig per pair, distances stored) · teal = planned (squared chord, nothing stored)', T_SUB);
-  S5 += svgText(40, y5 + 222, 'network 7 today: 12.31M member×provider scans plus 35.90M haversines spent only on max_distance —', T_BODY);
+  S5 += svgText(40, y5 + 222, net.name + ' today: 12.31M member×provider scans plus 35.90M haversines spent only on max_distance —', T_BODY);
   S5 += svgText(40, y5 + 240, 'the access clamp deletes that second number outright, before any cleverness is applied.', T_BODY);
-  const hot = [['network 7', 0.13e6], ['SE-Michigan', 1.64e6], ['Michigan', 4.73e6], ['national', 187e6]];
+  const hot = [[net.name, 0.13e6], ['SE-Michigan', 1.64e6], ['Michigan', 4.73e6], ['national', 187e6]];
   const y6 = y5 + 276;
   S5 += svgText(40, y6 - 12, 'hot state after the build, planned layout (bytes)', 'font-size:10.5px;font-weight:700;fill:#0b5d54');
   const bar6 = (y, name, v, col) => {
@@ -966,7 +1376,7 @@ function renderDocScoring() {
     return o;
   };
   hot.forEach(([n, v], i) => S5 += bar6(y6 + i * 26, n, v, i === 0 ? '#3ba396' : '#0e7a6f'));
-  S5 += svgText(x5, y6 + 118, 'network 7’s whole working set is 0.13 MB — it lives in one core’s L2.', 'font-size:11.5px;font-weight:700;fill:#0b5d54');
+  S5 += svgText(x5, y6 + 118, net.name + '’s whole working set is 0.13 MB — it lives in one core’s L2.', 'font-size:11.5px;font-weight:700;fill:#0b5d54');
   S5 += svgText(x5, y6 + 136, 'Michigan needs the shared L3. Today’s Michigan is 4.50 GB and lives in RAM.', 'font-size:11.5px;font-weight:700;fill:#0b5d54');
   const f5 = `<svg viewBox="0 0 960 ${y6 + 152}" role="img" aria-label="cost">${SVG_DEFS}${S5}</svg>`;
 
@@ -975,7 +1385,7 @@ function renderDocScoring() {
   const lm = Math.log10(1e4), lx = Math.log10(1e10), LW6 = 230, ebx = 190;
   const lbw = v => ((Math.log10(v) - lm) / (lx - lm)) * LW6;
   const rows6 = [['L1d  32 KB / core', 32768, '#cfe6e2'], ['L2  256 KB / core', 262144, '#8cc7bf'],
-                 ['L3  9 MB shared', 9437184, '#5fb3a8'], ['network 7 hot state', 0.13e6, '#0e7a6f'],
+                 ['L3  9 MB shared', 9437184, '#5fb3a8'], [net.name + ' hot state', 0.13e6, '#0e7a6f'],
                  ['planned: Michigan hot state', 4.73e6, '#0e7a6f'], ['today: Michigan tables', 4.50e9, '#b45309']];
   S6 += svgText(40, 96, 'the hierarchy, to scale (log bytes)', 'font-size:10.5px;font-weight:700;fill:#0b5d54');
   [[9437184, 'L3 ceiling', '#0e7a6f'], [262144, 'L2', '#5c6b6a']].forEach(([v, lab, col]) => {
@@ -992,7 +1402,7 @@ function renderDocScoring() {
     S6 += near ? `<text x="${(ebx + lbw(v) - 8).toFixed(1)}" y="${y + 10}" text-anchor="end" style="font-size:9px;font-weight:700;fill:#ffffff">${txt}</text>`
                : svgText(ebx + lbw(v) + 6, y + 11, txt, `font-size:9px;font-weight:700;fill:${col === '#b45309' ? '#8a5a2b' : '#0b5d54'}`);
   });
-  S6 += svgText(40, 300, 'network 7 fits in one core’s L2;', 'font-size:10px;font-weight:700;fill:#0b5d54');
+  S6 += svgText(40, 300, net.name + ' fits in one core’s L2;', 'font-size:10px;font-weight:700;fill:#0b5d54');
   S6 += svgText(40, 315, 'Michigan fits in the shared L3;', 'font-size:10px;font-weight:700;fill:#0b5d54');
   S6 += svgText(40, 330, 'today’s Michigan is 477× past L3 and re-reads RAM per candidate', 'font-size:10px;font-weight:700;fill:#8a5a2b');
   const sx = 480, sy = 118;
@@ -1024,7 +1434,7 @@ function renderDocScoring() {
    'reduce only the winner', '664 cells, one cache line per counter'].forEach((s, i) => S6 += svgText(680, ty + 14 + i * 16, s, 'font-size:9.5px;fill:#5c6b6a'));
   const f6 = `<svg viewBox="0 0 960 ${ty + 200}" role="img" aria-label="hardware">${SVG_DEFS}${S6}</svg>`;
 
-  const note = `<div class="doc-note">Every coordinate, count and score on this page was computed from <code>data/roster_real.db</code> on 2026-12-01: the map panels plot real member and provider positions, the four cells and their radii are network 7's own row, and the 70.51 / 99.93 adequacy pair is a numpy replay of the engine's formulas with two real rosters. The only figures that are still arithmetic are the thread multipliers in step 6 — those are S9 targets to be measured in <code>engine/bench/</code>.</div>`;
+  const note = `<div class="doc-note">Every coordinate, count and score on this page was computed from <code>data/roster_real.db</code> on 2026-12-01: the map panels plot real member and provider positions, the four cells and their radii are this network's own row, and the 70.51 / 99.93 adequacy pair is a numpy replay of the engine's formulas with two real rosters. The only figures that are still arithmetic are the thread multipliers in step 6 — those are S9 targets to be measured in <code>engine/bench/</code>.</div>`;
   return fig('The journey — one network, end to end', f0) + fig('Step 1 · The network being scored → its cells', f1)
        + fig('Step 2 · Inside a cell: members, providers, radius', f2) + fig('Step 3 · What "covered" means', f3)
        + fig('Step 4 · How the score is calculated', f4) + fig('Step 5 · What it costs, and what pruning buys', f5)
@@ -1210,29 +1620,61 @@ function rowMap() {
   return m;
 }
 
-function render() {
-  const cards = document.getElementById('cards');
-  cards.innerHTML = '';
-  const entries = [['Objective', pct(state.score), 'weighted score'],
-                   ['Adequacy', pct(state.access), 'members within threshold distance'],
-                   ['Access', pct(state.distance), 'travel-distance score'],
-                   ['Roster', state.roster ? state.roster.length : 0, `${state.aside ? state.aside.length : 0} set aside · ${state.providers || 0} providers`]];
-  for (const [n, v, l] of entries) {
-    const c = document.createElement('div');
-    c.className = 'card';
-    c.innerHTML = `<div class="n">${v}</div><div class="l">${n} — ${l}</div>`;
-    cards.appendChild(c);
+function paintStatus(log) {
+  const el = document.getElementById('app-status');
+  if (!el) return;
+  const parts = [];
+  for (const net of (state.networks || [])) {
+    if (net.score) parts.push(`${net.name} ${net.score.weighted} · scored ${net.score.scored_at}`);
   }
+  const line = log || parts[0] || `scope: ${(state.scope && state.scope.label) || 'none'}`;
+  el.innerHTML = `<span class="dot"></span><span>${esc(line)}</span>`;
+}
+
+function loadNetworkSummary() {
+  return fetch('/api/networks').then(r => r.json()).then(data => {
+    state.networks = data.networks || [];
+    paintStatus(state.log);
+  }).catch(() => {});
+}
+
+function paintScopeRail() {
+  const host = document.getElementById('scope-rail-lines');
+  if (!host) return;
+  const sel = state.selection || {};
+  const lines = [
+    ['geography', (state.scope && state.scope.label) || '—'],
+    ['counties', (sel.counties || []).length ? sel.counties.join(', ') : 'all in scope'],
+    ['specialties', (sel.specialties || []).length ? sel.specialties.join(', ') : 'all'],
+    ['cells · members', `${state.cells || 0} · ${(state.members || 0).toLocaleString()}`],
+  ];
+  host.innerHTML = lines.map(([k, v]) =>
+    `<div class="line"><span class="muted">${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+}
+
+function render() {
+  const strip = document.getElementById('opt-strip');
+  if (strip) {
+    const cells = [
+      [pct(state.score), 'weighted score — live scope'],
+      [pct(state.access), 'adequacy — members within threshold distance'],
+      [pct(state.distance), 'access — travel-distance score'],
+      [(state.roster || []).length, `entities on roster · ${(state.aside || []).length} set aside`],
+      [(state.providers || 0).toLocaleString(), `provider rows · ${(state.members || 0).toLocaleString()} members`],
+    ];
+    strip.innerHTML = cells.map(([v, k]) =>
+      `<div class="s"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`).join('');
+  }
+  paintScopeRail();
   renderObjectivePanel();
   renderPayerRoster();
   renderUniverse();
 
-  const log = document.getElementById('log');
-  if (state.log) log.textContent = state.log;
+  paintStatus(state.log);
   renderRoster();
   renderAside();
   renderPlan();
-  renderPool();
+  if (poolRendered) renderPool();
   fetchUniverse(false);
 }
 
@@ -1243,32 +1685,47 @@ function renderPayerRoster() {
   const count = document.getElementById('payer-count');
   if (count) count.textContent = `(${rows.length})`;
 
-  const rollupEl = document.getElementById('payer-rollup');
-  if (rollupEl) {
-    rollupEl.innerHTML = '';
-    const nets = rollup.networks || { networks: 0, counties: 0, members: 0, county_sample: [] };
-    const tc = c => c.charAt(0).toUpperCase() + c.slice(1);
-    const netLabel = nets.networks
-      ? `served by ${nets.networks} network${nets.networks > 1 ? 's' : ''}` +
-        ((nets.county_sample || []).length
-          ? ` — ${nets.county_sample.map(tc).join(' · ')}${nets.counties > nets.county_sample.length ? ' · …' : ''}`
-          : '')
-      : 'no networks defined yet';
-    const entries = [['Entities', rows.length, 'contracted'],
-                     ['Providers', rollup.providers || 0, 'contracted — all geographies'],
-                     ['Counties', nets.counties || 0, netLabel],
-                     ['Members', (nets.members || 0).toLocaleString(), 'distinct — served by networks']];
-    for (const [n, v, l] of entries) {
-      const c = document.createElement('div');
-      c.className = 'card';
-      c.innerHTML = `<div class="n">${v}</div><div class="l">${n} — ${esc(l)}</div>`;
-      rollupEl.appendChild(c);
+  const strip = document.getElementById('payer-strip');
+  if (strip) {
+    const nets = rollup.networks || { networks: 0, counties: 0, members: 0, states: [] };
+    const inNet = rows.filter(r => (r.networks_here || []).length).length;
+    const cells = [
+      [rows.length, 'entities contracted'],
+      [(rollup.providers || 0).toLocaleString(), 'providers contracted'],
+      [inNet, 'of them inside a network'],
+      [(nets.members || 0).toLocaleString(), 'members in network geographies'],
+      [`${(rollup.networks || {}).counties || 0} <small>${((rollup.networks || {}).states || []).join(', ')}</small>`,
+       'counties · states in scope'],
+    ];
+    strip.innerHTML = cells.map(([v, k]) =>
+      `<div class="s"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`).join('');
+  }
+
+  const rail = document.getElementById('roster-rail');
+  if (rail) {
+    const byNet = {};
+    for (const r of rows) {
+      for (const h of (r.networks_here || [])) {
+        const b = byNet[h.name] || { id: h.id, rows: 0, entities: 0 };
+        b.rows += h.rows; b.entities += 1;
+        byNet[h.name] = b;
+      }
     }
-    const lc = Object.entries(rollup.lob_counts || {});
-    const c = document.createElement('div');
-    c.className = 'card';
-    c.innerHTML = `<div class="n">${rows.length}</div><div class="l">Entities by LOB — ${lc.length ? lc.map(([k, v]) => `${esc(k)} ${v}`).join(' · ') : 'no LOB tags'}</div>`;
-    rollupEl.appendChild(c);
+    const names = Object.keys(byNet).sort();
+    const lines = names.map(nm => `<div class="line"><span class="muted">${esc(nm)}</span>` +
+      `<b>${byNet[nm].rows.toLocaleString()} <span class="muted">(${byNet[nm].entities})</span></b></div>`).join('');
+    rail.innerHTML = `<div class="panel"><h3>Providers within scope, by network</h3>` +
+      (lines || '<p class="hint">No contracted entity falls inside any network geography yet.</p>') +
+      `<p class="hint">Count is provider records inside that network's geography and specialties; the bracket is how many roster entities contribute. <button class="small ghost" id="rail-open-networks">Open Networks</button></p></div>` +
+      `<div class="panel"><h3>LOB mix</h3><div class="lines">` +
+      (Object.entries(rollup.lob_counts || {}).map(([k, v]) =>
+        `<div class="line"><span class="muted">${esc(k)}</span><b>${v}</b></div>`).join('') ||
+        '<p class="hint">no LOB tags</p>') + '</div></div>';
+    const openNet = document.getElementById('rail-open-networks');
+    if (openNet) openNet.addEventListener('click', () => {
+      const nav = document.querySelector('.nav-item[data-view="networks"]');
+      if (nav) nav.click();
+    });
   }
 
   const table = document.getElementById('payer-table');
@@ -1280,14 +1737,22 @@ function renderPayerRoster() {
   for (const r of rows) {
     const editing = lobEdit && lobEdit.entity === r.entity;
     const lobCell = editing ? lobEditorHtml(r) : lobBadgesHtml(r);
-    const inView = state.roster && state.roster.includes(r.entity);
+    const rosterLower = (state.roster || []).map(x => String(x).toLowerCase());
+    const inView = rosterLower.includes(String(r.entity).toLowerCase());
     const tr = document.createElement('tr');
+    const shortName = String(r.entity).split(' (Organization-')[0];
+    const netsHere = r.networks_here || [];
+    const netCell = netsHere.length
+      ? netsHere.map(h => `<span class="lob-badge" title="${esc(h.name)}: ${h.rows} providers within scope">${esc(h.name)}</span>`).join(' ')
+      : '<span class="muted">no network</span>';
+    const netCountTip = netsHere.map(h => `${h.name}: ${h.rows}`).join(' · ') || 'none';
     tr.innerHTML = `
-      <td><strong>${esc(r.entity)}</strong>${inView ? ' <span class="muted">· in live roster</span>' : ''}</td>
+      <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong>${inView ? ' <span class="muted">· in live roster</span>' : ''}</td>
       <td>${lobCell}</td>
-      <td>${r.providers_in_scope}<span class="muted"> of ${r.providers}</span></td>
-      <td title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length}</td>
-      <td title="${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}">${(r.counties || []).length}</td>
+      <td class="num" title="${esc(netCountTip)}">${(r.providers_in_networks || 0).toLocaleString()}<span class="muted"> of ${r.providers.toLocaleString()}</span></td>
+      <td><span class="cnt" title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length} sp</span></td>
+      <td><span class="cnt" title="${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}">${(r.counties || []).length} co</span></td>
+      <td>${netCell}</td>
       <td class="row-actions"><button class="small ghost rm-btn" data-e="${esc(r.entity)}" title="Un-contract from the payer roster">Remove</button></td>`;
     if (editing) wireLobEditor(tr, r);
     else {
@@ -1370,18 +1835,18 @@ function renderUniverse() {
   const count = document.getElementById('universe-count');
   if (count) count.textContent = `(${total.toLocaleString()} entities)`;
 
-  const rollupEl = document.getElementById('universe-rollup');
-  if (rollupEl) {
-    rollupEl.innerHTML = '';
-    const entries = [['Entities', (rollup.entities || 0).toLocaleString(), 'nationwide — all geographies'],
-                     ['Providers', (rollup.providers || 0).toLocaleString(), 'nationwide — all geographies'],
-                     ['Specialties', (rollup.specialties || []).length, (rollup.specialties || []).join(' · ')]];
-    for (const [n, v, l] of entries) {
-      const c = document.createElement('div');
-      c.className = 'card';
-      c.innerHTML = `<div class="n">${v}</div><div class="l">${n} — ${esc(l)}</div>`;
-      rollupEl.appendChild(c);
-    }
+  const strip = document.getElementById('universe-strip');
+  if (strip) {
+    const off = state.universe_offset || 0;
+    const cells = [
+      [(rollup.entities || 0).toLocaleString(), 'entities available nationwide'],
+      [(rollup.providers || 0).toLocaleString(), 'provider records nationwide'],
+      [`<span class="cnt" title="${esc((rollup.specialties || []).join(' · '))}">${(rollup.specialties || []).length}</span>`, 'specialties in the data'],
+      [total ? `${(off + 1).toLocaleString()}–${(off + rows.length).toLocaleString()}` : '—',
+       `of ${total.toLocaleString()} · ${state.universe_in_scope ? 'inside the scored geography' : 'any geography'}`],
+    ];
+    strip.innerHTML = cells.map(([v, k]) =>
+      `<div class="s"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`).join('');
   }
 
   // filter selects, rebuilt only when the option set changes (scope/selection changed)
@@ -1421,11 +1886,19 @@ function renderUniverse() {
     const action = r.in_roster
       ? `<button class="small ghost rm-btn" data-e="${esc(r.entity)}" title="Un-contract from the payer roster">Remove</button>`
       : `<button class="small add-btn" data-e="${esc(r.entity)}" title="Add to payer roster">Add</button>`;
+    const shortName = String(r.entity).split(' (Organization-')[0];
+    const coList = (r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1));
+    const more = (r.county_total || 0) > coList.length ? ` (+${r.county_total - coList.length} more)` : '';
+    const d = r.delta;
+    const deltaHtml = (d == null) ? '<span class="muted">—</span>'
+      : (d > 0 ? `<span class="delta pos">+${d.toFixed(1)}</span>` : '<span class="delta zero">0.0</span>');
     tr.innerHTML = `
-      <td><strong>${esc(r.entity)}</strong></td>
-      <td>${r.providers}</td>
-      <td>${esc((r.specialties || []).join(' · '))}</td>
-      <td>${esc((r.counties || []).map(c => c.charAt(0).toUpperCase() + c.slice(1)).join(' · '))}${(r.county_total || 0) > (r.counties || []).length ? ` <span class="muted">+${r.county_total - (r.counties || []).length} more</span>` : ''}</td>
+      <td class="nm" title="${esc(r.entity)}"><strong>${esc(shortName)}</strong>${r.out_of_scope ? ' <span class="muted">· outside scored geography</span>' : ''}</td>
+      <td class="num">${r.providers.toLocaleString()}</td>
+      <td class="num">${deltaHtml}</td>
+      <td><span class="cnt" title="${esc((r.specialties || []).join(' · '))}">${(r.specialties || []).length} sp</span></td>
+      <td><span class="cnt" title="${esc(coList.join(' · '))}${more}">${(r.county_total || coList.length)} co</span></td>
+      <td><span class="cnt" title="${esc((r.states || []).join(' · '))}">${(r.states || []).length} st</span></td>
       <td class="row-actions">${action}</td>`;
     const btn = tr.querySelector('.add-btn');
     if (btn) btn.addEventListener('click', async () => {
@@ -1465,6 +1938,8 @@ function fetchUniverse(resetOffset) {
   if (state.universe_county) p.set('county', state.universe_county);
   p.set('offset', String(state.universe_offset || 0));
   p.set('limit', String(state.universe_limit || 50));
+  p.set('sort', state.universe_sort || 'providers');
+  if (state.universe_in_scope) p.set('in_scope', '1');
   return fetch('/api/universe?' + p.toString()).then(r => r.json()).then(data => {
     state.universe_rows = data.rows || [];
     state.universe_total = data.total || 0;
@@ -1602,7 +2077,10 @@ function renderPlan() {
 }
 
 
+let poolRendered = false;
+
 function renderPool() {
+  poolRendered = true;
   const tbody = document.getElementById('pool-rows');
   const count = document.getElementById('pool-count');
   const roster = state.roster || [];
@@ -1656,6 +2134,8 @@ function applyState(data) {
   state.roster = data.roster;
   state.aside = data.aside;
   state.providers = data.providers;
+  state.members = data.members;
+  state.cells = data.cells;
   state.rows = data.rows;
   state.payer_roster = data.payer_roster || [];
   state.payer_rollup = data.payer_rollup || null;
@@ -1685,7 +2165,6 @@ function othersSum(key) {
 
 function renderObjectivePanel() {
   const host = document.getElementById('objective-rows');
-  const total = document.getElementById('objective-total');
   const columns = Object.keys(state.weights || {});
   const maxFor = key => Math.max(0, Math.min(0.95, 0.95 - othersSum(key)));
 
@@ -1694,21 +2173,26 @@ function renderObjectivePanel() {
   const d = state.distance_weight || 0;
   const dOn = d > 0;
   html += `<div class="obj-row ${dOn ? '' : 'off'}" data-key="distance">
-    <span class="obj-label"><input type="checkbox" id="obj-dist-toggle" ${dOn ? 'checked' : ''}> Access (travel distance)</span>
+    <span class="obj-label" title="Nearest-provider travel distance — graded, not a pass/fail radius test"><input type="checkbox" id="obj-dist-toggle" ${dOn ? 'checked' : ''}> Access</span>
     <input type="range" id="obj-dist-slider" min="0" max="${maxFor('distance').toFixed(2)}" step="0.05" value="${d}">
     <span class="obj-val" id="obj-dist-val">${Math.round(d * 100)}%</span>
   </div>`;
-  for (const col of columns) {
-    const w = state.weights[col] || 0;
-    const on = w > 0;
+  const active = columns.filter(c => (state.weights[c] || 0) > 0);
+  const inactive = columns.filter(c => (state.weights[c] || 0) <= 0);
+  for (const col of active) {
+    const w = state.weights[col];
     const label = col.charAt(0).toUpperCase() + col.slice(1);
-    html += `<div class="obj-row ${on ? '' : 'off'}" data-key="${esc(col)}">
-      <span class="obj-label"><input type="checkbox" id="obj-col-${esc(col)}-toggle" ${on ? 'checked' : ''}> ${esc(label)}</span>
+    html += `<div class="obj-row" data-key="${esc(col)}">
+      <span class="obj-label"><input type="checkbox" id="obj-col-${esc(col)}-toggle" checked> ${esc(label)}</span>
       <input type="range" id="obj-col-${esc(col)}-slider" min="0" max="${maxFor(col).toFixed(2)}" step="0.05" value="${w}">
       <span class="obj-val" id="obj-col-${esc(col)}-val">${Math.round(w * 100)}%</span>
     </div>`;
   }
-  html += `<div class="obj-row readonly" data-key="access">
+  if (inactive.length) {
+    html += `<div class="obj-off-line">not weighted: ` + inactive.map(c =>
+      `<button class="small ghost" data-enable="${esc(c)}" title="Add this to the objective at 10%">${esc(c)}</button>`).join('') + `</div>`;
+  }
+  html += `<div class="obj-row readonly" data-key="adequacy-remainder">
     <span class="obj-label">Adequacy <span class="muted">— remainder</span></span>
     <span class="obj-val" id="obj-access-val">${Math.round(objRemainder() * 100)}%</span>
   </div>`;
@@ -1722,7 +2206,10 @@ function renderObjectivePanel() {
   });
   distSlider.addEventListener('change', () => { applyObjective('distance', parseFloat(distSlider.value) || 0); });
 
-  for (const col of columns) {
+  host.querySelectorAll('button[data-enable]').forEach(b =>
+    b.addEventListener('click', () => applyObjective(b.dataset.enable, 0.1)));
+
+  for (const col of active) {
     const toggle = document.getElementById(`obj-col-${col}-toggle`);
     const slider = document.getElementById(`obj-col-${col}-slider`);
     toggle.addEventListener('change', () => {
@@ -1732,7 +2219,6 @@ function renderObjectivePanel() {
     slider.addEventListener('change', () => applyObjective(col, parseFloat(slider.value) || 0));
   }
 
-  total.innerHTML = `non-adequacy weights <b>${Math.round(objTotal() * 100)}%</b> · adequacy remainder <b>${Math.round(objRemainder() * 100)}%</b> · instant re-score · re-optimize stays explicit above`;
 }
 
 async function applyObjective(key, newVal) {
@@ -1838,6 +2324,8 @@ document.getElementById('uni-apply').addEventListener('click', () => {
   state.universe_q = (document.getElementById('uni-q').value || '').trim();
   state.universe_state = document.getElementById('uni-state').value;
   state.universe_specialty = document.getElementById('uni-specialty').value;
+  state.universe_sort = document.getElementById('uni-sort').value;
+  state.universe_in_scope = document.getElementById('uni-inscope').checked;
   state.universe_county = document.getElementById('uni-county').value;
   fetchUniverse(true);
 });
@@ -1848,7 +2336,36 @@ document.getElementById('uni-state').addEventListener('change', () => {
   const coIn = document.getElementById('uni-county'); if (coIn) coIn.value = '';
   renderUniverse();
 });
+let uniDebounce = null;
+(function wireOptTabs() {
+  const tabs = document.getElementById('opt-tabs');
+  if (!tabs) return;
+  tabs.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+    tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    for (const id of ['plan', 'roster', 'aside', 'pool']) {
+      const pane = document.getElementById('tab-' + id);
+      if (pane) pane.style.display = (id === btn.dataset.tab) ? '' : 'none';
+    }
+    if (btn.dataset.tab === 'pool' && !poolRendered) renderPool();
+  }));
+})();
+
+document.getElementById('uni-q').addEventListener('input', () => {
+  clearTimeout(uniDebounce);
+  uniDebounce = setTimeout(() => {
+    state.universe_q = (document.getElementById('uni-q').value || '').trim();
+    fetchUniverse(true);
+  }, 350);
+});
 document.getElementById('uni-q').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('uni-apply').click(); });
+document.getElementById('uni-sort').addEventListener('change', () => {
+  state.universe_sort = document.getElementById('uni-sort').value;
+  fetchUniverse(true);
+});
+document.getElementById('uni-inscope').addEventListener('change', () => {
+  state.universe_in_scope = document.getElementById('uni-inscope').checked;
+  fetchUniverse(true);
+});
 document.getElementById('uni-county').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('uni-apply').click(); });
 document.getElementById('uni-reset').addEventListener('click', () => {
   state.universe_q = ''; state.universe_state = ''; state.universe_specialty = ''; state.universe_county = '';
@@ -1890,60 +2407,72 @@ function renderNetworks() {
   const nets = state.networks || [];
   if (empty) empty.style.display = nets.length ? 'none' : 'block';
   if (summary) {
-    if (nets.length) {
-      const wTotal = nets.reduce((s, n) => s + (Number(n.suite_weight) || 0), 0);
-      summary.innerHTML = `<table class="payer-table" style="font-size:12px">
-        <thead><tr><th>Network</th><th>Geography</th><th>Objective</th>
-        <th title="How much each network counts in the objective across all your networks (collective optimizer, Phase 3). Any positive number: ×2 counts twice as much as ×1.">Network weight</th>
-        <th title="This network's normalized share of the all-networks objective once weights are divided by their total — the same 0-100% format as the objective weights">Share of objective</th></tr></thead>
-        <tbody>${nets.map(n => {
-          const sts = (n.states && n.states.length) ? n.states : [n.state];
-          const w = n.weights || {};
-          const adeq = w.adequacy != null ? Number(w.adequacy)
-            : (w.distance != null ? +(1 - Number(w.distance)).toFixed(2) : null);
-          const share = wTotal > 0 ? Math.round(((Number(n.suite_weight) || 0) / wTotal) * 100) + '%' : '—';
-          return `<tr><td><strong>${esc(n.name)}</strong></td><td>${esc(sts.join(', '))}</td>` +
-            `<td>adequacy ${adeq != null ? adeq : '—'} · access ${w.distance != null ? w.distance : '—'}</td>` +
-            `<td><strong>×${n.suite_weight}</strong></td><td><strong>${share}</strong></td></tr>`;
-        }).join('')}</tbody></table>
-        <div class="muted" style="font-size:11px;margin-top:4px">network weight = relative multiplier you set (×2 counts twice as much as ×1); share of objective = that weight normalized over the whole suite — they say the same thing; adding a network rebalances shares, never your ×N inputs</div>`;
-    } else summary.innerHTML = '';
+    if (!nets.length) { summary.innerHTML = ''; }
+    else {
+      const states = [...new Set(nets.flatMap(x => (x.states && x.states.length) ? x.states : [x.state]))].sort();
+      const scored = nets.filter(x => x.score).length;
+      const obj = nets.map(x => {
+        const w = x.weights || {};
+        return `${w.adequacy != null ? w.adequacy : '—'}/${w.access != null ? w.access : '—'}`;
+      });
+      const uniform = new Set(obj).size === 1 ? obj[0] : 'varies';
+      const reach = nets.reduce((t, x) => t + Number((x.overlap || {}).providers_here || 0), 0);
+      const cells = [
+        [nets.length, 'networks defined'],
+        [scored, `scored · ${nets.length - scored} waiting for entities`],
+        [`<span class="cnt" title="${esc(states.join(' · '))}">${states.length}</span>`, 'states in the suite'],
+        [uniform.replace('/', ' / '), 'objective · adequacy / access'],
+        [reach.toLocaleString(), 'roster providers within their geographies'],
+      ];
+      summary.innerHTML = `<div class="strip">` + cells.map(([v, k]) =>
+        `<div class="s"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`).join('') +
+        `</div><p class="hint">Each card below is the whole definition — geography, specialties, LOBs, the radius rule in force, the objective, and the score stored for it.</p>`;
+    }
   }
+  paintStatus(state.log);
   for (const n of nets) {
     const card = document.createElement('div');
     card.className = 'net-card';
-    const lobHtml = (n.lobs && n.lobs.length ? n.lobs : ['all LOBs'])
-      .map(l => `<span class="lob-badge">${esc(l)}</span>`).join('');
-    const spHtml = (n.specialties && n.specialties.length ? n.specialties : ['all specialties'])
-      .map(s => `<span class="lob-badge">${esc(s)}</span>`).join('');
-    const sts = (n.states && n.states.length) ? n.states : [n.state];
-    const multi = sts.length > 1;
-    const geo = `${sts.join(', ')} · ` + (n.counties && n.counties.length
-      ? `${n.counties.length} counties${n.counties.length <= 8 ? ' (' + esc(n.counties.map(c => netCountyLabel(c, multi)).join(', ')) + ')' : ''}`
-      : 'all counties');
-    const rr = Object.values(n.radii || {}).map(Number).filter(v => v > 0);
-    const radius = n.radius_mode === 'global' ? `network radius ${n.radius_mi} mi`
-      : n.radius_mode === 'specialty' ? (rr.length ? `network radii per specialty ${Math.min(...rr)}–${Math.max(...rr)} mi` : 'network radii per specialty')
-      : 'build radii (per cell)';
+    card.classList.toggle('unscored', !n.score);
+    const geoBits = Object.entries(n.geo || {}).map(([st, cos]) =>
+      cos && cos.length ? `${st} · ${cos.length} counties (${cos.map(c => c).join(', ')})` : `${st} · all counties`);
+    const r = n.radius || {};
     const w = n.weights || {};
-    const adeq = w.adequacy != null ? Number(w.adequacy)
-      : (w.distance != null ? +(1 - Number(w.distance)).toFixed(2) : null);
-    const wsum = `adequacy ${adeq != null ? adeq : '—'} · access ${w.distance != null ? w.distance : '—'}`;
-    const suiteBadge = `<span class="lob-badge" title="Network weight — how much this network counts in the objective across all your networks">weight ×${n.suite_weight}</span>`;
+    const adeq = w.adequacy != null ? w.adequacy : '—';
+    const acc = w.access != null ? w.access : (w.distance != null ? w.distance : '—');
+    const defBits = [
+      geoBits.join(' · ') || 'no geography yet',
+      (n.specialties && n.specialties.length) ? `${n.specialties.length} specialties` : 'all specialties',
+      (n.lobs && n.lobs.length) ? n.lobs.join(', ') : 'all LOBs',
+      r.short ? `${r.short} — ${r.text}` : 'radius rule not set',
+      `adequacy ${adeq} / access ${acc}`,
+    ];
+    const ov = n.overlap || {};
     card.innerHTML = `
       <div class="net-card-head"><strong>${esc(n.name)}</strong>
+        <span class="muted" style="font-size:11px" title="Network weight — how much this network counts in the objective across all your networks">weight ×${n.suite_weight}</span>
         <span class="row-actions">
           <button class="small ghost" data-edit="${n.id}">Edit</button>
           <button class="small ghost" data-del="${n.id}">Delete</button>
         </span></div>
-      <div class="muted" style="font-size:11.5px;margin:2px 0 4px">${geo} · ${radius} · objective: ${esc(wsum)}</div>
-      <div>${suiteBadge} ${lobHtml}</div>
-      <div style="margin-top:3px">${spHtml}</div>
-      <div class="muted" style="margin-top:4px">roster overlap: <strong>${n.overlap.entities}</strong> entities ·
-        <strong>${Number(n.overlap.providers_here).toLocaleString()}</strong> providers in geography
-        (of ${Number(n.overlap.providers_total).toLocaleString()} contracted under these LOBs)</div>`;
+      <div class="defline">${esc(defBits.join(' · '))}</div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px">
+        <button class="small" data-detail="${n.id}">Members (${n.entity_count || 0})</button>
+        <span class="muted" style="font-size:11.5px">${Number(ov.providers_here || 0).toLocaleString()} providers within scope of the payer roster here · ${ov.entities || 0} ${(ov.entities || 0) === 1 ? 'entity reaches' : 'entities reach'} it (of ${Number(ov.providers_total || 0).toLocaleString()} contracted)</span>
+      </div>
+      ${n.score
+        ? `<div class="scoreline"><span>adequacy <b>${n.score.adequacy}</b></span>` +
+          `<span>access <b>${n.score.access}</b></span>` +
+          `<span>weighted <b>${n.score.weighted}</b></span>` +
+          `<span class="muted">scored ${esc(n.score.scored_at)} · ${esc(n.radius_text || '')}</span>` +
+          (n.score.stale ? '<span class="lob-badge" style="background:#b45309;color:#fff">membership changed since scoring</span>' : '') +
+          `</div>`
+        : '<div class="scoreline"><span class="muted">not scored — add entities, then score this network</span></div>'}
+      <div class="net-detail" id="net-detail-${n.id}" style="display:none"></div>`;
     const eb = card.querySelector('[data-edit]');
     eb.addEventListener('click', () => openNetEditor(n));
+    const dt = card.querySelector('[data-detail]');
+    dt.addEventListener('click', () => toggleNetDetail(n.id));
     const db = card.querySelector('[data-del]');
     db.addEventListener('click', async () => {
       if (!confirm(`Delete network '${n.name}'?`)) return;
@@ -1954,6 +2483,113 @@ function renderNetworks() {
     });
     list.appendChild(card);
   }
+}
+
+// ---- network membership: entities contracted INTO one network + its stored score ----
+function paintNetDetail(id, box, data) {
+  const net = data.network, r = data.radius, sc = data.scope_counts || {};
+  const lobText = (net.lobs && net.lobs.length) ? ' (LOB: ' + net.lobs.join(', ') + ')' : ' (any LOB)';
+  const zero = '<span class="lob-badge" style="background:#b45309;color:#fff">0 providers within scope</span>';
+  const inScope = n2 => n2 === 1 ? '1 specialty' : n2 + ' specialties';
+  const mine = data.entities.map(e => `<tr>
+      <td>${esc(e.name)}</td>
+      <td>${(e.lobs && e.lobs.length) ? esc(e.lobs.join(', ')) : '—'}</td>
+      <td>${e.rows_in_scope ? '<strong>' + e.rows_in_scope + '</strong> providers within scope · ' + inScope(e.specialties_in_scope) : zero}</td>
+      <td><button class="small ghost" data-netrm="${id}|${e.entity_id}">Remove</button></td></tr>`).join('');
+  const cand = data.candidates.map(c => `<tr>
+      <td>${esc(c.name)}</td>
+      <td>${c.rows_in_scope ? '<strong>' + c.rows_in_scope + '</strong> providers within scope' : zero}</td>
+      <td><button class="small" data-netadd="${id}|${c.entity_id}">+ Add</button></td></tr>`).join('');
+  const score = data.score;
+  const scoreHtml = score
+    ? `<table class="payer-table" style="font-size:12px;margin-top:10px">
+        <thead><tr><th title="stored score: recomputed only when you ask or when membership changes">Scored (stored)</th>
+          <th>Adequacy</th><th>Access</th><th>Weighted</th><th>Cells</th><th>Members</th><th title="provider records inside the geography and specialties this network covers">Providers within scope</th><th>Entities</th></tr></thead>
+        <tbody><tr><td>${esc(score.scored_at)}${score.stale ? ' · membership changed' : ''}</td>
+          <td><strong>${score.adequacy}</strong></td><td><strong>${score.access}</strong></td>
+          <td><strong>${score.weighted}</strong></td><td>${score.cells}</td>
+          <td>${Number(score.members).toLocaleString()}</td><td>${Number(score.provider_rows).toLocaleString()}</td>
+          <td>${score.entities}</td></tr></tbody></table>`
+    : '<div class="muted" style="font-size:11.5px;margin-top:8px">No stored score yet — score this network to compute adequacy / access for exactly these entities.</div>';
+  box.innerHTML = `
+    <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px">
+      <div style="flex:1.25;min-width:330px">
+        <div class="panel-title" style="font-size:12px">Contracted into this network
+          <span class="muted">(${data.entities.length})</span></div>
+        <table class="payer-table" style="font-size:12px"><thead><tr><th>Entity</th><th>LOB</th>
+          <th title="provider records this entity has inside the geography and specialties this network covers">Providers within scope <span class="muted">(geography and specialty)</span></th><th></th></tr></thead>
+          <tbody>${mine || '<tr><td colspan="4" class="muted">Nothing contracted into this network yet.</td></tr>'}</tbody></table>
+      </div>
+      <div style="flex:1;min-width:300px">
+        <div class="panel-title" style="font-size:12px">Add from the contracted roster${esc(lobText)}</div>
+        <table class="payer-table" style="font-size:12px"><thead><tr><th>Roster entity</th><th>Providers within scope</th><th></th></tr></thead>
+          <tbody>${cand || '<tr><td colspan="3" class="muted">No roster entity matches these LOBs.</td></tr>'}</tbody></table>
+      </div>
+    </div>
+    <div class="muted" style="font-size:11.5px;margin-top:8px">Radius in force: <strong>${esc(r.short)}</strong> — ${esc(r.text)}
+      · scope: ${sc.cells || 0} cells · ${Number(sc.members || 0).toLocaleString()} members</div>
+    ${scoreHtml}
+    <div style="margin-top:8px"><button class="btn" data-netrescore="${id}">Score this network now</button>
+      <span class="muted" id="net-score-state-${id}" style="font-size:11.5px"></span></div>`;
+  box.querySelectorAll('[data-netadd]').forEach(b => b.addEventListener(
+    'click', () => netMembership(id, b.dataset.netadd.split('|')[1], true)));
+  box.querySelectorAll('[data-netrm]').forEach(b => b.addEventListener(
+    'click', () => netMembership(id, b.dataset.netrm.split('|')[1], false)));
+  const rb = box.querySelector('[data-netrescore]');
+  if (rb) rb.addEventListener('click', () => netRescore(id));
+}
+
+function openNetDetailPanel(id, detail) {
+  const box = document.getElementById('net-detail-' + id);
+  if (!box || !detail) return;
+  box.style.display = 'block';
+  paintNetDetail(id, box, detail);
+}
+
+async function renderNetDetail(id) {
+  const box = document.getElementById('net-detail-' + id);
+  if (!box) return;
+  box.innerHTML = '<div class="muted" style="font-size:11.5px">loading network membership…</div>';
+  const res = await fetch('/api/network_detail?id=' + encodeURIComponent(id));
+  const data = await res.json();
+  if (data.error) { box.innerHTML = `<div class="muted">${esc(data.error)}</div>`; return; }
+  paintNetDetail(id, box, data);
+}
+
+async function toggleNetDetail(id) {
+  const box = document.getElementById('net-detail-' + id);
+  if (!box) return;
+  if (box.style.display === 'none') { box.style.display = 'block'; await renderNetDetail(id); }
+  else { box.style.display = 'none'; }
+}
+
+async function refreshNetworkList() {
+  const res = await fetch('/api/networks');
+  const list = await res.json();
+  state.networks = list.networks || state.networks;
+  renderNetworks();
+}
+
+async function netMembership(id, entityId, add) {
+  const data = await api('/api/network_membership', { id: id, entity: entityId, add: add });
+  if (data.error) { alert(data.error); return; }
+  state.log = data.message || state.log;
+  await refreshNetworkList();
+  openNetDetailPanel(id, data.detail);
+}
+
+async function netRescore(id) {
+  const st = document.getElementById('net-score-state-' + id);
+  if (st) st.textContent = 'scoring this network…';
+  const data = await api('/api/network_rescore', { id: id });
+  const r = data.result || {};
+  if (data.error || r.error) {
+    if (st) st.textContent = 'failed: ' + (data.error || r.error);
+    return;
+  }
+  if (st) st.textContent = `scored in ${r.elapsed}s — adequacy ${r.adequacy} · access ${r.access} · weighted ${r.weighted}`;
+  await refreshNetworkList();
+  openNetDetailPanel(id, data.detail);
 }
 
 function openNetEditor(n) {
@@ -2301,8 +2937,15 @@ class _State:
                                     "counties_by_state": counties_by_state}
         return {**self._nat_rollup, "members": int(len(self.members))}
 
+    UNIVERSE_SORTS = {
+        "providers": "n DESC, e.name",
+        "providers_asc": "n ASC, e.name",
+        "name": "e.name",
+    }
+
     def universe_query(self, q: str = "", specialty: str = "", county: str = "",
-                       state: str = "", offset: int = 0, limit: int = 50) -> dict:
+                       state: str = "", offset: int = 0, limit: int = 50,
+                       sort: str = "providers", in_scope: bool = False) -> dict:
         """Server-side search/pagination over the full national universe.
 
         The universe is deliberately NOT geography-scoped: every entity in the
@@ -2334,8 +2977,12 @@ class _State:
                 providers=("id", "count"),
                 specialties=("specialty", lambda s: sorted(set(s))),
                 counties=("county", lambda s: sorted(set(s))),
+                states=("state", lambda s: sorted(set(str(x) for x in s))),
             )
-            ordered = sorted(agg.index.tolist(), key=lambda e: -int(agg.loc[e]["providers"]))
+            reverse = sort != "providers_asc"
+            key = (lambda e: str(e)) if sort == "name" else (lambda e: -int(agg.loc[e]["providers"])
+                                                             if reverse else int(agg.loc[e]["providers"]))
+            ordered = sorted(agg.index.tolist(), key=key)
             total = len(ordered)
             page = []
             for entity in ordered[offset:offset + limit]:
@@ -2344,6 +2991,7 @@ class _State:
                 delta = None if in_roster else self.engine.weighted_score_candidate(entity) - current_weighted
                 page.append({"entity": entity, "providers": int(r["providers"]),
                              "specialties": list(r["specialties"]), "counties": list(r["counties"]),
+                             "county_total": len(set(r["counties"])), "states": list(r["states"]),
                              "in_roster": in_roster, "out_of_scope": False,
                              "delta": round(delta, 2) if delta is not None else None})
             return {"rows": page, "total": total, "offset": offset, "limit": limit,
@@ -2363,7 +3011,23 @@ class _State:
         if county:
             where.append("lower(p.county) = ?")
             params.append(county.strip().lower())
+        # "in scored geography" means here exactly what it means on every other
+        # screen: the entity has a provider record in a (state, county) cell the
+        # engine is scoring. County names alone are not enough — Wayne counties
+        # exist in 18 states, and matching on county alone pulls in 407 entities
+        # (NC, OH, NY, IN, MS...) that the engine will never see.
+        scope_pairs = sorted({(str(st).lower(), str(co).lower())
+                              for st, co in zip(self.pool["state"], self.pool["county"])
+                              if st and co}) if in_scope else []
+        if in_scope:
+            if scope_pairs:
+                where.append("EXISTS (SELECT 1 FROM providers q JOIN _scope_pairs sp "
+                             "ON lower(q.state) = sp.state AND lower(q.county) = sp.county "
+                             "WHERE q.entity_id = e.id)")
+            else:
+                where.append("1 = 0")
         w = " AND ".join(where)
+        order = self.UNIVERSE_SORTS.get(str(sort), self.UNIVERSE_SORTS["providers"])
         # Provider-level conditions reused for the page detail query so that when the
         # user narrows by state/county/specialty, the displayed counts+counties are the
         # matching ones (not the entity's national footprint).
@@ -2381,31 +3045,39 @@ class _State:
 
         conn = sqlite3.connect(str(self.db_path))
         try:
+            if in_scope:
+                # a temp table rather than a VALUES list: a wide geography has more
+                # county cells than SQLite allows in a compound select
+                conn.execute("CREATE TEMP TABLE _scope_pairs (state TEXT, county TEXT)")
+                conn.executemany("INSERT INTO _scope_pairs VALUES (?, ?)", scope_pairs)
+                conn.execute("CREATE INDEX _scope_pairs_idx ON _scope_pairs (state, county)")
             total = conn.execute(
                 f"SELECT COUNT(DISTINCT e.id) FROM entities e "
                 f"JOIN providers p ON p.entity_id = e.id WHERE {w}", params).fetchone()[0]
             head = conn.execute(
                 f"SELECT e.id, e.name, COUNT(*) AS n FROM entities e "
                 f"JOIN providers p ON p.entity_id = e.id WHERE {w} "
-                f"GROUP BY e.id, e.name ORDER BY n DESC, e.name LIMIT ? OFFSET ?",
+                f"GROUP BY e.id, e.name ORDER BY {order} LIMIT ? OFFSET ?",
                 (*params, limit, offset)).fetchall()
             details: dict = {}
             if head:
                 marks = ",".join("?" * len(head))
-                for eid, sp, co in conn.execute(
-                        f"SELECT entity_id, specialty, county FROM providers "
+                for eid, sp, co, st in conn.execute(
+                        f"SELECT entity_id, specialty, county, state FROM providers "
                         f"WHERE entity_id IN ({marks}) AND {pw}",
                         [r[0] for r in head] + pparams):
-                    d = details.setdefault(eid, {"sp": set(), "co": set()})
+                    d = details.setdefault(eid, {"sp": set(), "co": set(), "st": set()})
                     d["sp"].add(str(sp))
                     if co:
                         d["co"].add(str(co))
+                    if st:
+                        d["st"].add(str(st))
         finally:
             conn.close()
 
         page = []
         for eid, name, n in head:
-            d = details.get(eid, {"sp": set(), "co": set()})
+            d = details.get(eid, {"sp": set(), "co": set(), "st": set()})
             all_counties = sorted(d["co"])
             name_l = str(name).lower()
             in_roster = name_l in roster_lower
@@ -2419,6 +3091,7 @@ class _State:
                 "specialties": sorted(d["sp"]),
                 "counties": all_counties[:10],
                 "county_total": len(all_counties),
+                "states": sorted(d["st"]),
                 "in_roster": in_roster,
                 "out_of_scope": out_of_scope,
                 "delta": round(delta, 2) if delta is not None else None,
@@ -2456,9 +3129,20 @@ class _State:
         in_scope = 0
         _lob_counts: dict[str, int] = {}
         scope_pool_counts = self.pool["entity"].astype(str).str.lower().value_counts().to_dict()
+        roster_ids = [int(float(r["entity_id"])) for _, r in self.payer_roster.iterrows()
+                      if r.get("entity_id") is not None]
+        net_counts = _roster_network_counts(self.db_path, roster_ids)
         for _, r in self.payer_roster.iterrows():
             providers_here = int(scope_pool_counts.get(str(r["name"]).lower(), 0))
+            try:
+                here = net_counts.get(int(float(r["entity_id"])), [])
+            except (TypeError, ValueError, KeyError):
+                here = []
             payer_roster.append({
+                "networks_here": here,
+                # deepest claim across networks: an entity inside two networks is not
+                # counted twice, so the strip shows its largest single-network count.
+                "providers_in_networks": max((h["rows"] for h in here), default=0),
                 "entity": r["name"],
                 "lobs": list(r["lobs"]),
                 "providers": int(r["providers"]),
@@ -2582,12 +3266,28 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                     state=(qs.get("state") or [""])[0],
                     offset=int((qs.get("offset") or ["0"])[0] or 0),
                     limit=int((qs.get("limit") or ["50"])[0] or 50),
+                    sort=(qs.get("sort") or ["providers"])[0],
+                    in_scope=(qs.get("in_scope") or [""])[0] in ("1", "true", "yes"),
                 ))
             return
         if path == "/api/networks":
             with self.lock:
                 self._send_json(200, _networks_list(
                     self.server.app_db_path, self.app_state.payer_roster))  # type: ignore[attr-defined]
+            return
+        if path == "/api/network_detail":
+            qs = parse_qs(urlparse(self.path).query)
+            try:
+                nid = int((qs.get("id") or ["0"])[0])
+            except ValueError:
+                self._send_json(400, {"error": "bad id"})
+                return
+            with self.lock:
+                try:
+                    self._send_json(200, _network_detail(
+                        self.server.app_db_path, nid, self.app_state.payer_roster))  # type: ignore[attr-defined]
+                except Exception as e:  # surface it as JSON instead of killing the request
+                    self._send_json(500, {"error": f"network_detail failed: {e}"})
             return
         self._send_json(404, {"error": "not found", "path": path})
 
@@ -2599,6 +3299,33 @@ class OptimizerHandler(BaseHTTPRequestHandler):
         with self.lock:
             state = self.app_state
 
+            if path == "/api/network_membership":
+                nid, ent = body.get("id"), body.get("entity")
+                if not nid or not ent:
+                    self._send_json(400, {"error": "missing id or entity"})
+                    return
+                add = bool(body.get("add"))
+                db_path = self.server.app_db_path  # type: ignore[attr-defined]
+                try:
+                    ok, msg = _network_membership_edit(db_path, int(nid), str(ent), add=add)
+                except Exception as e:
+                    self._send_json(500, {"error": f"membership edit failed: {e}"})
+                    return
+                self._send_json(200 if ok else 404,
+                                {"ok": ok, "message": msg,
+                                 "detail": _network_detail_safe(db_path, int(nid), state.payer_roster)})
+                return
+            if path == "/api/network_rescore":
+                nid = body.get("id")
+                if not nid:
+                    self._send_json(400, {"error": "missing id"})
+                    return
+                db_path = self.server.app_db_path  # type: ignore[attr-defined]
+                result = _score_network(db_path, int(nid))
+                self._send_json(200 if "error" not in result else 500,
+                                {"result": result,
+                                 "detail": _network_detail_safe(db_path, int(nid), state.payer_roster)})
+                return
             if path == "/api/add_roster":
                 entity = body.get("entity")
                 if not entity:

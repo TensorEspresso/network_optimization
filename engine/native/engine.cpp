@@ -392,23 +392,39 @@ Engine* engine_build(int member_count, int provider_count, int cell_count,
     e->entity_cell_mask.assign(e->entity_count,
                                std::vector<std::vector<uint64_t>>(cell_count));
     std::vector<std::vector<int>> providers_of_entity(e->entity_count);
-    for (int p = 0; p < provider_count; ++p) providers_of_entity[e->provider_entity[p]].push_back(p);
+    // Providers bucketed by (entity, specialty). A cell is a (county, specialty)
+    // pair, so its coverage mask may be built ONLY from providers of that cell's
+    // specialty. Gating on "the entity has at least one provider of this
+    // specialty" and then testing every provider of the entity inflates
+    // adequacy: the entity's other-specialty rows get counted as access for
+    // this specialty. Bucketing fixes that and skips their haversine work.
+    std::vector<std::vector<int>> providers_of_entity_spec(
+        size_t(e->entity_count) * e->specialty_count);
+    for (int p = 0; p < provider_count; ++p) {
+        const int ent = e->provider_entity[p];
+        const int spec = e->provider_specialty[p];
+        providers_of_entity[ent].push_back(p);
+        if (spec >= 0 && spec < e->specialty_count) {
+            providers_of_entity_spec[size_t(ent) * e->specialty_count + spec].push_back(p);
+        }
+    }
 
     for (int ent = 0; ent < e->entity_count; ++ent) {
-        std::set<int> ent_specs;
-        for (int p : providers_of_entity[ent]) {
-            ent_specs.insert(e->provider_specialty[p]);
-            e->entity_provider_count[ent]++;
-        }
+        e->entity_provider_count[ent] = int(providers_of_entity[ent].size());
         for (int c = 0; c < cell_count; ++c) {
-            if (ent_specs.find(e->cell_specialty[c]) == ent_specs.end()) {
+            const int spec = e->cell_specialty[c];
+            const std::vector<int>* prov = nullptr;
+            if (spec >= 0 && spec < e->specialty_count) {
+                prov = &providers_of_entity_spec[size_t(ent) * e->specialty_count + spec];
+            }
+            if (prov == nullptr || prov->empty()) {
                 e->entity_cell_mask[ent][c].assign(e->words_per_cell, 0ULL);
                 continue;
             }
             std::vector<uint64_t> mask(e->words_per_cell, 0ULL);
             const int from = e->county_start[e->cell_county[c]];
             const int to = e->county_start[e->cell_county[c] + 1];
-            for (int p : providers_of_entity[ent]) {
+            for (int p : *prov) {
                 const double plat = e->provider_lat[p];
                 const double plon = e->provider_lon[p];
                 const double radius = e->cell_radius_rad[c];

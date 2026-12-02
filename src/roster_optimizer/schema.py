@@ -9,7 +9,7 @@ The app reads from it via :mod:`roster_optimizer.database`;
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities (
@@ -91,6 +91,33 @@ CREATE TABLE IF NOT EXISTS build_info (
     value TEXT
 );
 
+-- Entities contracted INTO a specific network (v7). Distinct from `roster`,
+-- which is the payer's whole contracted set: a network is a slice of it.
+CREATE TABLE IF NOT EXISTS network_entities (
+    network_id INTEGER NOT NULL REFERENCES networks(id),
+    entity_id  INTEGER NOT NULL REFERENCES entities(id),
+    added_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (network_id, entity_id)
+);
+
+-- Stored per-network score: computed on demand (membership change or an explicit
+-- rescore), never on every page load. membership_hash lets the UI flag staleness.
+CREATE TABLE IF NOT EXISTS network_scores (
+    network_id      INTEGER PRIMARY KEY REFERENCES networks(id),
+    scored_at       TEXT NOT NULL,
+    membership_hash TEXT NOT NULL,
+    entities        INTEGER NOT NULL DEFAULT 0,
+    provider_rows   INTEGER NOT NULL DEFAULT 0,
+    members         INTEGER NOT NULL DEFAULT 0,
+    cells           INTEGER NOT NULL DEFAULT 0,
+    adequacy        REAL,
+    access          REAL,
+    weighted        REAL,
+    radius_mode     TEXT,
+    radius_text     TEXT,
+    detail          TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_providers_entity_id  ON providers(entity_id);
 CREATE INDEX IF NOT EXISTS idx_providers_specialty  ON providers(specialty);
 CREATE INDEX IF NOT EXISTS idx_providers_state_county ON providers(state, county);
@@ -105,6 +132,8 @@ TABLES = (
     "weights",
     "roster",
     "networks",
+    "network_entities",
+    "network_scores",
     "runs",
     "build_info",
 )
