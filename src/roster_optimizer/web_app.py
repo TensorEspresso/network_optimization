@@ -803,21 +803,22 @@ function renderDocScoring() {
     const sb = 5 / 69.0 * kdeg;
     o += `<line x1="${x + 14}" y1="${y + h - 16}" x2="${(x + 14 + sb).toFixed(1)}" y2="${y + h - 16}" stroke="#31423f" stroke-width="1.6"/>`;
     o += svgText(x + 14, y + h - 22, '5 mi', 'font-size:9px;fill:#31423f');
-    o += svgText(cx - 13, cy - rp + 16, 'r 15', 'font-size:10px;font-weight:700;fill:#0b5d54');
-    o += svgText(cx + rpr - 62, cy - rpr + 13, `r+ρ ${st.reach}`, 'font-size:9.5px;font-weight:700;fill:#5c6b6a');
+    o += svgText(cx - 13, cy - rp + 16, 'r 15 test', 'font-size:10px;font-weight:700;fill:#0b5d54');
+    o += svgText(cx + rpr - 86, cy - rpr + 13, `r+ρ ${st.reach} sweep`, 'font-size:9.5px;font-weight:700;fill:#5c6b6a');
     return { svg: o, h };
   };
   const pW = geoPanel(GEO.wayne, 40, 76, 430), pA = geoPanel(GEO.washtenaw, 500, 76, 420);
   let S2 = svgText(40, 40, 'INSIDE ONE CELL — MEMBERS, PROVIDERS, AND THE RADIUS THAT DECIDES', 'font-size:10.5px;font-weight:700;fill:#0e7a6f;letter-spacing:0.08em');
-  S2 += svgText(40, 62, 'dashed circle = adequacy reach r+ρ (the sweep) · solid circle = radius r (the test) · members are the grey cloud', T_SUB);
+  S2 += svgText(40, 62, 'sweep = r+ρ: which providers we bother to test (lossless shortlist) · test = r: which pairs actually cover · both drawn at the member centroid, the real test runs per pair', T_SUB);
   S2 += pW.svg + pA.svg;
   const base2 = 76 + Math.max(pW.h, pA.h);
   const cap = (x, lines) => lines.map(([t, style, dy], i) => svgText(x, base2 + 20 + i * dy, t, style)).join('');
   S2 += cap(40, [['wayne × cardiology', T_TITLE, 20],
                  ['371 cardiologists in the county · 718 inside r+ρ · 709 within 15 mi of a member', T_BODY, 17],
                  ['338 of those 709 sit in other counties', 'font-size:11.5px;font-weight:700;fill:#b45309', 17],
-                 ['county filtering would drop them and every member they cover', 'font-size:11px;fill:#8a5a2b', 16],
-                 ['covered 8,762 / 8,762 · mean nearest 1.49 mi · furthest member 6.3 mi', T_SUB, 16]]);
+                 ['56 entities reach Wayne members only from outside the county', 'font-size:11px;fill:#8a5a2b', 16],
+                 ['covered 8,762 / 8,762 · mean nearest 1.49 mi · furthest member 6.3 mi', T_SUB, 16],
+                 ['coverage survives county filtering here; the searchable candidate pool does not', T_SUB, 16]]);
   S2 += cap(500, [['washtenaw × cardiology', T_TITLE, 20],
                   ['138 in the county · 605 inside r+ρ · 358 within 15 mi of a member', T_BODY, 17],
                   ['220 of those 358 sit in other counties', 'font-size:11.5px;font-weight:700;fill:#b45309', 17],

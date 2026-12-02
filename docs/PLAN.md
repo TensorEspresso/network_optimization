@@ -254,13 +254,18 @@ optimizer (search.py) — searches, does not evaluate. Not part of scoring.
   (r=45, ρ=21.6); Alger cardiology: 0 in-county, 14 in reach; SE-Michigan has 11,344 in-county
   providers and **4,371 more within ~21 mi**. The engine already ignores provider county
   (`fast_engine.py:169`) — the stripping happens upstream.
-- **Measured eligibility error (2026-12-01, plotted in `#docs/scoring` figure 1):** Wayne × cardiology
-  has 371 in-county cardiologists and 1,135 inside r+ρ (r 45, ρ 21.6) — **1,119 of those actually cover a
-  Wayne member**, and **748 of the covering providers sit outside the county**: 621 in other Michigan
-  counties and **127 in Ohio** (Ohio rows are 136 in reach). County filtering deletes two thirds of the
-  providers that keep that cell's adequacy nonzero. Alger × cardiology is the mirror case: 0 in-county,
-  14 in reach, **0 within 15 mi of any member** → adequacy 0% either way, but only reach enumeration
-  can ever prove it.
+- **Measured scoping effect, both radii (2026-12-01, plotted in `#docs/scoring` step 2).** Wayne ×
+  cardiology has **371 provider rows whose county field says wayne** — an administrative count, not a
+  distance statement. At the dataset radius (r 45, ρ 21.6 → sweep 66.6): 1,135 inside r+ρ, **1,119
+  actually cover a member**, and **748 of those covering providers sit outside the county** (621 other
+  Michigan counties, 127 Ohio). At network 7's radius (r 15 → sweep 36.6): 718 in the sweep, **709
+  covering, 338 of them out-of-county** — but the 371 in-county rows alone still cover **8,762 / 8,762
+  members** (mean nearest 1.52 mi vs 1.49 mi with the full pool). So at r 15 county filtering costs
+  almost nothing in *adequacy*; what it costs is **choice** — **56 of the 235 entities that cover
+  Wayne members do so only through providers filed in another county**, so those entities are simply
+  absent from the pool the optimizer searches. Alger × cardiology is the mirror case where adequacy
+  itself is the casualty: 0 in-county, 14 in reach, **0 within 15 mi of any member** → 0% either way,
+  and only reach enumeration can even find the 14.
 - **Deprecated — do not reintroduce:** *distance score* (was access), *access* for coverage (the
   old misuse), *distance engine* as a peer of adequacy/access (geometry sits below scoring, and
   materialized distances are access's cache), *max_distance* (splits into `access_clamp` and a
