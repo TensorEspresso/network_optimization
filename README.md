@@ -23,13 +23,13 @@ Two-phase local search on the native C++ engine:
 
 The native engine owns the **full weighted objective** — coverage, distance, and weighted metric columns — as a single formula in C++ (`engine_set_objective` / `engine_score_weighted` / `engine_score_weighted_candidate`). A pure-numpy reference implementation lives in `scoring.py` (`access_score` / `compute_coverage` / `weighted_score`) — it shares no code with the native engine and is used by the parity test and the demo for ground truth. Same semantics, so it is a correct oracle, not a second path.
 
-### Interactive set-aside
+### The web UI
 
-The web UI (`--web`) is organized around a left sidebar with five sections: **Roster** (default — the payer-level master roster), **Networks** (network definition — geography picker + county/specialty/radius selection), **Optimization** (objective cards + objectives + roster & recommendations + plan), **Healthcare Universe** (the full available entity set — every entity the payer could contract, read-only table + roll-up, with an Add button per row that contracts the entity to the payer roster), and **Documentation** (/docs). The Roster view is the payer-level master: every contracted entity with their line-of-business (LOB) tags, provider counts, specialties and counties, plus a roll-up (entities · providers · counties · specialties · LOBs · in-scope count). The Networks view holds the demo scope — geography picker + counties × specialties × radius selection that scopes the engine rebuild. The Optimization view holds the headline cards, the objectives (access/distance/columns), the roster & recommendations panel (live roster / set-asides / all pool with add/remove/set-aside) and the optimizer's recommended plan. The Healthcare Universe view shows the full available universe under the current demo scope — roll-up cards (entities · providers · members · counties · specialties) and a table, each row with an **Add** button that contracts the entity to the payer roster (tags it `commercial`, the one LOB this demo serves).
+The web UI (`--web`) is a single page with five sidebar sections. **Roster** (default) is the payer-level master: every contracted entity with its line-of-business (LOB) tags, provider counts, specialties and counties, plus a roll-up (entities · providers · counties · specialties · LOBs), an inline LOB pill editor, and Remove per row. **Networks** holds the network definitions: state → county cascade, specialty chips, the radius rule (dataset radii, per-specialty radii, or one global radius), the per-network objective, saved membership, and the stored score with its staleness flags. **Healthcare Universe** is every entity in the database — national, un-filtered, searchable and paged — with an **Add** button per row that contracts the entity to the payer roster (tags it `commercial` when it carries no LOB). **Optimization** is under construction: the entry carries a `soon` badge, the view says so, and no endpoint behind it is open. **Documentation** holds the Scoring Engine / Hardware Stack / Data Layer explainers.
 
-The Optimization view lets you set objective weights (access remainder, distance, column metrics) in a live **Objectives** panel, mark a recommended entity as **set aside** (down-vote / exclude) and re-run the search — the engine's per-cell bitset state makes this a microsecond operation instead of recomputing haversine distances. This is the interactive re-optimization loop the app is built for. Changing an objective re-scores the current roster instantly; re-optimizing stays an explicit click.
+The Optimization section is tabled (owner decision, 2026-12-02): the roster/network/universe data layer comes first. Its view, its client wiring and the in-process scoring engine it drove are removed; they return as one change from commit `dab823e` (`git show dab823e:src/roster_optimizer/web_app.py`). What was taken out is listed in that commit, and nothing in the working app depends on it.
 
-The Networks view provides a **Selection** panel that bounds the problem before the engine builds: pick counties (checkbox grid with member counts), pick specialties (pills), and either keep the dataset's per-cell radii or set a **global radius override** (miles). Applying the selection rebuilds the engine over the narrowed dataset — the roster and set-asides carry over for entities that survive. A narrow selection (e.g. two counties × one specialty) rebuilds in well under a second versus ~12s for the full Michigan scope. The stored dataset and geography scope are never modified — the selection is a pure filter over (pool, members, thresholds).
+A network is scored on its own terms: `/api/network_rescore` loads that network's geography, specialty scope and radius rule from the tables, builds its own `NativeEngine`, and stores the result in `network_scores` with a membership hash. The stored score is reused until the membership, the radius rule or the objective changes — the UI says which of the three moved. Nothing else in the process is kept warm: the app boots with no frames loaded, and the listing pages are SQL reads answered per request.
 
 Two-phase local search with configurable strategy:
 
@@ -67,8 +67,8 @@ On Windows the same steps work with `cmake -B build -G "Visual Studio 17 2022" -
 ## Usage
 
 **The data layer is the database schema.** The CLI, the web UI and the engine consume `data/roster.db` —
-one store, eight tables — through `database.load_all()`. No data files, no CSVs, no JSON, no ingestion step in the
-runtime path.
+one store, twelve tables — through `database.load_*` and the schema in `schema.py`. No data files, no CSVs, no
+JSON, no ingestion step in the runtime path.
 
 ### Build the dev database (precursor)
 
@@ -87,10 +87,10 @@ run-optimizer --web                      # interactive web UI → http://127.0.0
 run-optimizer --enable-swaps --max-rounds 50   # full run
 ```
 
-The data flags are `--db` (default `data/roster.db`) and `--geography` (default `michigan` —
-`se-michigan` for the original 3-county demo, `michigan` for the 22-county default, `national`
-is disabled pending the Phase 1 engine redesign). Run with no flags at all
-and the app loads that database at the Michigan scope.
+The data flag is `--db` (default `data/roster.db`). Scope is never a startup argument: the run
+takes the UI-scope row if one is saved, otherwise the union of the saved networks' geography,
+otherwise an empty scope. A scope estimated too expensive to build is refused unless
+`--force-scope` is passed.
 
 Interactive web UI:
 
@@ -106,7 +106,7 @@ The UI shows the live coverage score, a **Geography** picker (SE Michigan 3 coun
 | Option | Description |
 |---|---|
 | `--db` | SQLite database (default: `data/roster.db`) |
-| `--geography` | Scope to load: `se-michigan` (3 counties), `michigan` (22 counties, default), `national` (disabled — pending Phase 1) |
+| `--force-scope` | Start even when the scope's estimated build work exceeds the budget |
 | `--search-mode` | `first-improvement` (default) or `steepest` |
 | `--min-entity-size` | Minimum providers per entity to include in pool |
 | `--max-entity-size` | Maximum providers per entity to include in pool |
@@ -128,7 +128,7 @@ The UI shows the live coverage score, a **Geography** picker (SE Michigan 3 coun
 ### The schema
 
 Everything the app knows about data is these tables — `entities`, `providers`, `members`, `cells`, `weights`,
-`roster`, `runs`, `build_info`. Nothing else is the app's source of truth. Entities carry a `lobs` column — a JSON array of their contracted lines of business (e.g. `["commercial"]`). The roster table (session `default`) holds the payer's contracted entities; the payer-level roster view renders that with LOB badges, and the engine seeds the live roster from it.
+`roster`, `runs`, `build_info`, `networks`, `network_entities`, `network_scores`, `network_entity_service`. Nothing else is the app's source of truth. Entities carry a `lobs` column — a JSON array of their contracted lines of business (e.g. `["commercial"]`). The roster table (session `default`) holds the payer's contracted entities, and the Roster page renders that table with LOB badges — it is the roster, not a copy of it.
 
 **Pool / Roster** — provider-level data with entity grouping:
 - Required: `id`, `entity`, `specialty`, `lat`, `lon`, `state`, `effectiveness`, `efficiency`
@@ -148,8 +148,8 @@ distance) and any column metric (`efficiency`, `effectiveness`, …). Access get
 weight: `1.0 - distance - sum(column weights)`. The `distance` objective — per (county, specialty)
 cell: mean distance of county members to the nearest roster provider of that specialty, mean
 across scored cells, normalized across all singleton rosters (computed once at engine build),
-inverted — is enabled via `--distance-weight` on the CLI or the Objectives panel in the web UI
-(toggle + slider per objective; access always gets the remainder). Column metrics are normalized
+inverted — is enabled via `--distance-weight` on the CLI, or per network in the network editor's
+weights fields (the objective belongs to the network being scored; access takes the remainder). Column metrics are normalized
 to 0-100 using pool min/max — per-entity sums and pool min/max are build-time data; the session
 weights are set via `engine_set_objective` (O(1), no recompute). The engine maintains running
 roster metric sums incrementally on add/remove, so a candidate evaluation is a single native
@@ -230,12 +230,13 @@ result = optimizer.optimize()
 roster_optimizer/
 ├── src/roster_optimizer/     # Package
 │   ├── config.py              # OptimizerConfig dataclass + validation
-│   ├── schema.py              # SQLite schema + DDL (entities/providers/members/cells/weights/roster/runs)
+│   ├── schema.py              # SQLite schema + DDL (12 tables incl. networks/scores/service)
+│   ├── scope.py               # Scope derived from the networks table (no CLI geography input)
 │   ├── database.py            # SQLite loader — the canonical tuple
 │   ├── scoring.py             # numpy reference — parity oracle (not a scoring path)
 │   ├── search.py              # Two-phase local search (native engine only)
 │   ├── fast_engine.py         # ctypes bridge to the native C++ engine
-│   ├── web_app.py             # Stdlib single-page web UI (state, set-aside, optimize)
+│   ├── web_app.py             # Stdlib single-page web UI (SQL-backed handlers, per-network scoring)
 │   └── main.py                # CLI entry point
 ├── engine/                    # All native C++ code
 │   ├── native/                # App scoring engine (C ABI) — libengine
