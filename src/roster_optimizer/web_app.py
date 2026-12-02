@@ -3160,7 +3160,7 @@ class _State:
         self._nat_rollup = None
         self._waiting_reason: str | None = None
         self._member_census: dict[tuple[str, str], int] | None = None
-        self.payer_roster = payer_roster if payer_roster is not None else pd.DataFrame()
+        self._payer_roster = payer_roster if payer_roster is not None else pd.DataFrame()
         self.scope_info = None
         if scope:
             self.scope_info = {"id": scope["id"], "label": scope["label"], "description": scope["description"], "enabled": scope["enabled"]}
@@ -3212,6 +3212,19 @@ class _State:
                 pass
             finally:
                 conn.close()
+
+    @property
+    def payer_roster(self) -> pd.DataFrame:
+        """The payer's contracted set, read from the roster table on every use.
+
+        The roster is durable data, so the table answers each request. Keeping a
+        frame on the state instead let it fall behind a contract action until
+        restart — the working-roster list showed 3 entities while the table held
+        5. The frame passed at construction is only a fallback for a session with
+        no database to read."""
+        if self.db_path is None:
+            return self._payer_roster
+        return _load_payer_roster(self.db_path)
 
     def ensure_engine(self) -> None:
         """Start the engine build only when a scoring action asks for it.
@@ -4007,12 +4020,9 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 except Exception as e:
                     self._send_json(500, {"error": f"could not update the roster: {e}"})
                     return
-                # Mirror the addition into the live working roster
-                try:
-                    state.engine.add(entity)
-                except Exception:
-                    pass
-                state.payer_roster = _load_payer_roster(db_path)
+                # Contracting is a database write and nothing else: `payer_roster`
+                # re-reads the roster table, so the contract is visible on the next
+                # request with no in-process copy to keep in step.
                 tagged = " (commercial)" if tag_commercial else ""
                 log = (f"'{entity}' already on roster" if already_in
                        else f"Added '{entity}'{tagged} to roster")
@@ -4045,10 +4055,7 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 except Exception as e:
                     self._send_json(500, {"error": f"could not update the roster: {e}"})
                     return
-                # Drop it from the live working roster too (no-op if not in scope)
-                with contextlib.suppress(Exception):
-                    state.engine.remove(entity)
-                state.payer_roster = _load_payer_roster(db_path)
+                # Un-contracting is the same: one DELETE, and the table answers.
                 log = (f"Removed '{entity}' from roster" if deleted
                        else f"'{entity}' was not on the roster")
                 self._send_json(200, state.state_json(log=log))
@@ -4130,7 +4137,6 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 except Exception as e:
                     self._send_json(500, {"error": f"could not update LOBs: {e}"})
                     return
-                state.payer_roster = _load_payer_roster(db_path)
                 log = (f"'{entity}' LOBs → {' · '.join(sorted(lobs))}" if lobs
                        else f"'{entity}' LOBs cleared")
                 self._send_json(200, state.state_json(log=log))
