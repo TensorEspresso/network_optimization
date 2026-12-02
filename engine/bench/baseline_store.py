@@ -19,7 +19,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from roster_optimizer.database import load_all
 from roster_optimizer.fast_engine import NativeEngine
-from roster_optimizer.geography import get_scope
+# Bench presets: the app derives its scope from the networks table; the bench
+# keeps fixed geographies so stored baselines stay comparable.
+SCOPE_PRESETS = {
+    "se-michigan": {"id": "se-michigan", "label": "SE Michigan · 3 counties",
+                    "states": {"mi"}, "counties": {"wayne", "oakland", "macomb"}},
+    "michigan": {"id": "michigan", "label": "Michigan · all counties",
+                 "states": {"mi"}, "counties": None},
+}
 
 DB = Path(__file__).resolve().parents[2] / "data" / "roster_real.db"
 
@@ -50,7 +57,7 @@ def run(scope_id: str) -> None:
         con.close()
         assert scope, "no saved networks to derive a scope from"
     else:
-        scope = get_scope(scope_id)
+        scope = SCOPE_PRESETS[scope_id]
     t0 = time.perf_counter()
     pool, members, thresholds, initial = load_all(DB, scope=scope)
     t_load = time.perf_counter() - t0

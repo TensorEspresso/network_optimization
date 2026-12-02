@@ -28,7 +28,6 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from roster_optimizer.database import load_all  # noqa: E402
 from roster_optimizer.fast_engine import NativeEngine  # noqa: E402
-from roster_optimizer.geography import get_scope  # noqa: E402
 from roster_optimizer.scoring import (  # noqa: E402
     EARTH_RADIUS_MI,
     access_score,
@@ -37,7 +36,8 @@ from roster_optimizer.scoring import (  # noqa: E402
 )
 
 DB = ROOT / "data" / "roster_real.db"
-SCOPE = "se-michigan"
+SCOPE = {"id": "se-michigan", "label": "SE Michigan · 3 counties",
+         "states": {"mi"}, "counties": {"wayne", "oakland", "macomb"}, "enabled": True}
 MAX_BYTES = 450_000_000  # bound the numpy reference's provider×member matrix
 
 
@@ -91,7 +91,7 @@ def main() -> int:
     n_entities = int(sys.argv[1]) if len(sys.argv) > 1 else 380
     prov_per_entity = int(sys.argv[2]) if len(sys.argv) > 2 else 8
 
-    pool, members, thresholds, _ = load_all(DB, scope=get_scope(SCOPE))
+    pool, members, thresholds, _ = load_all(DB, scope=SCOPE)
     pool = subsample(pool, n_entities, prov_per_entity)
     print(f"scope={SCOPE}  providers={len(pool)} entities={pool['entity'].nunique()} "
           f"members={len(members)} cells={sum(len(s) for c in thresholds.values() for s in c.values())}")

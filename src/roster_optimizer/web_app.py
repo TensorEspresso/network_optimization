@@ -26,12 +26,10 @@ import pandas as pd
 from .fast_engine import NativeEngine
 from .search import RosterOptimizer
 from .config import OptimizerConfig
-from .geography import SCOPES, get_scope
 from .database import (load_all as _load_all, load_members, load_payer_roster as _load_payer_roster,
                        load_pool, load_thresholds, _scope_where)
 from .schema import SCHEMA_VERSION, create_schema
 from .scope import derive_scope_from_networks, empty_scope
-from .selection import Selection, apply_selection, selection_options, validate as _validate_selection
 
 
 def _parse_network_row(row) -> dict:
@@ -1210,7 +1208,7 @@ HTML = """<!DOCTYPE html>
   </main><!-- /main -->
 
 <script>
-const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, urban_radii: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, scopes: [], payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null, universe_sort: 'providers', universe_in_scope: false, networks: [], engine: null };
+const state = { score: 0, access: 0, distance: 0, access_weight: 1, distance_weight: 0, weights: {}, urban_radii: {}, plan: null, roster: [], aside: [], rows: [], providers: 0, log: '', scope: null, payer_roster: [], payer_rollup: null, universe_rows: [], universe_total: 0, universe_offset: 0, universe_limit: 50, universe_q: '', universe_state: '', universe_specialty: '', universe_county: '', universe_rollup: null, universe_sort: 'providers', universe_in_scope: false, networks: [], engine: null };
 let lobEdit = null;  // { entity, lobs } — inline LOB editor on the Roster page
 function pct(x) { return (x === null || x === undefined) ? '—' : Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -1821,8 +1819,6 @@ const ACTION_LABELS = {
   '/api/add_roster': 'contracting entity',
   '/api/remove_roster': 'un-contracting entity',
   '/api/set_lobs': 'saving LOBs',
-  '/api/set_geography': 'switching geography',
-  '/api/set_selection': 'applying selection',
 };
 let pendingAction = null;
 
@@ -1873,21 +1869,6 @@ function loadNetworkSummary() {
   }).catch(() => {});
 }
 
-function paintScopeRail() {
-  const host = document.getElementById('scope-rail-lines');
-  if (!host) return;
-  const sel = state.selection || {};
-  const lines = [
-    ['geography', (state.scope && state.scope.label) || '—'],
-    ['counties', (sel.counties || []).length ? sel.counties.join(', ') : 'all in scope'],
-    ['specialties', (sel.specialties || []).length ? sel.specialties.join(', ') : 'all'],
-    ['cells · members', `${state.cells || 0} · ${(state.members || 0).toLocaleString()}`],
-    ['scoring engine', engineLabel()],
-  ];
-  host.innerHTML = lines.map(([k, v]) =>
-    `<div class="line"><span class="muted">${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
-}
-
 function render() {
   const strip = document.getElementById('opt-strip');
   if (strip) {
@@ -1901,7 +1882,6 @@ function render() {
     strip.innerHTML = cells.map(([v, k]) =>
       `<div class="s"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`).join('');
   }
-  paintScopeRail();
   renderObjectivePanel();
   renderPayerRoster();
   renderUniverse();
@@ -2423,8 +2403,6 @@ function applyState(data) {
     return;
   }
   state.scope = data.scope || null;
-  state.scopes = data.scopes || state.scopes || [];
-  state.selection = data.selection || null;
   state.score = data.score;
   state.access = data.access;
   state.distance = data.distance;
@@ -3153,7 +3131,7 @@ SHELVED_PREFIXES = frozenset({"tab-"})
 class _State:
     """In-process app state (single-threaded via a lock)."""
 
-    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None, selection=None, options=None, payer_roster=None, db_path=None,
+    def __init__(self, pool, members, thresholds, weights=None, initial_roster=None, distance_weight=0.0, scope=None, payer_roster=None, db_path=None,
                  initial_entities=None, initial_asides=None):
         self.scope = scope
         self.db_path = db_path
@@ -3164,15 +3142,6 @@ class _State:
         self.scope_info = None
         if scope:
             self.scope_info = {"id": scope["id"], "label": scope["label"], "description": scope["description"], "enabled": scope["enabled"]}
-        self.selection = selection
-        if options is not None:
-            self._county_options, self._specialty_options = options
-        elif pool is not None:
-            self._county_options, self._specialty_options = selection_options(thresholds, pool, members)
-        else:
-            # No frames at boot: the dropdowns fall back to the SQL roll-up
-            # (see state_json's selection_* fields).
-            self._county_options, self._specialty_options = [], []
         # The engine's data window (pool/members/thresholds) is NOT loaded at
         # startup — it is built for a scope when scoring is first triggered.
         # Nothing the UI lists depends on it, so it stays None until then.
@@ -3732,13 +3701,6 @@ class _State:
             "payer_roster": payer_roster,
             "payer_rollup": payer_rollup,
             "universe_rollup": universe_rollup,
-            "scopes": [{"id": sc["id"], "label": sc["label"], "description": sc["description"], "enabled": sc["enabled"]} for sc in SCOPES],
-            "selection": {
-                "counties": (list(self.selection.counties) if self.selection and self.selection.counties else None),
-                "specialties": (list(self.selection.specialties) if self.selection and self.selection.specialties else None),
-                "radius_miles": (self.selection.radius_miles if self.selection else None),
-                "describe": (self.selection.describe() if self.selection else "all counties · all specialties"),
-            },
             "score": round(current_weighted, 2) if current_weighted is not None else None,
             "access": round(current, 2) if current is not None else None,
             "distance": round(cur_distance, 2) if cur_distance is not None else None,
@@ -4186,96 +4148,6 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                 state.distance_weight = distance_w
                 state.engine.set_objective(columns, distance_w)
                 self._send_json(200, state.state_json(log="Objectives updated"))
-                return
-            if path == "/api/set_geography":
-                scope_id = body.get("scope")
-                try:
-                    new_scope = get_scope(scope_id)
-                except ValueError as e:
-                    self._send_json(400, {"error": str(e)})
-                    return
-                if not new_scope["enabled"]:
-                    self._send_json(400, {"error": f"Geography '{new_scope['label']}' is not runnable yet: {new_scope['description']}"})
-                    return
-                # Carry over the current roster + set-asides that exist in the new scope.
-                # Seeded through the constructor so the worker thread applies them —
-                # touching new_state.engine here would race with its build.
-                old_roster = self.app_state.live_roster_entities()
-                old_aside = self.app_state.live_aside_entities()
-                db_path = self.server.app_db_path  # type: ignore[attr-defined]
-                try:
-                    new_pool, new_members, new_thresholds, _ = _load_all(db_path, scope=new_scope)
-                except Exception as e:
-                    self._send_json(500, {"error": f"Failed to load geography: {e}"})
-                    return
-                new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
-                carried_roster = [e for e in old_roster if e.lower() in new_entities]
-                carried_aside = [e for e in old_aside if e.lower() in new_entities]
-                new_state = _State(new_pool, new_members, new_thresholds,
-                                   weights=self.app_state.weights,
-                                   initial_roster=None,
-                                   distance_weight=self.app_state.distance_weight,
-                                   scope=new_scope,
-                                   payer_roster=self.app_state.payer_roster,
-                                   db_path=db_path,
-                                   initial_entities=carried_roster,
-                                   initial_asides=carried_aside)
-                added = len(carried_roster)
-                self.server.app_state = new_state  # type: ignore[attr-defined]
-                scope_label = new_scope["label"]
-                carried = f" · roster carried over ({added} entities)" if added else ""
-                self._send_json(200, new_state.state_json(log=f"Geography expanded → {scope_label} ({len(new_pool)} providers, {new_pool['entity'].nunique()} entities, {len(new_members)} members){carried}"))
-                return
-            if path == "/api/set_selection":
-                counties = body.get("counties")
-                specialties = body.get("specialties")
-                radius = body.get("radius")
-                try:
-                    # Presence of the key is meaningful: null/absent = dataset default,
-                    # [] = explicit empty (rejected), [...] = selection.
-                    sel = Selection(
-                        counties=None if counties is None else list(counties),
-                        specialties=None if specialties is None else list(specialties),
-                        radius_miles=float(radius) if radius is not None else None,
-                    )
-                    _validate_selection(sel)
-                except (ValueError, TypeError) as e:
-                    self._send_json(400, {"error": str(e)})
-                    return
-                state = self.app_state
-                old_roster = state.live_roster_entities()
-                old_aside = state.live_aside_entities()
-                db_path = self.server.app_db_path  # type: ignore[attr-defined]
-                try:
-                    scoped_pool, scoped_members, scoped_thresholds, _ = _load_all(db_path, scope=state.scope)
-                except Exception as e:
-                    self._send_json(500, {"error": f"Failed to load geography: {e}"})
-                    return
-                options = selection_options(scoped_thresholds, scoped_pool, scoped_members)
-                try:
-                    new_pool, new_members, new_thresholds = apply_selection(
-                        scoped_pool, scoped_members, scoped_thresholds, sel)
-                except ValueError as e:
-                    self._send_json(400, {"error": str(e)})
-                    return
-                new_entities = set(new_pool["entity"].astype(str).str.lower().unique())
-                carried_roster = [e for e in old_roster if e.lower() in new_entities]
-                carried_aside = [e for e in old_aside if e.lower() in new_entities]
-                new_state = _State(new_pool, new_members, new_thresholds,
-                                   weights=state.weights,
-                                   initial_roster=None,
-                                   distance_weight=state.distance_weight,
-                                   scope=state.scope,
-                                   selection=sel,
-                                   options=options,
-                                   payer_roster=state.payer_roster,
-                                   db_path=db_path,
-                                   initial_entities=carried_roster,
-                                   initial_asides=carried_aside)
-                carried = len(carried_roster)
-                self.server.app_state = new_state  # type: ignore[attr-defined]
-                carried_note = f" · roster carried over ({carried})" if carried else ""
-                self._send_json(200, new_state.state_json(log=f"Selection applied → {sel.describe()} ({len(new_pool)} providers, {new_pool['entity'].nunique()} entities, {len(new_members)} members; scoring engine rebuilding){carried_note}"))
                 return
             if path == "/api/optimize":
                 # Not enabled yet. A plan is a greedy preview over one scope, and
