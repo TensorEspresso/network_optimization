@@ -1050,7 +1050,7 @@ HTML = """<!DOCTYPE html>
     <nav class="nav">
       <a class="nav-item active" data-view="roster" href="#"><span class="icon">◐</span>Roster</a>
       <a class="nav-item" data-view="networks" href="#"><span class="icon">◎</span>Networks</a>
-      <a class="nav-item" data-view="optimization" href="#"><span class="icon">⚙</span>Optimization</a>
+      <a class="nav-item" data-view="optimization" href="#"><span class="icon">⚙</span>Optimization<span class="badge">soon</span></a>
       <a class="nav-item" data-view="universe" href="#"><span class="icon">⚕</span>Healthcare Universe</a>
       <a class="nav-item" data-view="docs" href="#"><span class="icon">▤</span>Documentation</a>
     </nav>
@@ -1148,84 +1148,25 @@ HTML = """<!DOCTYPE html>
   </div><!-- /view[networks] -->
 
   <div class="view" data-view="optimization">
-  <div class="strip" id="opt-strip"></div>
-  <div class="split">
-    <div class="panel" id="roster-panel" style="margin:0">
-      <h2 class="panel-title">Working roster
-        <button class="infobtn" title="The live demo scope: the geography the engine scores right now. Each network has its own stored score on the Networks page.">i</button>
-      </h2>
-      <div class="tabs" id="opt-tabs">
-        <button data-tab="plan" class="on">Plan</button>
-        <button data-tab="roster">On roster <span class="muted" id="roster-count">(0)</span></button>
-        <button data-tab="aside">Set asides <span class="muted" id="aside-count">(0)</span></button>
-        <button data-tab="pool">Candidates <span class="muted" id="pool-count">(0)</span></button>
+    <div class="panel" style="max-width:880px">
+      <h2 class="panel-title">Under construction</h2>
+      <p class="sub" style="margin:8px 0 16px">The optimization section — a single shared roster,
+      its objectives, the candidate lists and the plan — is switched off while the basics are settled.
+      Nothing in this section runs, and nothing anywhere runs by itself: no optimization, no
+      automatic rescoring.</p>
+      <div class="strip">
+        <div class="s"><div class="v">Roster</div><div class="k">contract entities and LOBs — working</div></div>
+        <div class="s"><div class="v">Networks</div><div class="k">save a definition, score it, stored scores — working</div></div>
+        <div class="s"><div class="v">Universe</div><div class="k">browse every entity — working</div></div>
       </div>
-
-      <div id="tab-roster" style="display:none">
-        <div id="roster-empty" class="muted">— empty · run Optimize, or add entities from Candidates —</div>
-        <table class="roster-table compact" id="roster-table">
-          <thead>
-            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th></th></tr>
-          </thead>
-          <tbody id="roster-rows"></tbody>
-        </table>
-      </div>
-
-      <div id="tab-aside" style="display:none">
-        <div id="aside-empty" class="muted">— nothing set aside —</div>
-        <table class="roster-table compact" id="aside-table">
-          <thead>
-            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th></th></tr>
-          </thead>
-          <tbody id="aside-rows"></tbody>
-        </table>
-      </div>
-
-      <div id="tab-pool" style="display:none">
-        <table class="pool-table compact">
-          <thead>
-            <tr><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th></th></tr>
-          </thead>
-          <tbody id="pool-rows"></tbody>
-        </table>
-      </div>
-
-      <div id="tab-plan">
-        <div id="plan-section">
-          <div class="sec-h">Optimized plan <span class="muted" id="plan-count"></span><span class="muted" id="plan-updating" style="display:none">— re-optimizing…</span></div>
-          <div class="muted" id="plan-hint">— optimization is not enabled yet; build the roster with Add / Remove / Set aside, and score a network from its own page —</div>
-          <table class="plan-table compact" id="plan-table" style="display:none">
-            <thead>
-              <tr><th class="num">#</th><th>Entity</th><th class="num">Providers</th><th>Specialties</th><th class="num">Δ added</th><th class="num">Running</th><th></th></tr>
-            </thead>
-            <tbody id="plan-rows"></tbody>
-          </table>
-          <div class="planbar" id="plan-final" style="display:none"></div>
-        </div>
-      </div>
+      <p class="hint" style="margin-top:16px">Two decisions decide what comes back here:
+        <b>one roster</b> — the tab will show and score exactly your contracted list, so Add / Remove
+        there change the contracts themselves instead of a throwaway copy; and the
+        <b>combined score across networks</b> — one number weighted by each network's weight, which needs
+        a rule for an entity that helps more than one network.</p>
+      <p class="hint">A network's own score is unaffected: press <i>Score this network now</i> on a
+      network, and it is stored and reused until its entities, radius rule or objective change.</p>
     </div>
-
-    <div class="rail">
-      <div class="panel" id="objective-panel">
-      <h2 class="panel-title">Objectives — live roster
-        <button class="infobtn" title="These weights drive the live roster in the current scope. Adequacy takes the remainder, so it is never set directly. Changing a weight re-scores the current roster instantly; the roster itself only changes when you add or remove entities (optimization is not enabled yet). Each network keeps its own objective, set on that network's Edit form.">i</button></h2>
-      <div class="panel-head">
-        <button id="optimize-btn" disabled title="Not enabled yet — optimization returns with the all-networks objective">Optimize — not enabled yet</button>
-        <button id="clear-btn" class="ghost">Clear roster</button>
-        <button id="unaside-btn" class="ghost">Undo all set-asides</button>
-        <span class="muted" id="optimizing"></span>
-      </div>
-      <div id="objective-rows"></div>
-      <p class="hint">Adequacy is never set directly — it takes whatever the other weights leave.
-      These weights belong to the live roster only: every network carries its own adequacy / access objective.</p>
-      </div>
-      <div class="panel" id="scope-rail">
-        <h3>Scope in force</h3>
-        <div class="lines" id="scope-rail-lines"></div>
-        <p class="hint">These are the live demo-scope numbers. A network's own score is stored per network and shown on Networks.</p>
-      </div>
-    </div>
-  </div><!-- /split -->
   </div><!-- /view[optimization] -->
 
   <div class="view" data-view="universe">
@@ -1275,11 +1216,11 @@ let lobEdit = null;  // { entity, lobs } — inline LOB editor on the Roster pag
 function pct(x) { return (x === null || x === undefined) ? '—' : Number(x).toFixed(2) + '%'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-const VIEW_TITLES = { roster: 'Roster', networks: 'Networks', optimization: 'Optimization', universe: 'Healthcare Universe', docs: 'Documentation' };
+const VIEW_TITLES = { roster: 'Roster', networks: 'Networks', optimization: 'Optimization · under construction', universe: 'Healthcare Universe', docs: 'Documentation' };
 const VIEW_SUBS = {
   roster: 'Payer-level master roster · contracted entities × LOBs',
   networks: 'Network definitions — each with its own geography, specialties, radius rule and objective',
-  optimization: 'Objectives + roster + plan',
+  optimization: 'Under construction — nothing here runs; contract entities on Roster, score networks on Networks',
   universe: 'The full available universe — every entity the payer could contract from',
   docs: 'How this system is built — diagrams first',
 };
@@ -2266,6 +2207,7 @@ function fetchUniverse(resetOffset) {
 
 function renderRoster() {
   const tbody = document.getElementById('roster-rows');
+  if (!tbody) return;                       // Optimization section is under construction
   const empty = document.getElementById('roster-empty');
   const table = document.getElementById('roster-table');
   const count = document.getElementById('roster-count');
@@ -2303,6 +2245,7 @@ function addBack(entity) {
 
 function renderAside() {
   const tbody = document.getElementById('aside-rows');
+  if (!tbody) return;                       // Optimization section is under construction
   const empty = document.getElementById('aside-empty');
   const table = document.getElementById('aside-table');
   const count = document.getElementById('aside-count');
@@ -2329,6 +2272,7 @@ function renderAside() {
 
 function renderPlan() {
   const hint = document.getElementById('plan-hint');
+  if (!hint) return;                        // Optimization section is under construction
   const table = document.getElementById('plan-table');
   const finalLine = document.getElementById('plan-final');
   const tbody = document.getElementById('plan-rows');
@@ -2396,6 +2340,7 @@ let poolRendered = false;
 function renderPool() {
   poolRendered = true;
   const tbody = document.getElementById('pool-rows');
+  if (!tbody) return;                       // Optimization section is under construction
   const count = document.getElementById('pool-count');
   const roster = state.roster || [];
   const aside = state.aside || [];
@@ -2524,6 +2469,7 @@ function othersSum(key) {
 
 function renderObjectivePanel() {
   const host = document.getElementById('objective-rows');
+  if (!host) return;                        // Optimization section is under construction
   const columns = Object.keys(state.weights || {});
   const maxFor = key => Math.max(0, Math.min(0.95, 0.95 - othersSum(key)));
 
@@ -2655,6 +2601,7 @@ async function refreshPlan() {
 }
 
 async function optimize() {
+  if (!document.getElementById('optimize-btn')) return;   // section under construction
   document.getElementById('optimizing').textContent = 'Running…';
   document.getElementById('optimize-btn').disabled = true;
   try {
@@ -2668,19 +2615,11 @@ async function optimize() {
   }
 }
 
-document.getElementById('optimize-btn').addEventListener('click', optimize);
-document.getElementById('clear-btn').addEventListener('click', async () => {
-  const data = await api('/api/clear');
-  state.log = data.log || '';
-  applyState(data);
-  schedulePlan();
-});
-document.getElementById('unaside-btn').addEventListener('click', async () => {
-  const data = await api('/api/reset_aside');
-  state.log = data.log || '';
-  applyState(data);
-  schedulePlan();
-});
+document.getElementById('optimize-btn')?.addEventListener('click', optimize);
+// The Optimization section is under construction: its buttons are not in the page,
+// so their wiring is removed rather than left to throw on a missing element.
+// It lives at commit dab823e — git show dab823e:src/roster_optimizer/web_app.py
+// Clear roster / Undo all set-asides were here.
 
 document.getElementById('uni-apply').addEventListener('click', () => {
   state.universe_q = (document.getElementById('uni-q').value || '').trim();
@@ -3167,17 +3106,25 @@ fetchNetworks();
 """
 
 
-# Actions that mutate or read the scoring engine. The engine is built in a
-# worker thread, so these answer 503/engine_not_ready until it exists; the UI
-# shows "engine building" and retries. Read-only views and SQL-backed actions
-# (networks, roster CRUD, universe search, /api/network_rescore) never wait.
-# Scoring actions that must wait for a built engine. /api/optimize is NOT here:
-# optimization is disabled for now (guarded in the handler), so it never starts
-# an engine build.
+# The Optimization section — live-roster scoring, candidate lists, set-asides and
+# the plan — is under construction (owner decision). Its markup and wiring live at
+# commit dab823e (git show dab823e:src/roster_optimizer/web_app.py); restore that
+# view and flip this flag to bring the section back in one move.
+OPTIMIZATION_SECTION = False
+
+# Scoring actions that mutate the in-process engine: they wait for it (503 with the
+# request echoed back for one automatic replay). While the section is under
+# construction every one of these is refused, so the gate stays dormant.
 ENGINE_ACTIONS = frozenset({
     "/api/add", "/api/remove", "/api/set_aside", "/api/clear",
     "/api/reset_aside", "/api/set_weights",
 })
+
+# Endpoints refused while the section is under construction, so an old cached page
+# or a scripted client cannot drive it. Contracting (Roster page) and network
+# scoring (Networks page) are separate paths and stay open. /api/optimize has its
+# own guard inside its handler.
+CONSTRUCTION_PATHS = ENGINE_ACTIONS if not OPTIMIZATION_SECTION else frozenset()
 
 
 class _State:
@@ -3670,27 +3617,28 @@ class _State:
     def state_json(self, log=""):
         eng = self.engine
         ready = eng is not None
-        stats = eng.entity_stats() if ready else self._pool_stats()
         current = eng.score() if ready else None
         cur_distance = eng.distance_score() if ready else None
         current_weighted = eng.weighted_score() if ready else None
-        rows = []
-        roster_set = set(eng.roster_entities()) if ready else set(self._initial_entities)
-        aside_set = set(eng.aside_entities()) if ready else set(self._initial_asides)
-        # Rows for the recommendation UI: top 2000 entities by provider count + everything
-        # in the live roster / set-asides. No per-row scoring here — the candidate Δ column
-        # was removed because it cost one full engine evaluation per row (2,000 x 8.2 ms at
-        # mi+in ≈ 16 s inside /api/state). Scores come from the roster header and Optimize.
-        top = sorted(stats, key=lambda e: -stats[e]["providers"])[:2000]
-        wanted = list(dict.fromkeys([*top, *roster_set, *aside_set]))
-        for entity in wanted:
-            st = stats.get(entity, {"providers": 0, "specialties": []})
-            rows.append({
-                "entity": entity,
-                "providers": st["providers"],
-                "specialties": st["specialties"],
-            })
-        rows.sort(key=lambda r: (-r["providers"], str(r["entity"]).lower()))
+        rows: list[dict] = []
+        if OPTIMIZATION_SECTION:
+            # Rows for the candidate list: top 2000 entities by provider count plus
+            # everything in the live roster / set-asides. No per-row scoring — the
+            # candidate Δ column was removed because it cost one full engine
+            # evaluation per row (2,000 x 8.2 ms at mi+in ≈ 16 s inside /api/state).
+            stats = eng.entity_stats() if ready else self._pool_stats()
+            roster_set = set(eng.roster_entities()) if ready else set(self._initial_entities)
+            aside_set = set(eng.aside_entities()) if ready else set(self._initial_asides)
+            top = sorted(stats, key=lambda e: -stats[e]["providers"])[:2000]
+            wanted = list(dict.fromkeys([*top, *roster_set, *aside_set]))
+            for entity in wanted:
+                st = stats.get(entity, {"providers": 0, "specialties": []})
+                rows.append({
+                    "entity": entity,
+                    "providers": st["providers"],
+                    "specialties": st["specialties"],
+                })
+            rows.sort(key=lambda r: (-r["providers"], str(r["entity"]).lower()))
         non_access_w = self.distance_weight + sum(self.weights.values())
         payer_roster = []
         in_scope = 0
@@ -3916,6 +3864,19 @@ class OptimizerHandler(BaseHTTPRequestHandler):
 
         with self.lock:
             state = self.app_state
+
+            # The Optimization section is under construction (owner decision), so its
+            # endpoints refuse here — before any of them can ask for an engine build.
+            # Contracting entities (Roster page) and scoring a network (Networks page)
+            # are separate paths and stay open.
+            if path in CONSTRUCTION_PATHS:
+                self._send_json(409, {
+                    "error": "section_under_construction",
+                    "message": "the optimization section is under construction — contract "
+                               "entities from the Roster page, score networks from the "
+                               "Networks page",
+                    "engine": state.engine_status()})
+                return
 
             # Scoring actions wait for the engine rather than crashing on it: the
             # UI shows "engine building" and retries (see /api/engine_status).
