@@ -1185,7 +1185,6 @@ HTML = """<!DOCTYPE html>
           <option value="providers_asc">Fewest providers</option>
           <option value="name">Name A–Z</option>
         </select>
-        <label class="tgl" title="only entities with at least one provider record in the geography currently being scored"><input type="checkbox" id="uni-inscope"> In scored geography</label>
         <input type="search" id="uni-county" list="uni-county-list" placeholder="County (e.g. wayne)…">
         <datalist id="uni-county-list"></datalist>
         <button class="small" id="uni-apply">Apply</button>
@@ -2104,7 +2103,7 @@ function renderUniverse() {
       [(rollup.providers || 0).toLocaleString(), 'provider records nationwide'],
       [`<span class="cnt" title="${esc((rollup.specialties || []).join(' · '))}">${(rollup.specialties || []).length}</span>`, 'specialties in the data'],
       [total ? `${(off + 1).toLocaleString()}–${(off + rows.length).toLocaleString()}` : '—',
-       `of ${total.toLocaleString()} · ${state.universe_in_scope ? 'inside the scored geography' : 'any geography'}`],
+       `of ${total.toLocaleString()} · any geography`],
     ];
     strip.innerHTML = cells.map(([v, k]) =>
       `<div class="s"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`).join('');
@@ -2626,7 +2625,11 @@ document.getElementById('uni-apply').addEventListener('click', () => {
   state.universe_state = document.getElementById('uni-state').value;
   state.universe_specialty = document.getElementById('uni-specialty').value;
   state.universe_sort = document.getElementById('uni-sort').value;
-  state.universe_in_scope = document.getElementById('uni-inscope').checked;
+  // The "in scored geography" toggle belongs to the Optimization section; it is
+  // absent while that section is under construction (guarded so it works again
+  // the moment the markup is restored).
+  const inscopeEl = document.getElementById('uni-inscope');
+  state.universe_in_scope = inscopeEl ? inscopeEl.checked : false;
   state.universe_county = document.getElementById('uni-county').value;
   fetchUniverse(true);
 });
@@ -2663,8 +2666,9 @@ document.getElementById('uni-sort').addEventListener('change', () => {
   state.universe_sort = document.getElementById('uni-sort').value;
   fetchUniverse(true);
 });
-document.getElementById('uni-inscope').addEventListener('change', () => {
-  state.universe_in_scope = document.getElementById('uni-inscope').checked;
+const inscopeToggle = document.getElementById('uni-inscope');
+if (inscopeToggle) inscopeToggle.addEventListener('change', () => {
+  state.universe_in_scope = inscopeToggle.checked;
   fetchUniverse(true);
 });
 document.getElementById('uni-county').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('uni-apply').click(); });
@@ -3400,8 +3404,13 @@ class _State:
         database is searchable/contractable from any scope. The current scope only
         decides which entities the live engine covers — rows outside it carry
         out_of_scope=True and no delta (they score once a geography covers them).
+        While the Optimization section is under construction there is no scoring
+        window at all, so that distinction has no referent: the tag is not emitted
+        and in_scope is ignored rather than matching nothing.
         Sorted by national provider count, descending.
         """
+        if not OPTIMIZATION_SECTION:
+            in_scope = False
         offset = max(0, int(offset or 0))
         limit = max(1, min(int(limit or 50), 200))
         roster_lower = {str(n).lower() for n in self.payer_roster["name"]} \
@@ -3409,8 +3418,9 @@ class _State:
         eng = self.engine
         # No engine and no scoring window means nothing is being scored yet, so
         # no entity is in scope rather than every entity being out of one.
-        pool_names = (set(eng.entity_stats()) if eng is not None
-                      else (set(self.pool["entity"]) if self.pool is not None else set()))
+        pool_names = (set() if not OPTIMIZATION_SECTION else
+                      (set(eng.entity_stats()) if eng is not None
+                       else (set(self.pool["entity"]) if self.pool is not None else set())))
 
         if self.db_path is None:  # synthetic/no-db fallback: query the scoped pool
             pool = self.pool
@@ -3531,7 +3541,7 @@ class _State:
             all_counties = sorted(d["co"])
             name_l = str(name).lower()
             in_roster = name_l in roster_lower
-            out_of_scope = name_l not in pool_names
+            out_of_scope = OPTIMIZATION_SECTION and name_l not in pool_names
             page.append({
                 "entity": str(name),
                 "providers": int(n),
