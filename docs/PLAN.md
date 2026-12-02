@@ -248,6 +248,13 @@ optimizer (search.py) — searches, does not evaluate. Not part of scoring.
   distance that still counts as adequate. Replaces the scanned `max_distance` (a P×M haversine
   scan for one scalar: 207.4M pairs SE-MI, **1.40B MI = 71% of that build**, 1.81T national) and
   bounds the access cache.
+- **Two radii, two names (owner decision 2026-12-01 — "dataset radius" is banned as a term).**
+  `cells.radius_mi` = **build radius**: one value per (county, specialty) written by the data-layer
+  build from the urban/rural radius table (network 7's four cells: 45 / 30 / 30 / 15).
+  `networks.radius_mi` with `radius_mode='global'` = **network radius**: the network-level override,
+  and the value scoring actually uses (15 mi for all four cells). The stored mode value `'dataset'`
+  means "use the build radius" and should become `'build'` (read both on load, rewrite on save —
+  §4.3). In UI and prose: *build radius* / *network radius*, never "the dataset radius".
 - **Scoping rule:** *cells and members are scoped by geography; providers are scoped by reach.*
   `selection.py` filters the provider pool by county today, dropping providers that can cover:
   cell (Wayne, cardiology) sees 371 in-county cardiologists but **1,135** within adequacy_reach
@@ -256,7 +263,7 @@ optimizer (search.py) — searches, does not evaluate. Not part of scoring.
   (`fast_engine.py:169`) — the stripping happens upstream.
 - **Measured scoping effect, both radii (2026-12-01, plotted in `#docs/scoring` step 2).** Wayne ×
   cardiology has **371 provider rows whose county field says wayne** — an administrative count, not a
-  distance statement. At the dataset radius (r 45, ρ 21.6 → sweep 66.6): 1,135 inside r+ρ, **1,119
+  distance statement. At the build radius (r 45, ρ 21.6 → sweep 66.6): 1,135 inside r+ρ, **1,119
   actually cover a member**, and **748 of those covering providers sit outside the county** (621 other
   Michigan counties, 127 Ohio). At network 7's radius (r 15 → sweep 36.6): 718 in the sweep, **709
   covering, 338 of them out-of-county** — but the 371 in-county rows alone still cover **8,762 / 8,762
@@ -287,6 +294,9 @@ optimizer (search.py) — searches, does not evaluate. Not part of scoring.
 | `NativeScorer.score` / `.distance_score()` | `.adequacy_score` / `.access_score` |
 | `SearchResult.access_score` / `.distance_score` | `.adequacy_score` / `.access_score` |
 | `networks.weights` key `"distance"` | `"access"` (read both on load, rewrite on save) |
+| `networks.radius_mode` value `'dataset'` | `'build'` (read both on load, rewrite on save) |
+| `cells.radius_mi` called "dataset radius" in UI/prose | **build radius** |
+| `networks.radius_mi` (`radius_mode='global'`) | **network radius** |
 | log `Final Score: … (access: …)` | `(adequacy: …)` |
 
 Lifecycle names stay as-is (`engine_build/free/add/remove/clear_roster/set_aside/is_in_roster/
@@ -520,7 +530,7 @@ unchecked, so treat "Phase 0 on the basement box pending" as the live state.
 - **Worked fixture 2026-12-01 — network 7 (`Test MI Comm`).** The sub-tab now follows this network
   end to end, and it is the intended fixture for S1–S9. Definition: state `mi`, counties
   washtenaw+wayne, specialties cardiology+family_medicine, LOB commercial, `radius_mode=global`
-  r=15 (dataset radii for those cells would be 45/30/30/15 — the network overrides them),
+  r=15 (the build radii for those cells are 45/30/30/15 — the network radius overrides them),
   weights 0.7 adequacy / 0.3 access. It resolves to **4 cells**, 10,231 members, **20,462
   member-visits**, universe 817 entities / 3,165 provider rows. Per cell (r=15): wayne×cardiology
   371 in-county providers, 718 within r+ρ, 709 covering, **338 of them outside the county**;
@@ -534,3 +544,16 @@ unchecked, so treat "Phase 0 on the basement box pending" as the live state.
   names, and the Optimization Engine's search space = Universe with the Roster as incumbent.
   2026-12-01 (same day): PLAN.md restructured around that shape; work items renumbered S#/O#/D#/U#
   (mapping in §6).
+- **Docs + UI revision 2026-12-01 (owner review of the step figures).** Doc tab strip reordered to
+  Hardware Stack → Data Layer → **Scoring Engine** (still the default selection). Step 1 uses
+  **network radius** vs **build radius** and glosses *universe* (817 entities that could be
+  contracted = the search space), *provider rows* (3,165 NPD records, ≈3.9 per entity) and *roster*
+  (the contracted subset). Step 2 prints the bound names on the circles and states which score reads
+  what: **adequacy = the pass/fail bit, access = the nearest distance**, one sweep feeding both.
+  Step 2 now overlays the **roster as dark squares on the universe pool** — measured: one-entity
+  roster (2092) covers Wayne × cardiology with 104 providers → **4,431 / 8,762 members, mean 13.93
+  mi** vs the universe's 8,762 / 8,762 at 1.49 mi; Washtenaw × cardiology 105 providers →
+  1,465 / 1,469 at 4.28 mi. App-wide: the network editor's radius options are now *Build radii* /
+  *Network radii per specialty* / *Network radius*, the network list prints `network radius 15 mi`
+  or `build radii (per cell)`, and the Data Layer schema figure annotates
+  `cells.radius_mi = the build radius`.
